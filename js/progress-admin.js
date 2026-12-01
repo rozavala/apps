@@ -363,6 +363,22 @@ var ProgressAdmin = (function() {
   });
   // A reset stamps r (the time), so sync drops the older games instead of
   // merging them back in (see _mergeTrivia in sync.js).
+  // Oído y Ritmo keeps the best stars (0–3) of a round of each game (g);
+  // the daily-session streak is left alone.
+  APPS.push({
+    id: 'oido', label: 'Oído y Ritmo', icon: '👂', href: 'oido-ritmo.html',
+    prefix: 'zs_oido_', catalog: 'oido', mode: 'sequence', noun: 'game',
+    done: function(data, u) { return ((data.g || {})[u.i] | 0) > 0; },
+    apply: function(data, units, count) {
+      data.g = data.g && typeof data.g === 'object' ? data.g : {};
+      units.forEach(function(u, idx) {
+        if (idx < count) { if (!((data.g[u.i] | 0) > 0)) data.g[u.i] = 3; }
+        else delete data.g[u.i];
+      });
+      data.v = 1;
+      return data;
+    }
+  });
   APPS.push({ id: 'trivia', label: 'Trivia Familiar', icon: '🎲', href: 'trivia-familiar.html', prefix: 'zs_trivia_', mode: 'reset',
     clear: function() { return { v: 1, r: Date.now() }; } });
 
@@ -459,6 +475,23 @@ var ProgressAdmin = (function() {
   APPS.push({ id: 'examen', label: 'Examen y Virtudes', icon: '🙏', href: 'examen.html', prefix: 'zs_examen_', mode: 'reset' });
   // Árbol familiar has no ladder to set: its quiz stars, pages seen and map can only be cleared.
   APPS.push({ id: 'huerto', label: 'Huerto', icon: '🌱', href: 'huerto.html', prefix: 'zs_huerto_', mode: 'reset' });
+  // Seguro y Listo: the lessons are a ladder (zs_seguro_<kid>: les:{ id: 0..3 }).
+  // Setting a position marks the lessons before it done; the practice games,
+  // the kit check and the parent-checked drills are left alone.
+  APPS.push({
+    id: 'seguro', label: 'Seguro y Listo', icon: '🛟', href: 'seguro.html',
+    prefix: 'zs_seguro_', catalog: 'seguro', mode: 'sequence', noun: 'topic',
+    done: function(data, u) { return ((data.les || {})[u.i] | 0) > 0; },
+    apply: function(data, units, count) {
+      data.les = data.les && typeof data.les === 'object' ? data.les : {};
+      units.forEach(function(u, idx) {
+        if (idx < count) { if (!((data.les[u.i] | 0) > 0)) data.les[u.i] = 3; }
+        else delete data.les[u.i];
+      });
+      data.v = 1;
+      return data;
+    }
+  });
   // Memoriza keeps the Leitner box of every text; a reset clears what was
   // learned but keeps the texts a parent added (custom) and the language filter.
   APPS.push({ id: 'memoriza', label: 'Memoriza', icon: '🧠', href: 'memoriza.html', prefix: 'zs_memoriza_', mode: 'reset',

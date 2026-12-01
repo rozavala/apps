@@ -165,6 +165,13 @@ const BUILDERS = {
   lector_es() { return lectorLevels('es', 'Español'); },
   lector_en() { return lectorLevels('en', 'English'); },
 
+  // Seguro y Listo: the lessons, in the order of the home screen.
+  seguro() {
+    const D = require(path.join(ROOT, 'js', 'seguro-data.js'));
+    return D.TOPICS.filter(t => t.kind === 'lesson')
+      .map(t => unit(t.id, t.t[1], D.tierIndex(t.min) > 0 ? 'Age 6 and up' : 'Lessons'));
+  },
+
   // Taller de Máquinas: the challenges, then the chain-reaction levels.
   // Both keep a best-stars map (ch / cr), so each unit says which one.
   taller() {
@@ -173,6 +180,11 @@ const BUILDERS = {
     const cr = arr('js/taller-data.js', 'LEVELS')
       .map(l => unit(l.id, l.name[1], 'Chain reaction', 'cr'));
     return ch.concat(cr);
+  },
+
+  // Oído y Ritmo: its games, easiest first, as on the app's home screen.
+  oido() {
+    return arr('js/oido-data.js', 'GAMES').map(g => unit(g.id, g.t[1] + ' · ' + g.t[0], 'Games'));
   },
 
   // Escritura keeps a ladder of letter sets for each handwriting style.

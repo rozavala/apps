@@ -12,6 +12,10 @@
      get()            -> Promise<{ tree, ts } | null>
      put(tree, ts)    -> Promise<true>   (rejects if it cannot be saved)
      clear()          -> Promise
+     stamp()          -> Promise<ts | null>   the saved tree's ts, without reading the tree
+     aux(key)         -> Promise<value | null>  small things worked out from the tree by other
+     setAux(key, v)   -> Promise                apps (js/arbol-roots.js), so they need not read
+                                                the whole tree again; checked against stamp()
      A tree an older version left in localStorage (zs_family_tree) is
      moved here by migrate(), and localStorage is then cleared.
 
@@ -106,13 +110,39 @@
         catch (e) { reject(e); }
       });
     }
-    return tx('readwrite', function(s) { s.put({ tree: tree, ts: ts }, 'tree'); }).then(function() { return true; });
+    return tx('readwrite', function(s) { s.put({ tree: tree, ts: ts }, 'tree'); s.put({ ts: ts }, 'meta'); }).then(function() { return true; });
+  }
+
+  // The ts of the saved tree, read from a tiny record written with it (null when there is
+  // none: no tree, or one saved before the record existed; a caller then reads the tree).
+  function stamp() {
+    if (!hasIdb()) return Promise.resolve(null);
+    return tx('readonly', function(s, set) {
+      var r = s.get('meta');
+      r.onsuccess = function() { set(r.result && typeof r.result.ts === 'number' ? r.result.ts : null); };
+    }).catch(function() { return null; });
+  }
+  // for a tree saved before the record existed: written once by whoever reads it whole
+  function setStamp(ts) {
+    if (!hasIdb() || typeof ts !== 'number') return Promise.resolve(false);
+    return tx('readwrite', function(s) { s.put({ ts: ts }, 'meta'); }).then(function() { return true; }, function() { return false; });
+  }
+  function aux(key) {
+    if (!hasIdb()) return Promise.resolve(null);
+    return tx('readonly', function(s, set) {
+      var r = s.get('aux:' + key);
+      r.onsuccess = function() { set(r.result == null ? null : r.result); };
+    }).catch(function() { return null; });
+  }
+  function setAux(key, value) {
+    if (!hasIdb()) return Promise.resolve(false);
+    return tx('readwrite', function(s) { s.put(value, 'aux:' + key); }).then(function() { return true; }, function() { return false; });
   }
 
   function clear() {
     try { localStorage.removeItem(KEY); } catch (e) {}
     if (!hasIdb()) return Promise.resolve();
-    return tx('readwrite', function(s) { s.delete('tree'); }).catch(function() {});
+    return tx('readwrite', function(s) { s.delete('tree'); s.delete('meta'); }).catch(function() {});
   }
 
   // ---------------------------------------------------------------
@@ -229,7 +259,7 @@
     });
   }
 
-  var db = { get: get, put: put, clear: clear, migrate: migrate, KEY: KEY };
+  var db = { get: get, put: put, clear: clear, migrate: migrate, stamp: stamp, setStamp: setStamp, aux: aux, setAux: setAux, KEY: KEY };
   var sync = { push: push, pull: pull, online: online, encode: encode, decode: decode, PART_CHARS: PART_CHARS, ITEM: ITEM };
   root.ArbolDB = db;
   root.ArbolSync = sync;
