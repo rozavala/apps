@@ -416,6 +416,16 @@ window.ZSProgressCatalog = {
     {"i":443,"l":"Aura Lee","g":"Level 2 · World 3"}
   ],
 
+  seguro: [
+    {"i":"when911","l":"When to call 911?","g":"Lessons"},
+    {"i":"lost","l":"If I get lost","g":"Lessons"},
+    {"i":"rules","l":"My safety rules","g":"Lessons"},
+    {"i":"quake","l":"Earthquake","g":"Lessons"},
+    {"i":"fire","l":"Fire safety","g":"Lessons"},
+    {"i":"firstaid","l":"First aid","g":"Age 6 and up"},
+    {"i":"kit","l":"Emergency kit","g":"Age 6 and up"}
+  ],
+
   story: [
     {"i":"ocean_dive","l":"🤿 The Ocean Dive","g":"Explorer"},
     {"i":"andes_rescue","l":"🚁 The Andes Rescue","g":"Pilot"},
