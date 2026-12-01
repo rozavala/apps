@@ -11,6 +11,8 @@
      Related  "How are we related?" for any two people (js/arbol-kin.js)
      Map      "Where did our family come from?" (js/world-map-data.js)
      Quiz     "Who was Abuela's father?" (js/arbol-quiz.js)
+   Other apps open a person with arbol-familiar.html?person=<id> (js/arbol-roots.js
+   gives them the kid's ancestors without reading the whole tree each time).
 
    Age tiers (getAgeTier): the youngest see their grandparents on big
    cards and a "tap your grandmother" game; 6 to 8 see three generations;
@@ -179,10 +181,10 @@ var Arbol = (function() {
   }
   function fullName(id) { var v = V(id); return v ? v.name : ''; }
 
-  function termPair(a, b) {      // what a is to b, in each language
+  function termPair(a, b) {      // what a is to b, in each language: the word, and the words after "es" when b is the kid
     var rel = Kin.relate(idx, a, b), sex = tree.P[a].z || '';
-    if (rel.kind === 'none') return null;
-    return { es: Kin.term(rel, 'es', sex), en: Kin.term(rel, 'en', sex) };
+    if (rel.kind === 'none' || rel.kind === 'far') return null;
+    return { es: Kin.term(rel, 'es', sex), en: Kin.term(rel, 'en', sex), yes: Kin.phrase(rel, 'es', sex, { you: true }), yen: Kin.phrase(rel, 'en', sex, { you: true }) };
   }
   function termFor(a, b) { var p = termPair(a, b); return p ? T(p.es, p.en) : ''; }
 
@@ -551,7 +553,7 @@ var Arbol = (function() {
       return '<li><span class="ar-tl-y">' + (e.y != null ? esc(String(e.y < 0 ? Math.abs(e.y) + ' a. C.' : e.y)) : '') + '</span><span class="ar-tl-dot" aria-hidden="true"></span>' +
         '<div class="ar-tl-b"><b>' + esc(what) + '</b>' + (e.extra ? '<span> ' + esc(e.extra.trim()) + '</span>' : '') + (e.place ? '<small>' + esc(e.place) + '</small>' : '') + '</div></li>';
     }).join('');
-    var spk = v.name + (relP ? T(', es tu ' + relP.es, ', is your ' + relP.en) : '') + (v.born ? T('. Nació en ', '. Born ') + v.born : '') + (v.birthPlace ? ', ' + v.birthPlace : '') + '.';
+    var spk = v.name + (relP ? T(', es ' + relP.yes, ', is ' + relP.yen) : '') + (v.born ? T('. Nació en ', '. Born ') + v.born : '') + (v.birthPlace ? ', ' + v.birthPlace : '') + '.';
     var notes = (v.notes || []).map(function(n) { return '<p>' + esc(n).replace(/\n/g, '<br>') + '</p>'; }).join('');
     var map = personMap(id);
     return head() + backBar() +
@@ -559,7 +561,7 @@ var Arbol = (function() {
       '<div class="ar-pinfo"><h2>' + esc(v.name) + ' ' + sayBtn(spk) + '</h2>' +
       (v.nick ? '<p class="ar-nick">“' + esc(v.nick) + '”</p>' : '') +
       (v.years ? '<p class="ar-yrs">' + esc(v.years) + (v.born && v.born !== String(v.birthYear) ? ' · ' + esc(v.born) : '') + '</p>' : '') +
-      (relP ? '<p class="ar-rel">' + esc(T('Es tu ' + relP.es, 'Is your ' + relP.en)) + '</p>' : (id === me ? '<p class="ar-rel"><b>' + esc(T('¡Eres tú!', 'This is you!')) + '</b></p>' : '')) +
+      (relP ? '<p class="ar-rel">' + esc(T('Es ' + relP.yes, 'Is ' + relP.yen)) + '</p>' : (id === me ? '<p class="ar-rel"><b>' + esc(T('¡Eres tú!', 'This is you!')) + '</b></p>' : '')) +
       (code || v.birthPlace ? '<p class="ar-born">' + flagHtml(code, 30) + '<span>' + esc(T('Nació en ', 'Born in ')) + esc(v.birthPlace || countryName(code)) + '</span></p>' : '') +
       '</div></section>' +
       '<div class="ar-actions"><button class="ar-btn" data-act="treefrom" data-id="' + esc(id) + '">🌳 ' + esc(T('Ver su árbol', 'See their tree')) + '</button>' +
@@ -1320,34 +1322,66 @@ var Arbol = (function() {
   function relResult(a, b) {
     var me = meId(), va = V(a), vb = V(b);
     if (a === b) return '<div class="ar-result"><p class="ar-big-sentence">' + esc(T('¡Es la misma persona!', 'That is the same person!')) + '</p></div>';
-    var rel = Kin.relate(idx, b, a), rel2 = Kin.relate(idx, a, b);
+    // what b is to a (the big sentence) and what a is to b, read along the same route
+    var rel2 = Kin.relate(idx, a, b), rel = Kin.relate(idx, b, a, rel2.route ? Kin.reverse(rel2.route) : undefined);
     if (rel.kind === 'none') {
       return '<div class="ar-result"><p class="ar-big-sentence">' + esc(T('No encontramos un parentesco en este árbol.', 'We could not find how these two are related in this tree.')) + '</p></div>';
     }
-    var sb = tree.P[b].z || '', sa = tree.P[a].z || '';
-    var b1 = { es: Kin.term(rel, 'es', sb), en: Kin.term(rel, 'en', sb) }, a1 = { es: Kin.term(rel2, 'es', sa), en: Kin.term(rel2, 'en', sa) };
-    var s1 = a === me ? T(vb.first + ' es tu ' + b1.es + '.', vb.first + ' is your ' + b1.en + '.')
-                      : T(vb.first + ' es ' + artEs(b1.es, sb) + ' de ' + va.first + '.', vb.first + ' is ' + va.first + '’s ' + b1.en + '.');
-    var s2 = a === me ? T('Tú eres ' + artEs(a1.es, sa) + ' de ' + vb.first + '.', 'You are ' + vb.first + '’s ' + a1.en + '.')
-                      : T(va.first + ' es ' + artEs(a1.es, sa) + ' de ' + vb.first + '.', va.first + ' is ' + vb.first + '’s ' + a1.en + '.');
-    var pth = Kin.path(idx, a, b, rel2), diagram = '', shared = '';
+    var sb = tree.P[b].z || '', sa = tree.P[a].z || '', nameA = a === me ? null : va.first;
+    var s1, s2;
+    if (rel.kind === 'far') {
+      s1 = T(vb.first + ' y ' + (nameA || 'tú') + ' están unidos por ' + rel.steps + ' pasos en el árbol.', (nameA || 'You') + ' and ' + vb.first + ' are linked by ' + rel.steps + ' steps in the tree.');
+      s2 = T('Es un parentesco tan lejano que no tiene un nombre corto. Sigue el camino:', 'It is so distant that it has no short name. Follow the path:');
+    } else {
+      var who1 = nameA ? { name: nameA } : { you: true };
+      s1 = T(vb.first + ' es ' + Kin.phrase(rel, 'es', sb, who1) + '.', vb.first + ' is ' + Kin.phrase(rel, 'en', sb, who1) + '.');
+      s2 = nameA ? T(va.first + ' es ' + Kin.phrase(rel2, 'es', sa, { name: vb.first }) + '.', va.first + ' is ' + Kin.phrase(rel2, 'en', sa, { name: vb.first }) + '.')
+                 : T('Tú eres ' + Kin.phrase(rel2, 'es', sa, { name: vb.first }) + '.', 'You are ' + Kin.phrase(rel2, 'en', sa, { name: vb.first }) + '.');
+    }
+    var diagram = '', shared = '', also = '';
+    function stepHtml(id, cls) {
+      var v = V(id);
+      return '<span class="ar-step' + (cls ? ' ' + cls : '') + '">' + pp(id, kindOf(v), '#3f8f5a', 40) + '<b>' + esc(id === me ? T('Tú', 'You') : v.first) + '</b></span>';
+    }
+    var label = ' role="group" aria-label="' + esc(T('El camino entre los dos', 'The path between the two')) + '"';
+    var pth = Kin.path(idx, a, b, rel2);
     if (pth) {
       var seq = pth.left.concat(pth.right.slice(0, -1).reverse()), upTo = pth.left.length - 1;
-      diagram = '<div class="ar-path" role="group" aria-label="' + esc(T('El camino entre los dos', 'The path between the two')) + '">' + seq.map(function(id, i) {
-        var v = V(id);
-        return (i ? '<span class="ar-arrow" aria-hidden="true">' + (i <= upTo ? '↑' : '↓') + '</span>' : '') +
-          '<span class="ar-step' + (i === upTo ? ' top' : '') + '">' + pp(id, kindOf(v), '#3f8f5a', 40) + '<b>' + esc(id === me ? T('Tú', 'You') : v.first) + '</b></span>';
+      diagram = '<div class="ar-path"' + label + '>' + seq.map(function(id, i) {
+        return (i ? arrowHtml(i <= upTo ? 'up' : 'down') : '') + stepHtml(id, i === upTo ? 'top' : '');
       }).join('') + '</div>';
       if (rel2.key !== 'anc' && rel2.key !== 'desc') {
         var names = rel2.common.map(function(c) { return V(c) ? V(c).first : ''; }).filter(Boolean);
         if (names.length) shared = '<p class="ar-hint">' + esc(T('Comparten a ' + names.join(' y '), 'They share ' + names.join(' and '))) + '.</p>';
       }
+    } else if (rel2.route) {
+      diagram = routeHtml(rel2.route, label, stepHtml);
+      if (rel2.kind !== 'spouse') shared = '<p class="ar-hint ar-legend">' + arrowHtml('up') + esc(T('su padre o madre', 'a parent')) + ' ' + arrowHtml('down') + esc(T('su hijo o hija', 'a child')) + ' ' + arrowHtml('sp') + esc(T('casados', 'married')) + '</p>';
     }
-    return '<div class="ar-result"><p class="ar-big-sentence">' + esc(s1) + ' ' + sayBtn(s1) + '</p><p class="ar-sentence2">' + esc(s2) + '</p>' + diagram + shared + '</div>';
+    if (rel.also && rel.also.kind === 'blood') {
+      var aw = Kin.phrase(rel.also, dl(), sb, nameA ? { name: nameA } : { you: true });
+      if (aw) also = '<p class="ar-also">' + esc(T('Y además son parientes de sangre, más lejanos: ' + vb.first + ' es ' + aw + '.', 'They are also blood relatives, further back: ' + vb.first + ' is ' + aw + '.')) + '</p>';
+    }
+    return '<div class="ar-result"><p class="ar-big-sentence">' + esc(s1) + ' ' + sayBtn(s1) + '</p><p class="ar-sentence2">' + esc(s2) + '</p>' + diagram + shared + also + '</div>';
   }
-  function artEs(term, sex) {      // "la abuela", "el tío"
-    if (!term) return '';
-    return (sex === 'F' ? 'la ' : sex === 'M' ? 'el ' : 'el/la ') + term;
+  // ↑ the next one is a parent, ↓ a child, two rings: married
+  function arrowHtml(t) {
+    if (t === 'sp') return '<span class="ar-arrow ar-rings" aria-hidden="true"><svg viewBox="0 0 30 18" width="30" height="18"><circle cx="11" cy="9" r="6.2"/><circle cx="19" cy="9" r="6.2"/></svg></span>';
+    return '<span class="ar-arrow" aria-hidden="true">' + (t === 'up' ? '↑' : '↓') + '</span>';
+  }
+  // a long route keeps its two ends and says how many are in between
+  function routeHtml(rt, label, stepHtml) {
+    var ids = rt.ids, n = ids.length, keep = 7, out = '', i;
+    for (i = 0; i < n; i++) {
+      if (n > keep * 2 + 2 && i === keep) {
+        var skip = n - keep * 2;
+        out += '<span class="ar-arrow" aria-hidden="true">…</span><span class="ar-step ar-skip"><b>' + esc(T('y ' + skip + ' más', 'and ' + skip + ' more')) + '</b></span>';
+        i = n - keep - 1;
+        continue;
+      }
+      out += (i ? arrowHtml(rt.steps[i - 1]) : '') + stepHtml(ids[i], '');
+    }
+    return '<div class="ar-path"' + label + '>' + out + '</div>';
   }
 
   // ---------------------------------------------------------------
@@ -1738,6 +1772,11 @@ var Arbol = (function() {
     window.addEventListener('zs:household-synced', function() { if (ready) syncTree(); });
     render();
     loadTree().then(function() {
+      // ?person=<id>: opened from another app (the ancestors lane of Línea del Tiempo, the family
+      // mission of Misiones de Mapa); home stays one tap back
+      var pm = /[?&]person=([^&#]+)/.exec(location.search), pid = null;
+      try { pid = pm ? decodeURIComponent(pm[1]) : null; } catch (e) { pid = null; }
+      if (pid && user && tree && tree.P[pid] && !tree.P[pid].gone && meId()) { st.hist = [snap()]; st.view = 'person'; st.pid = pid; }
       render();
       syncTree();
       if (/[?&]parent=1/.test(location.search)) { askParent(function() { st.view = 'parents'; render(); }); }

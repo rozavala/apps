@@ -7018,3 +7018,77 @@ body .rr-fab {
 .home-xmas-text b { font-size: 16px; }
 .home-xmas-text small { font-size: 12px; opacity: 0.9; }
 .home-xmas-arrow { font-size: 14px; opacity: 0.85; }
+
+/* ── Change the key (Ready to play? → Key) ── */
+.input-mode-modal { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; }
+@media (max-width: 480px), (max-height: 760px) {
+  .input-mode-modal { padding: 20px 16px 18px; }
+  .input-mode-emoji { font-size: 32px; margin-bottom: 4px; }
+  .input-mode-subtitle { margin-bottom: 14px; }
+  .input-mode-divider { margin: 12px 0 10px; }
+}
+.key-picker { display: flex; flex-direction: column; gap: 8px; }
+.key-row { display: flex; align-items: stretch; gap: 8px; }
+.key-step {
+  flex: 0 0 auto; min-width: 76px; min-height: 48px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  background: rgba(139,92,246,0.08); border: 1.5px solid rgba(139,92,246,0.25); border-radius: 12px;
+  font-family: var(--font-heading); font-size: 16px; font-weight: 800; color: var(--color-text); cursor: pointer;
+}
+.key-step span { font-size: 11px; font-weight: 700; color: var(--color-text-muted); }
+.key-step:hover:not(:disabled) { background: rgba(139,92,246,0.18); border-color: rgba(139,92,246,0.5); }
+.key-step:disabled { opacity: 0.35; cursor: not-allowed; }
+.key-name {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border-radius: 12px; padding: 6px 8px; background: #f7f5ff; border: 1.5px solid rgba(139,92,246,0.15);
+}
+.key-name b { font-family: var(--font-heading); font-size: 18px; font-weight: 800; color: var(--color-text); }
+.key-name small { font-size: 11px; line-height: 1.25; color: var(--color-text-muted); }
+.key-picker--changed .key-name { background: #fff7e6; border-color: rgba(245,158,11,0.55); }
+.key-mode-row { display: flex; gap: 8px; }
+.key-mode-row[hidden] { display: none; }
+.key-mode-btn {
+  flex: 1; min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: rgba(139,92,246,0.06); border: 1.5px solid rgba(139,92,246,0.2); border-radius: 12px;
+  font-family: var(--font-heading); font-size: 13px; font-weight: 800; color: var(--color-text); cursor: pointer;
+}
+.key-mode-btn small { font-size: 10px; font-weight: 700; color: var(--color-text-muted); }
+.key-mode-btn--active { background: rgba(139,92,246,0.22); border-color: rgba(139,92,246,0.8); box-shadow: 0 0 0 2px rgba(139,92,246,0.2); }
+.key-foot { display: flex; justify-content: center; gap: 16px; }
+.key-link {
+  background: none; border: none; padding: 6px 8px; min-height: 36px; cursor: pointer;
+  font-family: var(--font-heading); font-size: 12px; font-weight: 800; color: #6d28d9;
+}
+.key-link[hidden] { display: none; }
+.parent-review-key { text-align: center; font-size: 12px; font-weight: 700; color: #92400e; background: #fff7e6; border-radius: 10px; padding: 6px 10px; }
+
+/* ── Duet: a partner plays the other hand ── */
+.input-mode-duet[hidden] { display: none; }
+.input-mode-duet-hint { font-size: 11px; line-height: 1.35; color: var(--color-text-muted); margin-top: 8px; }
+/* The partner's keys: outlined, so the student's glowing keys stand out */
+.pk-white.pk-next.pk-next--partner {
+  background: #F3EEFF;
+  box-shadow: inset 0 0 0 3px #8B5CF6;
+  animation: none;
+}
+.pk-black.pk-next.pk-next--partner {
+  background: linear-gradient(to bottom, #3B2A63 0%, #5B4396 100%);
+  box-shadow: 2px 3px 6px rgba(0,0,0,0.5), inset 0 0 0 2px #C4B5FD;
+  animation: none;
+}
+.note-instruction-partner {
+  padding: 1px 8px; border-radius: 999px; border: 1.5px dashed #8B5CF6;
+  font-size: 11px; font-weight: 700; color: #5B21B6;
+}
+
+/* ── My Book: songs from home ── */
+.qm-family-card {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  width: min(560px, 100%); margin: 12px auto 0; padding: 12px 14px;
+  background: linear-gradient(135deg, #faf5ff, #fff7ed); border: 1.5px solid rgba(124,58,237,0.2); border-radius: 16px;
+}
+.qm-family-art { width: 52px; height: 52px; flex: 0 0 52px; }
+.qm-family-text { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; }
+.qm-family-text b { font-family: var(--font-heading); font-size: 15px; color: var(--color-text); }
+.qm-family-text span { font-size: 12px; line-height: 1.4; color: var(--color-text-muted); }
+.qm-family-btn { flex: 0 0 auto; margin-left: auto; }

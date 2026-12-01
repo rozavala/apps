@@ -315,7 +315,8 @@
       start += m.len;
       measures.push(m);
     }
-    var c = finish(song, time, 'C', 0, measures);
+    // `sheetKey`: the key signature for an old song moved to a new key (js/lm-key.js)
+    var c = finish(song, time, KEY_COUNT[song.sheetKey] !== undefined ? song.sheetKey : 'C', 0, measures);
     c.legacy = true;
     c.lhDropped = lh.length > 0 && !lhAligned;
     return c;

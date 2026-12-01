@@ -148,6 +148,12 @@
 .ar-step { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: .8rem; padding: 4px 6px; border-radius: 12px; }
 .ar-step.top { background: #fff3d6; outline: 2px solid var(--ar-gold); }
 .ar-arrow { font-size: 1.3rem; color: var(--ar-muted); }
+.ar-rings svg { display: block; }
+.ar-rings circle { fill: none; stroke: var(--ar-gold); stroke-width: 2.6; }
+.ar-step.ar-skip { background: #f3efe4; color: var(--ar-muted); min-height: 40px; justify-content: center; }
+.ar-legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 6px; font-size: .85rem; }
+.ar-legend .ar-arrow { font-size: 1rem; }
+.ar-also { margin: 8px 0 0; padding: 8px 10px; border-radius: 12px; background: #eef4fb; color: #2f4f75; font-weight: 700; font-size: .92rem; }
 
 /* ---------- the game ---------- */
 .ar-qbar { display: flex; align-items: center; gap: 12px; font-weight: 800; color: var(--ar-muted); margin-bottom: 6px; }

@@ -4,6 +4,7 @@
 //   sample(opts)  GEDCOM text of a 5-generation family with a half-sibling, an adoption,
 //                 a remarriage, notes (with CONC/CONT), custom _tags and living people.
 //   big(n, seed)  a generated tree of about n people for size tests.
+//   ancestry(gens, o)  one kid's generated ancestors, with dates and map coordinates.
 //
 // People ids (I..): the kid is I24 "Lucía Ejemplo" (born 2016); see ME below.
 
@@ -179,7 +180,76 @@ function big(n, seed = 7) {
   return L.join('\n') + '\n';
 }
 
-module.exports = { sample, big, ME, PEOPLE, FAMILIES };
+// A generated ANCESTRY for one kid (I1, "Lucía Ejemplo", born 2016): parents, grandparents and
+// so on for `gens` generations, the way an old Chilean and Spanish tree looks: dates that are exact,
+// "about", a year only or missing; birthplaces from a list of real towns, some with map
+// coordinates and some without; and, from generation `collapse` up, the same couple reached by
+// two routes (cousins who married), so the number of distinct ancestors grows more slowly.
+// Every name is invented. Returns GEDCOM text.
+const TOWNS = [
+  ['Santiago, Región Metropolitana, Chile', -33.45, -70.66], ['La Serena, Coquimbo, Chile', -29.9, -71.25], ['Concepción, Biobío, Chile', -36.83, -73.05],
+  ['Talca, Maule, Chile', -35.43, -71.67], ['Valparaíso, Chile', -33.05, -71.62], ['Mendoza, Argentina', -32.89, -68.83],
+  ['Lima, Perú', -12.05, -77.04], ['Sevilla, Andalucía, España', 37.39, -5.98], ['Burgos, Castilla, España', 42.34, -3.7],
+  ['Bilbao, Vizcaya, España', 43.26, -2.93], ['Génova, Liguria, Italia', 44.41, 8.93], ['Lyon, Francia', 45.76, 4.84]
+];
+function ancestry(gens = 10, o = {}) {
+  let s = (o.seed || 9) >>> 0;
+  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  const collapse = o.collapse || 7, noCoords = o.noCoords == null ? 0.2 : o.noCoords;
+  const given = { M: ['Pedro', 'Juan', 'Diego', 'Tomás', 'Andrés', 'Luis', 'Martín', 'José', 'Felipe', 'Agustín'], F: ['María', 'Ana', 'Isabel', 'Rosa', 'Josefa', 'Carmen', 'Teresa', 'Juana', 'Catalina', 'Inés'] };
+  const sur = ['Ejemplo', 'Muestra', 'Prueba', 'Modelo', 'Ensayo', 'Borrador', 'Boceto', 'Esbozo'];
+  const people = {}, fams = [];
+  let nI = 1;
+  function add(sex, by, g) {
+    const id = 'I' + (nI++);
+    const old = g >= 6, town = old && rnd() < 0.45 ? TOWNS[7 + Math.floor(rnd() * 5)] : TOWNS[Math.floor(rnd() * 7)];
+    people[id] = { id, sex, g, by, given: given[sex][Math.floor(rnd() * 10)], sur: sur[Math.floor(rnd() * sur.length)], town, coords: rnd() >= noCoords, famc: null, fams: [] };
+    return people[id];
+  }
+  const me = add('F', 2016, 0); me.given = 'Lucía'; me.sur = 'Ejemplo';
+  let row = [me];
+  const couplesAt = {};
+  for (let g = 1; g <= gens; g++) {
+    const next = [];
+    couplesAt[g] = [];
+    for (const c of row) {
+      let fam;
+      if (g >= collapse && couplesAt[g].length && rnd() < 0.3) fam = couplesAt[g][Math.floor(rnd() * couplesAt[g].length)];
+      else {
+        const fa = add('M', c.by - 24 - Math.floor(rnd() * 12), g), mo = add('F', c.by - 20 - Math.floor(rnd() * 10), g);
+        fam = { id: 'F' + (fams.length + 1), h: fa.id, w: mo.id, c: [] };
+        fa.fams.push(fam.id); mo.fams.push(fam.id); fams.push(fam); couplesAt[g].push(fam);
+        next.push(fa, mo);
+      }
+      fam.c.push(c.id); c.famc = fam.id;
+    }
+    row = next;
+  }
+  const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  const date = (y, p) => p < 0.1 ? '' : p < 0.35 ? 'ABT ' + y : p < 0.65 ? String(y) : (1 + Math.floor(rnd() * 28)) + ' ' + MON[Math.floor(rnd() * 12)] + ' ' + y;
+  const coord = (v, pos, neg) => (v < 0 ? neg : pos) + Math.abs(v);
+  const L = ['0 HEAD', '1 GEDC', '2 VERS 5.5.1', '1 CHAR UTF-8'];
+  for (const p of Object.values(people)) {
+    L.push(`0 @${p.id}@ INDI`, `1 NAME ${p.given} /${p.sur}/`, `1 SEX ${p.sex}`);
+    const bd = p.g === 0 ? '12 MAY 2016' : date(p.by, rnd());
+    L.push('1 BIRT');
+    if (bd) L.push(`2 DATE ${bd}`);
+    L.push(`2 PLAC ${p.town[0]}`);
+    if (p.coords) L.push('3 MAP', `4 LATI ${coord(p.town[1], 'N', 'S')}`, `4 LONG ${coord(p.town[2], 'E', 'W')}`);
+    const dy = p.by + 45 + Math.floor(rnd() * 40);
+    if (p.g >= 3 && dy < 2020) { const dd = date(dy, rnd()); L.push('1 DEAT'); if (dd) L.push(`2 DATE ${dd}`); }
+    if (p.famc) L.push(`1 FAMC @${p.famc}@`);
+    p.fams.forEach(f => L.push(`1 FAMS @${f}@`));
+  }
+  for (const f of fams) {
+    L.push(`0 @${f.id}@ FAM`, `1 HUSB @${f.h}@`, `1 WIFE @${f.w}@`);
+    f.c.forEach(c => L.push(`1 CHIL @${c}@`));
+  }
+  L.push('0 TRLR');
+  return L.join('\n') + '\n';
+}
+
+module.exports = { sample, big, ancestry, TOWNS, ME, PEOPLE, FAMILIES };
 
 if (require.main === module) {
   const fs = require('fs'), path = require('path');
