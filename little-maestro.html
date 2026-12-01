@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="css/little-maestro.css?v=11">
+  <link rel="stylesheet" href="css/little-maestro.css?v=12">
   <link rel="stylesheet" href="css/zs-theme.css">
   <link rel="stylesheet" href="css/lm-art.css?v=1">
   <script src="js/dialog.js?v=3"></script>
@@ -10992,6 +10992,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const HIT_ZONE_H     = 32;    // px — glowing band at bottom
     const NOTE_H         = 26;    // px — height of each note tile
     const HIT_TOLERANCE  = 280;   // ms window around hit time to count as hit
+    const PARTNER_SLACK  = 1500;  // ms: a duet partner's key this near one of their notes is never "wrong"
     const DURATION_BEATS = {whole:4, half:2, quarter:1, eighth:0.5,
                              dotted_quarter:1.5, dotted_half:3};
 
@@ -11050,7 +11051,7 @@ document.addEventListener('DOMContentLoaded', () => {
           const beats  = n.beats || DURATION_BEATS[n.duration] || 1;
           const durMs  = beats * beatMs;
           // `label`: the note as written (B♭ in F major, not A♯)
-          return { note: n.note, label: n.spelled, hand: n.hand, hitTime: n.t * beatMs, durMs, state: 'falling' };
+          return { note: n.note, label: n.spelled, hand: n.hand, partner: !!n.partner, hitTime: n.t * beatMs, durMs, state: 'falling' };
         });
       }
       // Sequential fallback
@@ -11127,15 +11128,16 @@ document.addEventListener('DOMContentLoaded', () => {
       // songTime: negative while lead-in, 0 = song starts, positive = into song
       const songTime = (performance.now() - _startedAt) - FALL_DURATION;
 
-      // Auto-miss notes that are too far past hit time
+      // Auto-miss notes that are too far past hit time (a duet partner's
+      // notes are never scored: they just fall past)
       _schedule.forEach(n => {
-        if (n.state !== 'falling') return;
+        if (n.state !== 'falling' || n.partner) return;
         if (songTime - n.hitTime > HIT_TOLERANCE + 80) _registerMiss(n);
       });
 
       // Check if all notes resolved and song ended
       if (_songEnded) {
-        const allDone = _schedule.every(n => n.state !== 'falling');
+        const allDone = _schedule.every(n => n.partner || n.state !== 'falling');
         if (allDone) {
           _active = false;
           setTimeout(() => _showStarScreen(), 400);
@@ -11208,6 +11210,23 @@ document.addEventListener('DOMContentLoaded', () => {
           _ctx.shadowBlur  = 18 * nearHit;
         } else {
           _ctx.shadowBlur = 0;
+        }
+
+        // A duet partner's note: see-through with a dashed outline
+        if (n.partner) {
+          _ctx.shadowBlur = 0;
+          _ctx.globalAlpha = 0.35;
+          _ctx.fillStyle = color;
+          _roundRect(_ctx, x, y, w, h, 5);
+          _ctx.fill();
+          _ctx.globalAlpha = 1;
+          _ctx.setLineDash([4, 3]);
+          _ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+          _ctx.lineWidth = 1.5;
+          _roundRect(_ctx, x + 1, y + 1, w - 2, h - 2, 5);
+          _ctx.stroke();
+          _ctx.setLineDash([]);
+          return;
         }
 
         // Note tile
@@ -11284,16 +11303,29 @@ document.addEventListener('DOMContentLoaded', () => {
       const songTime  = (performance.now() - _startedAt) - FALL_DURATION;
 
       // Find nearest unplayed matching note within tolerance
-      let best = null, bestDist = Infinity;
-      _schedule.forEach(n => {
-        if (n.state !== 'falling') return;
-        if (_norm(n.note) !== canonical) return;
-        const dist = Math.abs(songTime - n.hitTime);
-        if (dist < HIT_TOLERANCE && dist < bestDist) { bestDist = dist; best = n; }
-      });
+      // (the student's notes first, then a duet partner's)
+      const nearest = (partner, tolerance) => {
+        let best = null, bestDist = Infinity;
+        _schedule.forEach(n => {
+          if (!!n.partner !== partner) return;
+          if (n.state !== 'falling' && !partner) return;
+          if (_norm(n.note) !== canonical) return;
+          const dist = Math.abs(songTime - n.hitTime);
+          if (dist < tolerance && dist < bestDist) { bestDist = dist; best = n; }
+        });
+        return best ? { n: best, dist: bestDist } : null;
+      };
 
-      if (best) {
-        _registerHit(best, bestDist);
+      const mine = nearest(false, HIT_TOLERANCE);
+      if (mine) {
+        _registerHit(mine.n, mine.dist);
+        return true;
+      }
+      // The partner's part (a little early or late is fine): it lights up,
+      // but the score — and the streak — are the student's alone
+      const theirs = nearest(true, PARTNER_SLACK);
+      if (theirs) {
+        if (theirs.dist < HIT_TOLERANCE) theirs.n.state = 'hit';
         return true;
       } else {
         // Wrong note — flash it
@@ -11656,11 +11688,19 @@ document.addEventListener('DOMContentLoaded', () => {
       function highlightNextSet(notes) {
         _clearClassFromAll('pk-next');
         _clearClassFromAll('pk-next--lh');
+        _clearClassFromAll('pk-next--partner');
         for (const id in _containers) {
           Object.values(_containers[id].keyMap).forEach(k => _hideFinger(k));
         }
-        notes.forEach(n => {
+        // The student's keys first; a duet partner's ({ partner: true }) are
+        // outlined, without fingers, and never cover the student's
+        notes.slice().sort((a, b) => !!a.partner - !!b.partner).forEach(n => {
           _getKeys(n.note).forEach(k => {
+            if (n.partner) {
+              if (k.classList.contains('pk-next')) return;
+              k.classList.add('pk-next', 'pk-next--partner');
+              return;
+            }
             k.classList.add('pk-next');
             if (n.hand === 'left') k.classList.add('pk-next--lh');
             if (n.finger != null) _showFinger(k, n.finger);
@@ -12559,7 +12599,8 @@ document.addEventListener('DOMContentLoaded', () => {
         <button class="qm-lesson qm-add-piece" onclick="LMBuilder.open()">
           <span class="qm-lesson-icon">＋</span>
           <span class="qm-lesson-text"><span class="qm-lesson-kicker">Homework</span>Add a piece from the book</span>
-        </button>`;
+        </button>
+        ${_familySongsCard(mine)}`;
       if (!mine.length) {
         html += `<div class="qm-path-progress" style="margin-top:12px;">Copy this week's piece in, one note at a time, and it gets the whole lesson: hands, falling notes, loop bars.</div>`;
         return html;
@@ -12576,6 +12617,32 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>`;
       }).join('') + `</div>`;
       return html;
+    }
+
+    // My Book: an invitation to bring in the songs the family already
+    // sings. Only the family enters them (in the student's own synced
+    // record); no melodies ship with the app.
+    function _familySongsCard(mine) {
+      const have = mine.filter(s => s.family).length;
+      const art = `
+        <svg class="qm-family-art" viewBox="0 0 64 64" aria-hidden="true">
+          <path d="M8 30 L32 10 L56 30" fill="none" stroke="#7c3aed" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+          <rect x="14" y="28" width="36" height="26" rx="3" fill="#f5f3ff" stroke="#7c3aed" stroke-width="3"/>
+          <rect x="27" y="38" width="10" height="16" rx="2" fill="#c4b5fd"/>
+          <ellipse cx="45" cy="21" rx="4.2" ry="3.2" transform="rotate(-20 45 21)" fill="#f59e0b"/>
+          <path d="M48.6 19.6 V6 l6 2.5" fill="none" stroke="#f59e0b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>`;
+      return `
+        <div class="qm-family-card">
+          ${art}
+          <div class="qm-family-text">
+            <b>Songs from home</b>
+            <span>${have
+              ? 'Keep them coming! Is there another song your family knows by heart — a lullaby, a cueca, a birthday song?'
+              : 'Is there a song your family knows by heart — a Chilean or Latin favourite, a lullaby, a birthday song? Ask a grown-up to add it, note by note, then play it together in Duet mode.'}</span>
+          </div>
+          <button type="button" class="lesson-btn qm-family-btn" onclick="LMBuilder.open(null, { family: true })">＋ Add a family song</button>
+        </div>`;
     }
 
     // Library shelves, matched on composer (first match wins)
@@ -13282,6 +13349,8 @@ document.addEventListener('DOMContentLoaded', () => {
         baseSong:     null,             // the song as saved; _s.song may be it in another key
         keyChoice:    { semis: 0, mode: null },  // this playthrough only (js/lm-key.js)
         keyPreview:   null,             // { stop } for "Hear it" in the key picker
+        duet:         'app',            // who plays the other hand: 'app' | 'partner'
+        partnerSteps: [],               // Duet with a partner: their steps (shown, never scored)
       };
 
       // Song metadata extras (emoji illustration, fun facts)
@@ -13503,10 +13572,38 @@ document.addEventListener('DOMContentLoaded', () => {
         else if (_s.phase === 4) _doPlayAlong();
       }
 
-      // What the app plays while the student plays their part
+      // What the app plays while the student plays their part.
+      // Duet with a partner: the partner plays the other hand, so the app
+      // plays only the student's part (Guide on) or nothing.
       function _accompaniment() {
+        if (_partnerHands()) return _s.guide ? _s.hands : 'none';
         if (_s.guide) return 'both';
         return _s.hands === 'rh' ? 'lh' : _s.hands === 'lh' ? 'rh' : 'none';
+      }
+
+      // ── Duet: a partner plays the other hand ──────────────────
+      // The partner's hand ('rh' | 'lh'), or null when the app plays it
+      function _partnerHands() {
+        if (_s.duet !== 'partner' || _s.hands === 'both') return null;
+        const c = _compiled();
+        if (!c.hasRH || !c.hasLH) return null;
+        return _s.hands === 'rh' ? 'lh' : 'rh';
+      }
+
+      function _partnerSteps() {
+        const ph = _partnerHands();
+        return ph ? LMScore.steps(_compiled(), ph, _s.loop ? _s.loop.from : null, _s.loop ? _s.loop.to : null) : [];
+      }
+
+      // The partner's notes that go with the student's step i: from this
+      // step up to the next one (the first step also takes any intro).
+      function _partnerNotesAt(i) {
+        if (!_s.partnerSteps.length) return [];
+        const lo = i === 0 ? -Infinity : _s.steps[i].ev;
+        const hi = _s.steps[i + 1] ? _s.steps[i + 1].ev : Infinity;
+        return _s.partnerSteps.filter(st => st.ev >= lo && st.ev < hi)
+          .reduce((a, st) => a.concat(st.notes), [])
+          .map(n => ({ ...n, partner: true }));
       }
 
       // The metronome rides on the song's clock; the Metro button only mutes it
@@ -13763,6 +13860,19 @@ document.addEventListener('DOMContentLoaded', () => {
               <button class="input-mode-tempo-btn input-mode-hands-btn${selectedHands === 'both' ? ' input-mode-tempo-btn--active' : ''}" data-hands="both"><span class="hand-badge hand-badge--lh">L</span><span class="hand-badge hand-badge--rh">R</span><span>Both</span></button>
             </div>` : '';
 
+        // Duet: who plays the other hand (one hand chosen, song has both)
+        let selectedDuet = (_s.preset && _s.preset.duet) || 'app';
+        const duetRow = (compiled.hasRH && compiled.hasLH) ? `
+            <div class="input-mode-duet" id="duet-row"${selectedHands === 'both' ? ' hidden' : ''}>
+              <div class="input-mode-divider"></div>
+              <div class="input-mode-section-label">The other hand</div>
+              <div class="input-mode-tempo-row">
+                <button type="button" class="input-mode-tempo-btn input-mode-duet-btn${selectedDuet === 'app' ? ' input-mode-tempo-btn--active' : ''}" data-duet="app" aria-pressed="${selectedDuet === 'app'}">🎹<span>App plays it</span></button>
+                <button type="button" class="input-mode-tempo-btn input-mode-duet-btn${selectedDuet === 'partner' ? ' input-mode-tempo-btn--active' : ''}" data-duet="partner" aria-pressed="${selectedDuet === 'partner'}">🤝<span>Partner plays it</span></button>
+              </div>
+              <div class="input-mode-duet-hint">Partner: someone in the family plays the other hand on the same piano. Both hands show; only your notes count.</div>
+            </div>` : '';
+
         const overlay = document.createElement('div');
         overlay.id        = 'input-mode-overlay';
         overlay.className = 'input-mode-overlay';
@@ -13789,6 +13899,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ${!midiConnected ? '<div class="input-mode-no-midi">Connect a MIDI keyboard via USB to enable Real Piano mode.</div>' : ''}
 
             ${handsRow}
+            ${duetRow}
             ${_keyPickerHtml()}
             <div class="input-mode-divider"></div>
             <div class="input-mode-section-label">Speed</div>
@@ -13820,6 +13931,21 @@ document.addEventListener('DOMContentLoaded', () => {
               .forEach(b => b.classList.remove('input-mode-tempo-btn--active'));
             btn.classList.add('input-mode-tempo-btn--active');
             selectedHands = btn.dataset.hands;
+            const row = document.getElementById('duet-row');
+            if (row) row.hidden = selectedHands === 'both';
+          });
+        });
+
+        // Duet selection
+        overlay.querySelectorAll('.input-mode-duet-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            overlay.querySelectorAll('.input-mode-duet-btn').forEach(b => {
+              b.classList.remove('input-mode-tempo-btn--active');
+              b.setAttribute('aria-pressed', 'false');
+            });
+            btn.classList.add('input-mode-tempo-btn--active');
+            btn.setAttribute('aria-pressed', 'true');
+            selectedDuet = btn.dataset.duet;
           });
         });
 
@@ -13828,6 +13954,7 @@ document.addEventListener('DOMContentLoaded', () => {
           _s.inputMode = mode;
           _s.tempo     = selectedTempo;
           _s.hands     = selectedHands;
+          _s.duet      = selectedDuet;
           overlay.remove();
           if (mode === 'screen') _activateScreenMode();
           else                   _activatePianoMode();
@@ -14003,6 +14130,7 @@ document.addEventListener('DOMContentLoaded', () => {
         _s.correctCount = 0;
 
         _s.steps      = _steps();
+        _s.partnerSteps = _partnerSteps();
         _s.held       = new Set();
         _s.totalCount = _s.steps.length;
         if (typeof SheetMusic !== 'undefined') SheetMusic.resetMarks();
@@ -14055,7 +14183,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         if (typeof SheetMusic !== 'undefined')    { SheetMusic.highlightNote(step.ev); SheetMusic.showBarNote(step.ev); }
-        if (typeof PianoKeyboard !== 'undefined') PianoKeyboard.highlightNextSet(step.notes);
+        const partner = _partnerNotesAt(_s.noteIndex);
+        if (typeof PianoKeyboard !== 'undefined') PianoKeyboard.highlightNextSet(step.notes.concat(partner));
 
         // "C + E" per hand, with L/R badges when both hands play
         const label = n => n.spelled.replace(/\d/, '').replace('#', '♯').replace('b', '♭');
@@ -14069,12 +14198,14 @@ document.addEventListener('DOMContentLoaded', () => {
             (fingers ? `<span style="color:var(--color-text-muted);font-size:10px;">&nbsp;finger&nbsp;${fingers}</span>` : '') + '</span>';
         };
         const many = step.keys.length > 1;
+        const partnerPart = partner.length
+          ? `<span class="note-instruction-part note-instruction-partner">Partner: ${partner.map(label).join(' ')}</span>` : '';
 
         const banner = document.getElementById('note-instruction-banner');
         if (banner) {
           banner.innerHTML = `
             Find ${many ? 'these keys' : 'this note'} → ${part('left')} ${part('right')}
-            &nbsp;&nbsp;Play the glowing key${many ? 's together' : ''}!`;
+            &nbsp;&nbsp;Play the glowing key${many ? 's together' : ''}! ${partnerPart}`;
         }
 
         const spoken = step.notes.map(label).join(' + ');
@@ -14115,12 +14246,15 @@ document.addEventListener('DOMContentLoaded', () => {
           setTimeout(() => {
             if (_s.phase === 3) _promptNextNote();
           }, 300);
+        } else if (_partnerNotesAt(_s.noteIndex).some(n => n.note === played)) {
+          // The partner playing their part: not the student's, not wrong
+          return;
         } else {
           // Wrong
           if (typeof PianoKeyboard !== 'undefined') {
             PianoKeyboard.flashWrong(played);
             // keep the keys still to play glowing
-            PianoKeyboard.highlightNextSet(step.notes.filter(n => !_s.held.has(n.note)));
+            PianoKeyboard.highlightNextSet(step.notes.filter(n => !_s.held.has(n.note)).concat(_partnerNotesAt(_s.noteIndex)));
           }
           Melody.setState('wrong');
           Melody.speak('Almost! Try the gold key 🔑', 2000);
@@ -14205,6 +14339,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const span      = LMScore.barSpan(c, _s.loop ? _s.loop.from : null, _s.loop ? _s.loop.to : null);
         const playNotes = steps.reduce((a, st) => a.concat(st.notes), [])
           .map(n => (span.start ? { ...n, t: n.t - span.start } : n));
+        // Duet: the partner's notes fall too (outlined, never scored)
+        const partnerSteps = _partnerSteps();
+        const partnerNotes = partnerSteps.reduce((a, st) => a.concat(st.notes), [])
+          .map(n => ({ ...n, t: n.t - span.start, partner: true }));
         const bpm       = _bpm();
         const handlerId = _s.midiHandlerId;
         const LEAD_MS   = 1600; // match FallingNotes FALL_DURATION
@@ -14212,7 +14350,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Build and start falling notes animation (notes visible before song starts)
         if (typeof FallingNotes !== 'undefined') {
-          const schedule = FallingNotes.buildSchedule(playNotes, bpm);
+          const schedule = FallingNotes.buildSchedule(playNotes.concat(partnerNotes), bpm);
           FallingNotes.start(schedule, (results) => {
             // onComplete callback — Melody reacts to star rating
             if (results.stars === 3) {
@@ -14244,10 +14382,18 @@ document.addEventListener('DOMContentLoaded', () => {
           });
         }
 
+        // The keys for one moment: the student's, plus the partner's (outlined)
+        const keysAt = (ev) => {
+          const st = steps.find(x => x.ev === ev);
+          const ps = partnerSteps.find(x => x.ev === ev);
+          return (st ? st.notes : []).concat(ps ? ps.notes.map(n => ({ ...n, partner: true })) : []);
+        };
         // Highlight the first keys immediately so the student knows what's coming
-        if (typeof PianoKeyboard !== 'undefined' && steps[0]) {
-          PianoKeyboard.highlightNextSet(steps[0].notes);
+        if (typeof PianoKeyboard !== 'undefined' && (steps[0] || partnerSteps[0])) {
+          const first = Math.min(steps[0] ? steps[0].ev : Infinity, partnerSteps[0] ? partnerSteps[0].ev : Infinity);
+          PianoKeyboard.highlightNextSet(keysAt(first));
         }
+        if (partnerSteps.length && _s.playCount === 1) Melody.speak('Partner: play the outlined notes! 🤝', 4000);
 
         // Wire MIDI for play-along (routed through FallingNotes)
         MIDIManager.onNoteOn(({ fullNote, velocity }) => {
@@ -14280,9 +14426,9 @@ document.addEventListener('DOMContentLoaded', () => {
             onBeat: (inBar, down) => { if (_s.metronomeEnabled) _pulseMetronomeDot(down); },
             onEvent: (ev) => {
               if (typeof SheetMusic !== 'undefined') { SheetMusic.highlightNote(ev); SheetMusic.showBarNote(ev); }
-              // Light the student's keys as each moment arrives
-              const st = steps.find(x => x.ev === ev);
-              if (st && typeof PianoKeyboard !== 'undefined') PianoKeyboard.highlightNextSet(st.notes);
+              // Light the student's keys (and a partner's) as each moment arrives
+              const ks = keysAt(ev);
+              if (ks.length && typeof PianoKeyboard !== 'undefined') PianoKeyboard.highlightNextSet(ks);
               _moveBallToNote(ev);
             },
             onEnd: () => {
@@ -16689,7 +16835,7 @@ document.addEventListener('DOMContentLoaded', () => {
 <script src="js/recital.js?v=2"></script>
 <script src="js/lm-lessons.js?v=1"></script>
 <script src="js/lm-practice.js?v=3"></script>
-<script src="js/lm-builder.js?v=9"></script>
+<script src="js/lm-builder.js?v=10"></script>
 <script src="js/lm-art.js?v=2"></script>
 <script>if (typeof LMPractice !== 'undefined') LMPractice.start();</script>
 <script>

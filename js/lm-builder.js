@@ -222,28 +222,37 @@ var LMBuilder = (function () {
     });
   }
 
+  // A song the family knows (not from the lesson book): `family: true`
+  var FAMILY_COMPOSER = 'Family song';
+
   function _song(d) {
     var b = Math.max(30, Math.min(200, d.bpm || 80));
-    return {
-      id: d.id, title: d.title || 'My piece', composer: d.book || 'From my lesson book',
+    var song = {
+      id: d.id, title: d.title || (d.family ? 'Our song' : 'My piece'),
+      composer: d.book || (d.family ? FAMILY_COMPOSER : 'From my lesson book'),
       world: WORLD, difficulty: 3, custom: true, alwaysUnlocked: true, isBonus: false,
-      funFact: d.book ? 'This piece is from ' + d.book + '. Practise it a little every day!' : 'This piece is from your own lesson book.',
+      funFact: d.family ? 'A song your family knows. Play it together: one of you takes each hand (Duet).'
+        : d.book ? 'This piece is from ' + d.book + '. Practise it a little every day!' : 'This piece is from your own lesson book.',
       concept: d.tip || (d.tempo ? 'Tempo: ' + d.tempo : ''),
       bpm: { turtle: Math.round(b * 0.7), normal: b, rabbit: Math.round(b * 1.2), rocket: Math.round(b * 1.4) },
       score: toSpec(d),
     };
+    if (d.family) song.family = true;
+    return song;
   }
 
   // ── Editor state ───────────────────────────────────────────────
   var _d = null;            // draft: { id, title, book, tip, time, key, pickup, bpm, rh:[], lh:[] }
   var _ui = { hand: 'rh', dur: 'q', dots: 0, chord: false, lastAt: 0, active: false, player: null, unsure: [], fromPhoto: null };
 
-  function open(id) {
+  // opts.family: a new song the family knows, rather than a book piece
+  function open(id, opts) {
     syncSongs();
     var existing = id ? list().find(function (s) { return s.id === id; }) : null;
     if (existing) {
       _d = {
-        id: existing.id, title: existing.title, book: existing.composer === 'From my lesson book' ? '' : existing.composer,
+        id: existing.id, title: existing.title, family: !!existing.family,
+        book: existing.composer === 'From my lesson book' || existing.composer === FAMILY_COMPOSER ? '' : existing.composer,
         tip: existing.concept || '', time: existing.score.time, key: existing.score.key,
         pickup: existing.score.pickup || 0, bpm: existing.bpm.normal,
         barMarks: {}, marks: (existing.score.marks || []).slice(), tempo: existing.score.tempo || '',
@@ -257,7 +266,7 @@ var LMBuilder = (function () {
       var nid = ID_BASE + 1;
       while (used.indexOf(nid) >= 0) nid++;
       _d = { id: nid, title: '', book: '', tip: '', time: '4/4', key: 'C', pickup: 0, bpm: 80, rh: [], lh: [],
-             barMarks: {}, marks: [], tempo: '' };
+             barMarks: {}, marks: [], tempo: '', family: !!(opts && opts.family) };
     }
     _ui.hand = 'rh'; _ui.dur = 'q'; _ui.dots = 0; _ui.chord = false; _ui.unsure = []; _ui.fromPhoto = null;
     _overlay();
@@ -310,12 +319,18 @@ var LMBuilder = (function () {
         return '<option value="' + val + '"' + (String(val) === String(cur) ? ' selected' : '') + '>' + lab + '</option>';
       }).join('');
     };
+    var fam = !!_d.family;
+    document.getElementById('lmb-head').textContent = _d.title || (fam ? 'A song from home' : 'A piece from my book');
     body.innerHTML =
-      '<div class="lml-text">Copy a piece from the lesson book: take a photo of the page, or enter it one note at a time. It stays private to this student and syncs to your family\'s devices.</div>' +
+      (fam
+        ? '<div class="lml-text">A song your family knows: play the tune on the piano one note at a time (or take a photo of the music, if you have it), then check it with ▶ Listen. It stays private to this student and syncs to your family\'s devices.</div>'
+        : '<div class="lml-text">Copy a piece from the lesson book: take a photo of the page, or enter it one note at a time. It stays private to this student and syncs to your family\'s devices.</div>') +
       '<div class="lmb-help">📷 Tip: if the camera screen stays black, take the picture with the iPad\'s Camera app first, then choose it under <b>Photo Library</b>.</div>' +
       '<div class="lmb-form">' +
-        '<label>Title<input id="lmb-title" class="lmp-pm-input" value="' + _esc(_d.title) + '" placeholder="e.g. Sonatina"></label>' +
-        '<label>Book &amp; page<input id="lmb-book" class="lmp-pm-input" value="' + _esc(_d.book) + '" placeholder="e.g. Alfred\'s Lesson Book 1B, p. 44"></label>' +
+        '<label>Title<input id="lmb-title" class="lmp-pm-input" value="' + _esc(_d.title) + '" placeholder="' + (fam ? 'e.g. the song we sing at birthdays' : 'e.g. Sonatina') + '"></label>' +
+        (fam
+          ? '<label>Where it\'s from (optional)<input id="lmb-book" class="lmp-pm-input" value="' + _esc(_d.book) + '" placeholder="e.g. Chilean folk song"></label>'
+          : '<label>Book &amp; page<input id="lmb-book" class="lmp-pm-input" value="' + _esc(_d.book) + '" placeholder="e.g. Alfred\'s Lesson Book 1B, p. 44"></label>') +
         '<label>Time signature<select id="lmb-time" class="lmp-pm-input">' + opt(['2/4', '3/4', '4/4', '3/8', '6/8'], _d.time) + '</select></label>' +
         '<label>Key<select id="lmb-key" class="lmp-pm-input">' + opt([['C', 'C major (no sharps or flats)'], ['G', 'G major (F♯)'], ['F', 'F major (B♭)'], ['D', 'D major (F♯ C♯)'], ['Am', 'A minor'], ['Dm', 'D minor (B♭)'], ['Em', 'E minor (F♯)']], _d.key) + '</select></label>' +
         '<label>Starts with a pickup?<select id="lmb-pickup" class="lmp-pm-input">' + opt([[0, 'No — starts on beat 1'], [0.5, '½ beat'], [1, '1 beat'], [1.5, '1½ beats'], [2, '2 beats'], [3, '3 beats']], _d.pickup) + '</select></label>' +
@@ -608,7 +623,7 @@ var LMBuilder = (function () {
 
   function _notes() {
     var body = document.getElementById('lmb-body'), foot = document.getElementById('lmb-foot');
-    document.getElementById('lmb-head').textContent = _d.title || 'A piece from my book';
+    document.getElementById('lmb-head').textContent = _d.title || (_d.family ? 'A song from home' : 'A piece from my book');
     document.getElementById('lmb-kb').style.display = '';
     body.innerHTML =
       '<div class="lmb-hands">' +
