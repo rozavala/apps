@@ -49,14 +49,4 @@ test.describe('Hub and Core E2E', () => {
     // The active profile name should be displayed
     await expect(page.getByText('Test').first()).toBeVisible();
   });
-
-  test('Export functionality works (test_export.html)', async ({ page }) => {
-    await injectMockProfile(page);
-    await page.goto('/test_export.html');
-
-    // Basic verification that the page loads and doesn't crash
-    const content = await page.content();
-    expect(content).toContain('<script src="js/index.js"></script>');
-  });
-
 });

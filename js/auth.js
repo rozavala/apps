@@ -661,6 +661,48 @@ var APP_STAR_CONFIGS = [
   { id: 'trivia', prefix: 'zs_trivia_', stars: function(d) {
       return Math.min(40, Math.max(0, d.games | 0));
     } },
+  // Seguro y Listo (same rule as SeguroEngine.stars): the best 0–3 of each
+  // lesson (les) and practice game (prac), one star for every 4 kit things
+  // found at home (at most 3), and 2 for each parent-checked drill, counting
+  // at most one earthquake and one fire drill a month (drills: [{ k, d }]).
+  { id: 'seguro', prefix: 'zs_seguro_', stars: function(d) {
+      var n = 0, k, les = d.les || {}, prac = d.prac || {}, kit = d.kit || {}, seen = {}, found = 0;
+      var L = ['when911', 'lost', 'rules', 'quake', 'fire', 'firstaid', 'kit'], P = ['addr', 'phone', 'call'];
+      var K = ['water', 'food', 'opener', 'flashlight', 'batteries', 'radio', 'firstaid', 'whistle', 'meds', 'charger', 'blanket', 'shoes'];
+      for (k = 0; k < L.length; k++) n += Math.min(3, Math.max(0, les[L[k]] | 0));
+      for (k = 0; k < P.length; k++) n += Math.min(3, Math.max(0, prac[P[k]] | 0));
+      for (k = 0; k < K.length; k++) if (kit[K[k]]) found++;
+      n += Math.min(3, Math.floor(found / 4));
+      (Array.isArray(d.drills) ? d.drills : []).forEach(function(x) {
+        if (x && (x.k === 'quake' || x.k === 'fire') && /^\d{4}-\d\d-\d\d$/.test(String(x.d))) seen[x.k + ':' + String(x.d).slice(0, 7)] = 1;
+      });
+      return n + 2 * Object.keys(seen).length;
+    } },
+  // Oído y Ritmo: the best round (0 to 3 stars) of each ear and rhythm
+  // game (g: { rhythm: 2, … }), plus one star for each day with a finished
+  // daily session (daily.n), up to 30. (The same rule as OidoEngine.stars;
+  // a test checks they agree.)
+  { id: 'oido', prefix: 'zs_oido_', stars: function(d) {
+      var n = 0, g = d.g && typeof d.g === 'object' ? d.g : {};
+      ['rhythm', 'highlow', 'same', 'direction', 'echo', 'interval', 'chord'].forEach(function(id) {
+        n += Math.min(3, Math.max(0, g[id] | 0));
+      });
+      var dd = d.daily && typeof d.daily === 'object' ? d.daily : {};
+      return n + Math.min(30, Math.max(0, dd.n | 0));
+    } },
+  // Memoriza: per text, at most 3 stars: learned by heart (it is in a
+  // Leitner box), kept to box 4 (remembered after 1, 2 and 4 days), and
+  // recited to a parent who confirmed it with the PIN (ver). Kept in
+  // { it: { id: { box, ver, ... } } } (js/memoriza-engine.js).
+  { id: 'memoriza', prefix: 'zs_memoriza_', stars: function(d) {
+      var n = 0, it = d.it && typeof d.it === 'object' ? d.it : {};
+      for (var k in it) {
+        var r = it[k];
+        if (!r || typeof r !== 'object') continue;
+        n += ((r.box | 0) > 0 ? 1 : 0) + ((r.box | 0) >= 4 ? 1 : 0) + (r.ver ? 1 : 0);
+      }
+      return n;
+    } },
   // Sky Explorer: 2 for each thing seen in the real sky that a parent
   // confirmed with the PIN (spotted: { id: { ok: 1 } }), 1 for each
   // constellation found on the map, 1 for each night the brightest star

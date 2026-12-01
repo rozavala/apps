@@ -256,7 +256,8 @@
     return null;
   }
 
-  // v = view(store, id, { cfg, living (livingSet), lang, nowYear })
+  // v = view(store, id, { cfg, living (livingSet), lang, nowYear, brief })
+  // brief: names, years and places only (no dates as text, no events, no notes): for long lists
   function view(store, id, o) {
     o = o || {};
     var p = store.P[id];
@@ -274,16 +275,16 @@
       surname: hidden ? '' : (p.s || ''),
       nick: hidden ? '' : (p.k || ''),
       birthYear: by, deathYear: dy,
-      born: b ? (hidden ? (by != null ? String(by) : '') : G.formatDate(b[1], lang, true)) : '',
-      died: d && !live ? G.formatDate(d[1], lang, !hidden) : '',
+      born: b && !o.brief ? (hidden ? (by != null ? String(by) : '') : G.formatDate(b[1], lang, true)) : '',
+      died: d && !live && !o.brief ? G.formatDate(d[1], lang, !hidden) : '',
       birthPlace: b ? (hidden ? countryPart(b[2]) : b[2]) : '',
       deathPlace: d && !hidden ? d[2] : '',
       ll: b && b[3] != null && !hidden ? [b[3], b[4]] : null,
       hidden: hidden
     };
     v.years = live ? (by != null ? (lang === 'es' ? 'n. ' : 'b. ') + by : '') : (by != null || dy != null ? (by != null ? by : '?') + '–' + (dy != null ? dy : '?') : '');
-    v.notes = (cfg.notes && !hidden && p.n) ? p.n.slice() : [];
-    v.events = hidden ? [] : (p.e || []).map(function(e) {
+    v.notes = (cfg.notes && !hidden && p.n && !o.brief) ? p.n.slice() : [];
+    v.events = hidden || o.brief ? [] : (p.e || []).map(function(e) {
       var t = String(e[0]), c = t.indexOf(':');
       return { type: c < 0 ? t : t.slice(0, c), label: c < 0 ? '' : t.slice(c + 1), date: e[1] || '', year: G.yearOf(e[1]), place: e[2] || '' };
     });

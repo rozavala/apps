@@ -55,6 +55,8 @@ var HubPlan = (function() {
     { id: 'code',       href: 'code-cadet.html',         group: 'science', minAge: 7,  names: ['code cadet'] },
     { id: 'codelab',    href: 'code-lab.html',           group: 'science', minAge: 9,  names: ['code lab'] },
     { id: 'logica',     href: 'logica.html',             group: 'science', minAge: 4,  names: ['logica'] },
+    { id: 'seguro',     href: 'seguro.html',             group: 'science', minAge: 4,  names: ['seguro y listo'] },
+    { id: 'memoriza',   href: 'memoriza.html',           group: 'reading', minAge: 4,  names: ['memoriza'] },
     { id: 'typing',     href: 'type-quest.html',         group: 'reading', minAge: 5,  names: ['type quest'] },
     { id: 'trivia',     href: 'trivia-familiar.html',    group: 'world',   minAge: 4,  names: ['trivia familiar', 'trivia'] },
     { id: 'story',      href: 'story-explorer.html',     group: 'reading', minAge: 4,  beginner: true, names: ['story explorer'] },
@@ -76,6 +78,7 @@ var HubPlan = (function() {
     { id: 'piano',      href: 'little-maestro.html',     group: 'arts',    minAge: 4,  beginner: true, names: ['little maestro'] },
     { id: 'art',        href: 'art-studio.html',         group: 'arts',    minAge: 4,  beginner: true, names: ['art studio'] },
     { id: 'guitar',     href: 'guitar-jam.html',         group: 'arts',    minAge: 6,  names: ['guitar jam'] },
+    { id: 'oido',       href: 'oido-ritmo.html',         group: 'arts',    minAge: 4,  names: ['oido y ritmo'] },
     { id: 'bank',       href: 'banco.html',              group: 'money',   minAge: 5,  names: ['banco familia'], list: false },
     { id: 'money',      href: 'money-master.html',       group: 'money',   minAge: 6,  names: ['money master'] },
     { id: 'negocio',    href: 'mi-negocio.html',         group: 'money',   minAge: 8,  names: ['mi negocio'] },
@@ -237,6 +240,17 @@ var HubPlan = (function() {
     } catch (e) { return false; }
   }
 
+  // Memoriza: is a text this kid learned by heart due for review today?
+  // (zs_memoriza_<kid>.it[id] = { box, due: local day number }.)
+  function memorizaDue(userName, now) {
+    try {
+      var d = JSON.parse(localStorage.getItem('zs_memoriza_' + String(userName).toLowerCase().replace(/\s+/g, '_')));
+      var t = now || new Date(), day = Math.round(Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) / DAY);
+      var it = (d && d.it && typeof d.it === 'object') ? d.it : {};
+      return Object.keys(it).some(function(k) { var r = it[k]; return r && (r.box | 0) > 0 && typeof r.due === 'number' && r.due <= day; });
+    } catch (e) { return false; }
+  }
+
   // Three app ids for today. `eligible` are the ids the kid can see today.
   function pickToday(user, eligible, opts) {
     opts = opts || {};
@@ -263,6 +277,7 @@ var HubPlan = (function() {
         if (!(opts.huertoHas != null ? opts.huertoHas : huertoHas(user.name))) score[a.id] -= scheduled[a.id] ? 3 : 0;   // no plants: no schedule bonus
         else if (opts.huertoDue != null ? opts.huertoDue : huertoDue(user.name, now)) score[a.id] += 4;                 // a plant is thirsty
       }
+      if (a.id === 'memoriza' && (opts.memorizaDue != null ? opts.memorizaDue : memorizaDue(user.name, now))) score[a.id] += 3;   // a text to say again
     });
     cands.sort(function(a, b) { return score[b.id] - score[a.id]; });
 
@@ -459,7 +474,7 @@ var HubPlan = (function() {
   }
 
   return {
-    GROUPS: GROUPS, APPS: APPS, huertoDue: huertoDue, huertoHas: huertoHas,
+    GROUPS: GROUPS, APPS: APPS, huertoDue: huertoDue, huertoHas: huertoHas, memorizaDue: memorizaDue,
     minAge: minAge, setMinAge: setMinAge, allowed: allowed, hiddenIds: hiddenIds, moreLocked: moreLocked,
     isLittle: isLittle, pickToday: pickToday, todays3: todays3, render: render,
     appForLogName: _appForLogName, appForHref: _byHref, nameOf: nameOf
