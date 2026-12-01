@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/common.css">
+  <link rel="stylesheet" href="css/move-break.css?v=1">
   <link rel="stylesheet" href="css/move-quest.css?v=4">
   <link rel="stylesheet" href="css/zs-theme.css">
   <link rel="manifest" href="manifest.json">
@@ -32,6 +33,9 @@
       <p>Seven-minute workouts you can do anywhere. (Entrenamientos de siete minutos.)</p>
       <div class="tier-pill" id="mq-tier-pill"></div>
     </div>
+
+    <!-- Quick start: a 2-minute move break and today's challenge (js/move-break.js) -->
+    <div class="mb-quick" id="mq-quick"></div>
 
     <div class="level-bar"><i id="mq-level-fill" style="width:0%"></i></div>
     <div class="level-note" id="mq-level-note"></div>
@@ -98,6 +102,19 @@
     </div>
   </div>
 
+  <!-- ============ MOVE BREAK (2 minutes, standing moves) ============ -->
+  <div class="screen" id="mq-screen-break">
+    <div class="section-header">
+      <button class="back-btn" aria-label="Go back" id="mq-break-back">←</button>
+      <div class="section-title">⚡ 2-Minute Move Break</div>
+    </div>
+    <div class="note-card" id="mq-break-summary"></div>
+    <div class="mb-break-moves" id="mq-break-list"></div>
+    <div style="margin-top:18px;">
+      <button class="btn-primary" id="mq-break-go">⚡ Go! · ¡Vamos!</button>
+    </div>
+  </div>
+
   <!-- ============ PLAYER ============ -->
   <div class="screen" id="mq-screen-play">
     <div class="play-top">
@@ -126,7 +143,7 @@
   <!-- ============ FINISH ============ -->
   <div class="screen" id="mq-screen-finish">
     <div class="section-header" style="margin-bottom:12px;">
-      <div class="section-title">🎉 Workout Complete</div>
+      <div class="section-title" id="mq-finish-head">🎉 Workout Complete</div>
     </div>
     <div class="finish-card">
       <span class="big">🏅</span>
@@ -135,7 +152,7 @@
       <div class="stat-grid" style="margin-top:18px;">
         <div class="stat-box"><div class="v" id="mq-finish-mins">0</div><div class="k">Minutes</div></div>
         <div class="stat-box"><div class="v" id="mq-finish-moves">0</div><div class="k">Moves</div></div>
-        <div class="stat-box"><div class="v" id="mq-finish-streak">0</div><div class="k">Day streak</div></div>
+        <div class="stat-box"><div class="v" id="mq-finish-streak">0</div><div class="k" id="mq-finish-streak-k">Day streak</div></div>
       </div>
       <div class="unlock-note" id="mq-finish-unlock" style="display:none;"></div>
       <p style="margin-top:14px; font-size:0.82rem;" id="mq-finish-logged"></p>
@@ -318,8 +335,9 @@
 <script src="js/speak.js?v=3"></script>
 <script src="js/sports-arena.js"></script>
 <script src="js/move-quest-moves.js?v=2"></script>
+<script src="js/move-break.js?v=1"></script>
 <script src="js/move-quest-scan.js?v=4"></script>
-<script src="js/move-quest.js?v=4"></script>
+<script src="js/move-quest.js?v=5"></script>
 <script src="js/pwa.js"></script>
 
 </body>

@@ -37,7 +37,7 @@ const smartPart = schedule.split('var SMART_SCHEDULE')[1] || '';
 // Checks an app can skip, and why. Keep this short: new apps go everywhere.
 const EXCEPTIONS = {
   // Always on the hub, not rotated by the weekly schedule.
-  schedule: ['code', 'vocab', 'civics', 'faith', 'bible', 'sports', 'worldcup', 'review'],
+  schedule: ['code', 'vocab', 'civics', 'faith', 'bible', 'worldcup', 'review'],
   // Pages, not activities: no star rule of their own.
   starRule: ['code' /* stars under 'codecadet' */],
   // The Trophy Room lists these under other pages or not at all.

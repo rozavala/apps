@@ -307,6 +307,68 @@ var HubPlan = (function() {
     } catch (e) { return false; }
   }
 
+  // ── Moving ──
+  // When did this kid last move: a Move Quest workout, break or challenge,
+  // or anything logged in Sports Arena (from the activity log).
+  function lastMoved(userName, act) {
+    act = act || _activity(userName, new Date());
+    return Math.max(act.last.move || 0, act.last.sports || 0);
+  }
+  // Today's 3: a kid who has not moved for 3 days gets Move Quest nudged
+  // up a little (on top of its scheduled days).
+  function moveStale(userName, now, act) {
+    var t = lastMoved(userName, act);
+    return !t || (now.getTime() - t) >= 3 * DAY;
+  }
+
+  // The move-break nudge on the hub: after a long screen session (25+
+  // minutes on the screen-time timer today) with no movement in the last
+  // hour. "Later" puts it away for 30 minutes (on this device).
+  var NUDGE_MINUTES = 25, NUDGE_QUIET = 60 * 60000, NUDGE_SNOOZE = 30 * 60000;
+  function _nudgeKey(user) { return 'zs_movenudge_' + user.name.toLowerCase().replace(/\s+/g, '_'); }
+  function moveNudge(user, opts) {
+    opts = opts || {};
+    if (!user) return false;
+    var now = opts.now || new Date();
+    var move = _byId('move');
+    if (!move || !allowed(user, move, now)) return false;
+    var used = opts.minutesUsed;
+    if (used == null) {
+      try { var td = typeof TimerManager !== 'undefined' && TimerManager.getDataForKid ? TimerManager.getDataForKid(user.name) : null; used = td ? td.minutesUsed || 0 : 0; }
+      catch (e) { used = 0; }
+    }
+    if (used < NUDGE_MINUTES) return false;
+    if (now.getTime() - lastMoved(user.name, opts.activity) < NUDGE_QUIET) return false;
+    try { if (Number(localStorage.getItem(_nudgeKey(user))) > now.getTime()) return false; } catch (e) {}
+    return true;
+  }
+  function snoozeMoveNudge(user) {
+    try { localStorage.setItem(_nudgeKey(user), String(Date.now() + NUDGE_SNOOZE)); } catch (e) {}
+  }
+
+  function _renderMoveNudge(user, grid, little) {
+    var old = document.getElementById('hub-move-nudge');
+    if (old) old.remove();
+    if (!moveNudge(user)) return;
+    var box = document.createElement('div');
+    box.id = 'hub-move-nudge';
+    box.className = 'hub-move-nudge' + (little ? ' hub-move-nudge-little' : '');
+    var msg = _tr('Llevas un rato con pantallas. ¿Una pausa activa de 2 minutos?', 'You have been on screens for a while. Time for a 2-minute move break?');
+    box.innerHTML =
+      '<svg class="hub-move-fig" viewBox="0 0 100 124" aria-hidden="true">' +
+        '<line x1="2" y1="115" x2="98" y2="115" stroke="#fdba74" stroke-width="3" stroke-dasharray="5 5" stroke-linecap="round"/>' +
+        '<g fill="none" stroke="#c2410c" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">' +
+          '<polyline points="50,32 50,64"/><polyline points="50,18 50,32"/>' +
+          '<polyline points="50,32 32,20 24,8"/><polyline points="50,32 68,20 76,8"/>' +
+          '<polyline points="50,64 38,86 26,112 18,114"/><polyline points="50,64 62,86 74,112 82,114"/></g>' +
+        '<circle cx="50" cy="18" r="8" fill="#c2410c"/></svg>' +
+      '<p class="hub-move-msg" data-speak="' + _esc(msg) + '">' + _esc(msg) + '</p>' +
+      '<div class="hub-move-btns"><a class="hub-move-go" href="move-quest.html?break=1">⚡ ' + _esc(_tr('¡A moverse!', 'Let\'s move')) + '</a>' +
+        '<button type="button" class="hub-move-later">' + _esc(_tr('Después', 'Later')) + '</button></div>';
+    grid.parentNode.insertBefore(box, document.getElementById('hub-today') || grid);
+    box.querySelector('.hub-move-later').addEventListener('click', function() { snoozeMoveNudge(user); box.remove(); });
+  }
+
   // Three app ids for today. `eligible` are the ids the kid can see today.
   function pickToday(user, eligible, opts) {
     opts = opts || {};
@@ -334,6 +396,7 @@ var HubPlan = (function() {
         else if (opts.huertoDue != null ? opts.huertoDue : huertoDue(user.name, now)) score[a.id] += 4;                 // a plant is thirsty
       }
       if (a.id === 'memoriza' && (opts.memorizaDue != null ? opts.memorizaDue : memorizaDue(user.name, now))) score[a.id] += 3;   // a text to say again
+      if (a.id === 'move' && (opts.moveStale != null ? opts.moveStale : moveStale(user.name, now, act))) score[a.id] += 2;           // no moving for 3 days
     });
     cands.sort(function(a, b) { return score[b.id] - score[a.id]; });
 
@@ -428,6 +491,7 @@ var HubPlan = (function() {
 
     var eligible = mine.map(function(c) { return c.__app.id; });
     _renderToday(user, grid, mine, eligible, little);
+    try { _renderMoveNudge(user, grid, little); } catch (e) {}
 
     if (little) {
       var main = mine.filter(function(c) { return c.__app.beginner; });
@@ -530,7 +594,8 @@ var HubPlan = (function() {
   }
 
   return {
-    GROUPS: GROUPS, APPS: APPS, FOLDED: FOLDED, huertoDue: huertoDue, huertoHas: huertoHas, memorizaDue: memorizaDue,
+    GROUPS: GROUPS, APPS: APPS, FOLDED: FOLDED,
+    moveNudge: moveNudge, moveStale: moveStale, snoozeMoveNudge: snoozeMoveNudge, huertoDue: huertoDue, huertoHas: huertoHas, memorizaDue: memorizaDue,
     SEASONS: SEASONS, isSeasonal: isSeasonal, inSeason: inSeason, nextSeason: nextSeason,
     seasonalAlways: seasonalAlways, setSeasonalAlways: setSeasonalAlways, seasonHidden: seasonHidden,
     minAge: minAge, setMinAge: setMinAge, allowed: allowed, hiddenIds: hiddenIds, moreLocked: moreLocked,
