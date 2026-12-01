@@ -112,6 +112,7 @@ const CASES = [
     stars: 3 + 2 + 3 + 0 + 2 + 1, note: 'best of each mission (up to 3), a star per 5 places found, one per planned trip' },
   { id: 'mapa', prefix: 'zs_mapa_', data: { v: 1, best: {}, found: Object.fromEntries(Array.from({ length: 60 }, (_, i) => ['c' + i, 1])), plans: 12 }, stars: 6 + 3, note: 'found places cap at 6 stars, planned trips at 3' },
   { id: 'mapa', prefix: 'zs_mapa_', data: { v: 1, best: {}, found: {}, plans: 0 }, stars: 0, note: 'nothing yet' },
+  { id: 'mapa', prefix: 'zs_mapa_', data: { v: 1, best: { mys: 2, fam: 3 }, found: {}, plans: 0 }, stars: 2 + 3, note: '"Where my family came from" (best.fam) counts like any other mission' },
   { id: 'logica', prefix: 'zs_logica_',
     data: { v: 1, lv: { su4: 3, no5: 2, kk2: 9, lg3: -1 }, daily: { last: '2026-11-17', streak: 4, best: 4, n: 7 } },
     stars: 3 + 2 + 3 + 0 + 2, note: 'best stars per level (capped at 3) + one per 3 daily puzzles' },

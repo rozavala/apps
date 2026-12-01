@@ -11,6 +11,8 @@
      Related  "How are we related?" for any two people (js/arbol-kin.js)
      Map      "Where did our family come from?" (js/world-map-data.js)
      Quiz     "Who was Abuela's father?" (js/arbol-quiz.js)
+   Other apps open a person with arbol-familiar.html?person=<id> (js/arbol-roots.js
+   gives them the kid's ancestors without reading the whole tree each time).
 
    Age tiers (getAgeTier): the youngest see their grandparents on big
    cards and a "tap your grandmother" game; 6 to 8 see three generations;
@@ -1770,6 +1772,11 @@ var Arbol = (function() {
     window.addEventListener('zs:household-synced', function() { if (ready) syncTree(); });
     render();
     loadTree().then(function() {
+      // ?person=<id>: opened from another app (the ancestors lane of Línea del Tiempo, the family
+      // mission of Misiones de Mapa); home stays one tap back
+      var pm = /[?&]person=([^&#]+)/.exec(location.search), pid = null;
+      try { pid = pm ? decodeURIComponent(pm[1]) : null; } catch (e) { pid = null; }
+      if (pid && user && tree && tree.P[pid] && !tree.P[pid].gone && meId()) { st.hist = [snap()]; st.view = 'person'; st.pid = pid; }
       render();
       syncTree();
       if (/[?&]parent=1/.test(location.search)) { askParent(function() { st.view = 'parents'; render(); }); }
