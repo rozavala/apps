@@ -58,6 +58,7 @@ var TrophyRoom = (function() {
     { id: 'trivia', name: 'Trivia Familiar', emoji: '🎲', color: '#6D28D9', threshold: 1, href: 'trivia-familiar.html' },
     { id: 'seguro', name: 'Seguro y Listo', emoji: '🛟', color: '#C0392B', threshold: 1, href: 'seguro.html', tiers: [10, 30] },
     { id: 'sky', name: 'Sky Explorer', emoji: '🔭', color: '#2F3D8F', threshold: 1, href: 'sky-explorer.html', tiers: [10, 30] },
+    { id: 'peques', name: 'Peques', emoji: '🧸', color: '#E9A23B', threshold: 1, href: 'peques.html', tiers: [8, 20] },
     { id: 'lector', name: 'Lector', emoji: '📖', color: '#0E8F86', threshold: 1, href: 'lector.html' },
     { id: 'examen', name: 'Examen y Virtudes', emoji: '🙏', color: '#6D28D9', threshold: 1, href: 'examen.html', tiers: [7, 30] },
     { id: 'review', name: 'Repaso', emoji: '🔁', color: '#0D9488', threshold: 1, href: 'repaso.html' },

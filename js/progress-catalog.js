@@ -308,6 +308,17 @@ window.ZSProgressCatalog = {
     {"i":"gchange","l":"Chord changes · Cambios de acorde","g":"Games"}
   ],
 
+  peques: [
+    {"i":"animals","l":"Animals · Animales","g":"Activities"},
+    {"i":"colors","l":"Colors · Colores","g":"Activities"},
+    {"i":"shapes","l":"Shapes · Formas","g":"Activities"},
+    {"i":"count","l":"Counting · Contar","g":"Activities"},
+    {"i":"music","l":"Music · Música","g":"Activities"},
+    {"i":"bubbles","l":"Bubbles · Burbujas","g":"Activities"},
+    {"i":"peekaboo","l":"Who is hiding? · ¿Quién se esconde?","g":"Activities"},
+    {"i":"words","l":"Show and say · Mostrar y decir","g":"Activities"}
+  ],
+
   piano: [
     {"i":100,"l":"Twinkle, Twinkle (Primer)","g":"Primer · World 1"},
     {"i":101,"l":"Two Little Blackbirds","g":"Primer · World 1"},

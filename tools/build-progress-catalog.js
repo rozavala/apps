@@ -187,6 +187,11 @@ const BUILDERS = {
     return arr('js/oido-data.js', 'GAMES').map(g => unit(g.id, g.t[1] + ' · ' + g.t[0], 'Games'));
   },
 
+  // Peques: the toddler corner's activities, in the order of its home.
+  peques() {
+    return arr('js/peques-data.js', 'ACTIVITIES').map(a => unit(a.id, a.t[1] + ' · ' + a.t[0], 'Activities'));
+  },
+
   // Escritura keeps a ladder of letter sets for each handwriting style.
   // A set is done when each of its letters has 2+ stars; the unit carries
   // its letters in `k` (see _escrituraApp in progress-admin.js).

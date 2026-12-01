@@ -18,6 +18,8 @@ const CASES = [
   { id: 'piano', prefix: 'littlemaestro_',
     data: { progress: { 100: { stars: 3 }, 101: { stars: 1 }, currentWorld: 1 } }, stars: 4 },
   { id: 'guitar', prefix: 'zs_guitar_', data: { totalStars: 9 }, stars: 9 },
+  { id: 'peques', prefix: 'zs_peques_', data: { v: 1, done: { animals: '2026-12-01', music: '2026-12-02' }, days: { '2026-12-01': 1, '2026-12-02': 1 },
+    n: { music: 20, bubbles: 4 }, seen: { animals: { cow: 1 } } }, stars: 4, note: 'Peques: 2 activities finished + 2 days played' },
 
   // The six that never counted before.
   { id: 'money', prefix: 'zs_money_',

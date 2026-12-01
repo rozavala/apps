@@ -9,6 +9,9 @@
    - Age 5 and under: about 8 large picture cards, the rest behind
      "More apps" (a parent can lock it).
    - Older: the full set, grouped by subject in sections that fold.
+   - Age 2 and 3 (isToddler in auth.js): the Peques home instead, big
+     picture buttons into the toddler corner (peques.html), and a parent
+     PIN button to see the usual hub for this visit.
    - Parents Corner: which apps each kid sees, and the minimum age of
      each app. A parent can still open any app from there.
 
@@ -32,7 +35,8 @@ var HubPlan = (function() {
   ];
 
   // id: the Smart Schedule / star id where the app has one.
-  // minAge: a suggestion (a parent can change it); beginner: one of the
+  // minAge: a suggestion (a parent can change it); maxAge: only up to this
+  // age, and only for a kid whose age is known (Peques); beginner: one of the
   // few for the youngest kids; names: what the app calls itself in the
   // activity log; list: false for the pages that are not activities.
   var APPS = [
@@ -88,6 +92,9 @@ var HubPlan = (function() {
     { id: 'worldcup',   href: 'world-cup.html',          group: 'move',    minAge: 6,  names: ['world cup'] },
     { id: 'review',     href: 'repaso.html',             group: 'reading', minAge: 5,  names: ['repaso'] },
     { id: 'trophy',     href: 'trophy-room.html',        group: 'more',    minAge: 4,  names: [], list: false },
+    // Peques: the toddler corner, for 2- and 3-year-olds only (they see it
+    // as their home; nobody older gets its card or a suggestion for it).
+    { id: 'peques',     href: 'peques.html',             group: 'more',    minAge: 0,  maxAge: 3, names: ['peques'] },
     { id: 'bmcheck',    href: 'book-movie-check.html',   group: 'more',    minAge: 8,  names: ['book & movie check'], list: false },
     { id: 'patron',     href: 'patron-lancha.html',      group: 'more',    minAge: 11, names: [], list: false }
   ];
@@ -206,6 +213,25 @@ var HubPlan = (function() {
   function isLittle(user) {
     return !!user && typeof getAgeTier === 'function' && getAgeTier(user.age) === 'beginner' && !!user.age;
   }
+  // 2 or 3: the Peques home, unless a parent opened the usual hub (with the
+  // PIN) for this visit.
+  var FULL_KEY = 'zs_hub_full_';
+  function _ukey(user) { return String(user.name).toLowerCase().replace(/\s+/g, '_'); }
+  function isToddlerUser(user) {
+    return !!user && typeof isToddler === 'function' && isToddler(user.age);
+  }
+  function _asAge(user, age) {
+    var o = {};
+    for (var k in user) o[k] = user[k];
+    o.age = age;
+    return o;
+  }
+  function fullHub(user) {
+    try { return sessionStorage.getItem(FULL_KEY + _ukey(user)) === '1'; } catch (e) { return false; }
+  }
+  function setFullHub(user, on) {
+    try { if (on) sessionStorage.setItem(FULL_KEY + _ukey(user), '1'); else sessionStorage.removeItem(FULL_KEY + _ukey(user)); } catch (e) {}
+  }
 
   // Can this kid see this app at all? (Not the Smart Schedule; that is on top.)
   function allowed(user, app, now) {
@@ -213,6 +239,7 @@ var HubPlan = (function() {
     if (hiddenIds(user).indexOf(app.id) >= 0) return false;
     var age = Number(user && user.age);
     if (age && age < minAge(app.id)) return false;
+    if (app.maxAge && (!age || age > app.maxAge)) return false;
     return true;
   }
 
@@ -473,6 +500,11 @@ var HubPlan = (function() {
     var oldMore = document.getElementById('hub-more-wrap');
     if (oldMore) oldMore.remove();
 
+    // A parent opened the usual hub for a 2- or 3-year-old: show what the
+    // youngest kids (4) see, since almost every app starts at 4.
+    var realUser = user;
+    if (isToddlerUser(user) && fullHub(user)) user = _asAge(user, 4);
+
     // Which cards this kid sees today: the Smart Schedule has already hidden
     // some by setting display; the plan hides more.
     var mine = [];
@@ -486,6 +518,25 @@ var HubPlan = (function() {
       if (ok && _shown(card)) mine.push(card);
       else _holder.appendChild(card);
     });
+
+    var hubScreen = document.getElementById('hub-screen');
+    var oldPq = document.getElementById('hub-peques');
+    if (oldPq) oldPq.remove();
+    var oldBack = document.getElementById('hub-peques-back');
+    if (oldBack) oldBack.remove();
+    if (hubScreen) hubScreen.classList.remove('hub-peques-mode');
+
+    if (isToddlerUser(realUser)) {
+      if (!fullHub(realUser)) { _renderPeques(realUser, grid, mine); return; }
+      // A parent opened the usual hub: a way back to Peques.
+      var back = document.createElement('button');
+      back.type = 'button';
+      back.id = 'hub-peques-back';
+      back.className = 'hub-peques-back';
+      back.textContent = '🧸 ' + _tr('Volver a Peques', 'Back to Peques');
+      back.onclick = function() { setFullHub(realUser, false); render(realUser); };
+      grid.parentNode.insertBefore(back, grid);
+    }
 
     var little = isLittle(user);
     grid.className = 'app-grid' + (little ? ' hub-little' : ' hub-grouped');
@@ -538,6 +589,37 @@ var HubPlan = (function() {
     }
     if (typeof ZsLang !== 'undefined') ZsLang.apply();
     if (typeof ZsSpeak !== 'undefined') ZsSpeak.scan();
+  }
+
+  // ── The Peques home (2 and 3) ──
+  // Big picture buttons straight into the toddler corner's activities.
+  // Nothing to read: each one is a picture, and the page says its name.
+  function _renderPeques(user, grid, mine) {
+    mine.forEach(function(c) { _holder.appendChild(c); });
+    grid.className = 'app-grid hub-peques-grid';
+    grid.innerHTML = '';
+    var hubScreen = document.getElementById('hub-screen');
+    if (hubScreen) hubScreen.classList.add('hub-peques-mode');
+    var D = typeof PequesData !== 'undefined' ? PequesData : null;
+    var Art = typeof PequesArt !== 'undefined' ? PequesArt : null;
+    var sec = document.createElement('section');
+    sec.id = 'hub-peques';
+    sec.className = 'hub-peques';
+    sec.setAttribute('aria-label', 'Peques');
+    var html = '<a class="hub-peques-hero" id="hub-peques-hero" href="peques.html">' +
+      (Art ? '<span class="hub-peques-hero-pic">' + Art.animal('chick', 96, { label: null }) + '</span>' : '') +
+      '<span class="hub-peques-hero-t">Peques</span></a><div class="hub-peques-acts">';
+    if (D) D.ACTIVITIES.forEach(function(a) {
+      html += '<a class="hub-peques-act" href="peques.html?a=' + _esc(a.id) + '" data-act="' + _esc(a.id) + '" style="--pq-c:' + _esc(a.color) + '" aria-label="' + _esc(_tr(a.t[0], a.t[1])) + '">' +
+        (Art ? Art.activity(a.id, 96) : '') + '<span class="hub-peques-act-t">' + _esc(_tr(a.t[0], a.t[1])) + '</span></a>';
+    });
+    html += '</div><button type="button" class="hub-peques-parent" id="hub-peques-parent">🔒 ' + _esc(_tr('Papás: todas las apps', 'Parents: all apps')) + '</button>';
+    sec.innerHTML = html;
+    grid.appendChild(sec);
+    sec.querySelector('#hub-peques-parent').onclick = function() {
+      var go = function() { setFullHub(user, true); render(user); };
+      if (typeof requestPinThen === 'function') requestPinThen(go); else go();
+    };
   }
 
   // For the youngest: a picture, the name, a 🔊, and tap once to hear it.
@@ -601,7 +683,7 @@ var HubPlan = (function() {
     SEASONS: SEASONS, isSeasonal: isSeasonal, inSeason: inSeason, nextSeason: nextSeason,
     seasonalAlways: seasonalAlways, setSeasonalAlways: setSeasonalAlways, seasonHidden: seasonHidden,
     minAge: minAge, setMinAge: setMinAge, allowed: allowed, hiddenIds: hiddenIds, moreLocked: moreLocked,
-    isLittle: isLittle, pickToday: pickToday, todays3: todays3, render: render,
+    isLittle: isLittle, isToddlerUser: isToddlerUser, fullHub: fullHub, setFullHub: setFullHub, pickToday: pickToday, todays3: todays3, render: render,
     appForLogName: _appForLogName, appForHref: _byHref, nameOf: nameOf
   };
 })();

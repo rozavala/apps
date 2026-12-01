@@ -598,6 +598,7 @@
     apps.push({ name: 'Oído y Ritmo', icon: '👂', href: 'oido-ritmo.html', key: 'zs_oido_' + key, schedId: 'oido' });
     apps.push({ name: 'Memoriza', icon: '🧠', href: 'memoriza.html', key: 'zs_memoriza_' + key, schedId: 'memoriza' });
     apps.push({ name: 'Sky Explorer', icon: '🔭', href: 'sky-explorer.html', key: 'zs_sky_' + key, schedId: 'sky' });
+    apps.push({ name: 'Peques', icon: '🧸', href: 'peques.html', key: 'zs_peques_' + key, schedId: 'peques' });
 
     // Only apps this kid can see: by age, and what a parent has hidden.
     apps = apps.filter(function(app) {
