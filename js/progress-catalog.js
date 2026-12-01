@@ -303,7 +303,9 @@ window.ZSProgressCatalog = {
     {"i":"direction","l":"Up or down? · ¿Sube o baja?","g":"Games"},
     {"i":"echo","l":"Melody echo · Eco de melodía","g":"Games"},
     {"i":"interval","l":"Intervals · Intervalos","g":"Games"},
-    {"i":"chord","l":"Major or minor · Mayor o menor","g":"Games"}
+    {"i":"chord","l":"Major or minor · Mayor o menor","g":"Games"},
+    {"i":"strum","l":"Strumming · Rasgueo","g":"Games"},
+    {"i":"gchange","l":"Chord changes · Cambios de acorde","g":"Games"}
   ],
 
   piano: [

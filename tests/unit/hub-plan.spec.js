@@ -288,6 +288,29 @@ test.describe('Hub plan catalog', () => {
     expect(lost, 'logged names that match no app').toEqual([]);
   });
 
+  // Guitar Jam is part of Oído y Ritmo since Dec 2026.
+  test('Guitar Jam has no card, no schedule day and no Today\'s 3 place; playing it counts as Oído y Ritmo', async ({ browser }) => {
+    for (const day of [[2026, 11, 1], [2026, 11, 4]]) {          // a Tuesday and a Friday, its old days
+      const ctx = await browser.newContext();
+      const page = await ctx.newPage();
+      await openHub(page, { age: 9, day, log: [{ app: 'Guitar Jam', icon: '🎸', text: 'Learned the G chord', ts: new Date(day[0], day[1], day[2], 9).getTime() }] });
+      expect(await visibleHrefs(page)).not.toContain('guitar-jam.html');
+      expect(await visibleHrefs(page)).toContain('oido-ritmo.html');
+      expect(await page.locator('a[href="guitar-jam.html"]').count()).toBe(0);
+      const out = await page.evaluate(() => ({
+        today: /** @type {any} */ (AppSchedule).getTodayApps(),
+        plan: /** @type {any} */ (HubPlan).APPS.map(a => a.id),
+        logged: (/** @type {any} */ (HubPlan).appForLogName('Guitar Jam') || {}).id
+      }));
+      expect(out.today).not.toContain('guitar');
+      expect(out.today).toContain('oido');
+      expect(out.plan).not.toContain('guitar');
+      expect(out.logged).toBe('oido');
+      expect(await todayNames(page)).not.toContain('oido');      // already done today, through Guitar Jam
+      await ctx.close();
+    }
+  });
+
   test('every app has a group, and the youngest list is about 8', async ({ page }) => {
     await page.route(/tail57521e\.ts\.net/, r => r.abort());
     await page.goto('/');

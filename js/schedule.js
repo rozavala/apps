@@ -15,7 +15,8 @@ var AppSchedule = (function() {
     { id: 'chile',   card: '.card-history' },
     { id: 'chess',   card: '.card-chess' },
     { id: 'piano',   card: '.card-piano' },
-    { id: 'guitar',  card: '.card-guitar' },
+    // Guitar Jam has no hub card since Dec 2026: it is part of Oído y Ritmo
+    // (Monday to Friday below). 'guitar' stays in LEGACY_KNOWN.
     { id: 'art',     card: '.card-art' },
     { id: 'lab',     card: '.card-lab' },
     { id: 'world',   card: '.card-world' },
@@ -65,13 +66,13 @@ var AppSchedule = (function() {
         'cocina', 'marinero', 'naturaleza'],                           // Sunday
     1: ['piano', 'math', 'chile', 'lab', 'guess', 'money',
         'circuit', 'negocio', 'clock'],                                // Monday
-    2: ['piano', 'chess', 'guitar', 'story', 'guess',
+    2: ['piano', 'chess', 'story', 'guess',
         'engineer', 'euclid', 'secretos', 'dictado', 'calculo'],                  // Tuesday
     3: ['piano', 'math', 'art', 'world', 'atlas', 'guess', 'money',
         'marinero', 'clock'],                                          // Wednesday
     4: ['piano', 'math', 'chile', 'lab', 'guess',
         'circuit', 'naturaleza', 'dictado'],                           // Thursday
-    5: ['piano', 'chess', 'guitar', 'story', 'guess', 'money',
+    5: ['piano', 'chess', 'story', 'guess', 'money',
         'negocio', 'euclid', 'secretos', 'calculo'],                   // Friday
     6: ['piano', 'math', 'art', 'world', 'atlas', 'guess',
         'cocina', 'engineer']                                          // Saturday

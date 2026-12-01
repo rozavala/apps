@@ -419,11 +419,90 @@ var OidoEngine = (function (D) {
   }
 
   // ---------------------------------------------------------------
+  // Guitar (from Guitar Jam): strum patterns and chord changes
+  // ---------------------------------------------------------------
+  // The chords a kid of this age meets in the guitar games.
+  var GUITAR_BY_TIER = {
+    intermediate: ['G', 'C', 'D', 'Em', 'Am'],
+    advanced: ['G', 'C', 'D', 'Em', 'Am', 'A', 'E', 'Dm'],
+    expert: ['G', 'C', 'D', 'Em', 'Am', 'A', 'E', 'Dm', 'F', 'Bm']
+  };
+  function guitarChords(tier) { return GUITAR_BY_TIER[tier] || (tierIdx(tier) === 0 ? GUITAR_BY_TIER.intermediate : GUITAR_BY_TIER.expert); }
+  function strumsFor(tier) {
+    var t = tier === 'beginner' ? 'intermediate' : tier;
+    return D.STRUMS.filter(function (s) { return s.tiers.indexOf(t) >= 0; });
+  }
+  // A strum pattern as a rhythm: two bars of it, in beats (in 6/8 the
+  // beat is the dotted quarter, three steps a beat). dirs: 'D' or 'U'
+  // for each strum, in order.
+  function strumPattern(def, bars) {
+    var bpb = def.meter[0], sub = def.meter[1], onsets = [], dirs = [], steps = [];
+    bars = bars || 2;
+    for (var b = 0; b < bars; b++) {
+      for (var i = 0; i < def.strum.length; i++) {
+        var c = def.strum.charAt(i);
+        steps.push(c);
+        if (c === 'D' || c === 'U') { onsets.push(b * bpb + i / sub); dirs.push(c); }
+      }
+    }
+    return { id: def.id, strum: def.strum, bpb: bpb, sub: sub, bars: bars, beats: bpb * bars, onsets: onsets, dirs: dirs, steps: steps, cells: [def.id] };
+  }
+  function strumMake(tier, r, prev) {
+    var defs = strumsFor(tier), def = pick(r, defs);
+    if (prev && defs.length > 1) for (var k = 0; k < 6 && def.id === prev.id; k++) def = pick(r, defs);
+    var chord = pick(r, guitarChords(tier));
+    var t = tier === 'beginner' ? 'intermediate' : tier;
+    var bpm = def.meter[1] === 3 ? D.STRUM_BPM['2,3'] : (D.STRUM_BPM[t] || 80);
+    return { pattern: strumPattern(def), chord: chord, bpm: bpm, song: def.song || null };
+  }
+  // The direction of the strum nearest a moment of the pattern (in beats).
+  function strumDirAt(pattern, beat) {
+    var best = 0, bd = Infinity;
+    pattern.onsets.forEach(function (o, i) { var d = Math.abs(o - beat); if (d < bd) { bd = d; best = i; } });
+    return pattern.dirs[best] || 'D';
+  }
+
+  function changeMake(tier, r) {
+    if (tierIdx(tier) <= 1) {
+      var a = pick(r, D.CHANGE_POOL), same = r() < 0.45;
+      var b = same ? a : pick(r, D.CHANGE_POOL.filter(function (x) { return x !== a; }));
+      return { a: a, b: b, answer: same ? 'same' : 'diff', choices: ['same', 'diff'] };
+    }
+    var starts = Object.keys(D.CHANGE_TARGETS), start = pick(r, starts);
+    var n = tierIdx(tier) === 2 ? 3 : 4, targets = D.CHANGE_TARGETS[start];
+    var opts = shuffle(r, targets).slice(0, Math.min(n, targets.length));
+    var ans = pick(r, opts);
+    return { a: start, b: ans, answer: ans, choices: opts };
+  }
+
+  // The notes of a guitar chord: its root (the lowest string played) and
+  // the other notes stacked above it, as MIDI numbers from the root in
+  // octave 4 (so they can be played on the piano). G → G B D.
+  function chordTones(name) {
+    var fr = D.GUITAR_CHORDS[name];
+    if (!fr) return null;
+    var pcs = [], root = null;
+    fr.forEach(function (f, s) {
+      if (f < 0) return;
+      var pc = (D.GUITAR_OPEN[s] + f) % 12;
+      if (root === null) root = pc;
+      if (pcs.indexOf(pc) < 0) pcs.push(pc);
+    });
+    var up = pcs.map(function (pc) { return (pc - root + 12) % 12; }).sort(function (x, y) { return x - y; });
+    var base = 60 + root;
+    return up.map(function (iv) { return base + iv; });
+  }
+  // The strings' MIDI notes of a chord shape (for the piano picture).
+  function chordFrets(name) { return D.GUITAR_CHORDS[name] || null; }
+
+  // ---------------------------------------------------------------
   // Games, rounds and stars
   // ---------------------------------------------------------------
   function gamesFor(tier) { return D.GAMES.filter(function (g) { return g.tiers.indexOf(tier) >= 0; }).map(function (g) { return g.id; }); }
   var GAME_IDS = D.GAMES.map(function (g) { return g.id; });
   var ROUND = 5;          // questions in a round (and rounds in the daily session)
+  // Games left out of the daily session (the guitar games).
+  var NO_DAILY = D.GAMES.filter(function (g) { return g.daily === false; }).map(function (g) { return g.id; });
 
   // One question of a game. Every question has `game`; the pitch games
   // also have `answer` and `choices`.
@@ -437,6 +516,8 @@ var OidoEngine = (function (D) {
       case 'echo': return { game: game, notes: echoMake(tier, r).notes };
       case 'interval': { var iv = intervalMake(tier, r); return { game: game, notes: iv.notes, semis: iv.semis, harmonic: iv.harmonic, answer: String(iv.n), choices: intervalNumbers(tier).map(String) }; }
       case 'chord': { var ch = chordMake(tier, r); return { game: game, notes: ch.notes, arpeggio: ch.arpeggio, answer: ch.quality, choices: ['major', 'minor'] }; }
+      case 'strum': { var sm = strumMake(tier, r, prev && prev.pattern); return { game: game, pattern: sm.pattern, chord: sm.chord, bpm: sm.bpm, song: sm.song }; }
+      case 'gchange': { var gc = changeMake(tier, r); return { game: game, a: gc.a, b: gc.b, answer: gc.answer, choices: gc.choices }; }
     }
     return null;
   }
@@ -454,7 +535,7 @@ var OidoEngine = (function (D) {
   function dailyPlan(date, tier) {
     var r = rng(hashStr(date + '|' + tier));
     var all = gamesFor(tier);
-    var others = shuffle(r, all.filter(function (g) { return g !== 'rhythm' && g !== 'echo'; }));
+    var others = shuffle(r, all.filter(function (g) { return g !== 'rhythm' && g !== 'echo' && NO_DAILY.indexOf(g) < 0; }));
     var plan = ['rhythm', others[0], 'echo', others[1] || others[0], 'rhythm'];
     return plan.map(function (g, i) { return { game: g, seed: (hashStr(date + ':' + i) ^ tierIdx(tier) * 7919) >>> 0 }; });
   }
@@ -505,7 +586,9 @@ var OidoEngine = (function (D) {
     ECHO: ECHO, echoCfg: echoCfg, echoMake: echoMake, echoCheck: echoCheck,
     isWhite: isWhite, whiteKeys: whiteKeys, freq: freq, noteName: noteName,
     GAME_IDS: GAME_IDS, gamesFor: gamesFor, ROUND: ROUND, makeItem: makeItem, roundStars: roundStars,
-    dailyPlan: dailyPlan, prevDay: prevDay, dailyStreak: dailyStreak, dailyFinish: dailyFinish, stars: stars
+    dailyPlan: dailyPlan, prevDay: prevDay, dailyStreak: dailyStreak, dailyFinish: dailyFinish, stars: stars,
+    GUITAR_BY_TIER: GUITAR_BY_TIER, guitarChords: guitarChords, strumsFor: strumsFor, strumPattern: strumPattern, strumMake: strumMake, strumDirAt: strumDirAt,
+    changeMake: changeMake, chordTones: chordTones, chordFrets: chordFrets, NO_DAILY: NO_DAILY
   };
 })(typeof OidoData !== 'undefined' ? OidoData : require('./oido-data.js'));
 

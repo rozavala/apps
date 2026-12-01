@@ -562,7 +562,6 @@
       { name: 'Chess Quest', icon: '♟️', href: 'chess-quest.html', key: 'zs_chess_' + key, schedId: 'chess' },
       { name: 'Little Maestro', icon: '🎹', href: 'little-maestro.html', key: 'littlemaestro_' + key, schedId: 'piano' },
       { name: 'Fe Explorador', icon: '⛪', href: 'fe-explorador.html', key: 'zs_fe_' + key, schedId: 'faith' },
-      { name: 'Guitar Jam', icon: '🎸', href: 'guitar-jam.html', key: 'zs_guitar_' + key, schedId: 'guitar' },
       { name: 'Art Studio', icon: '🎨', href: 'art-studio.html', key: 'zs_art_' + key, schedId: 'art' },
       { name: 'Sports Arena', icon: '🏓', href: 'sports-arena.html', key: 'zs_sports_' + key, schedId: 'sports' },
       { name: 'Move Quest', icon: '💪', href: 'move-quest.html', key: 'zs_move_' + key, schedId: 'move' },

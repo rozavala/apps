@@ -326,7 +326,7 @@ test.describe('Oído y Ritmo: pitch questions', () => {
     }
     expect(bad).toEqual([]);
     expect(E.gamesFor('beginner')).toEqual(['rhythm', 'highlow', 'same', 'direction', 'echo']);
-    expect(E.gamesFor('intermediate').length).toBe(7);
+    expect(E.gamesFor('intermediate').length).toBe(9);
     expect(E.gamesFor('expert')).not.toContain('highlow');
   });
 
@@ -395,9 +395,11 @@ test.describe('Oído y Ritmo: rounds, the daily session and stars', () => {
       { v: 1, g: { rhythm: 3, highlow: 3, same: 3, direction: 3, echo: 3, interval: 3, chord: 3 }, daily: { n: 80 } },
       { g: 'bad', daily: null }
     ];
+    samples.push({ v: 1, g: { rhythm: 2, strum: 3, gchange: 2 }, daily: { n: 1 } });
     for (const s of samples) expect(ctx.getAppStars('oido', s)).toBe(E.stars(s));
     expect(E.stars(samples[2])).toBe(3 + 2 + 3 + 4);
     expect(E.stars(samples[3])).toBe(21 + 30);
+    expect(E.stars(samples[5])).toBe(2 + 3 + 2 + 1);   // the guitar games count too
   });
 });
 
@@ -437,5 +439,132 @@ test.describe('Oído y Ritmo: art and content', () => {
       expect(RESTRICTED.test(fs.readFileSync(path.join(ROOT, 'js', f), 'utf8')), f).toBe(false);
     }
     expect(RESTRICTED.test(fs.readFileSync(path.join(ROOT, 'oido-ritmo.html'), 'utf8'))).toBe(false);
+  });
+});
+
+// Guitar Jam folded into Oído y Ritmo (Dec 2026): its strum patterns and
+// its chord-change ear game became two games here, on its guitar synth.
+test.describe('Oído y Ritmo: the guitar games from Guitar Jam', () => {
+  const GJ = fs.readFileSync(path.join(ROOT, 'js/guitar-jam.js'), 'utf8');
+
+  test('the chord shapes are exactly Guitar Jam’s', () => {
+    const shapes = {};
+    for (const m of GJ.matchAll(/name: '([^']+)'[^}]*?frets: \[([^\]]+)\]/g)) shapes[m[1]] = m[2].split(',').map(Number);
+    expect(Object.keys(shapes).length).toBeGreaterThan(20);
+    for (const [name, frets] of Object.entries(D.GUITAR_CHORDS)) expect(frets, name).toEqual(shapes[name]);
+    // every chord a game can use has a shape
+    const used = new Set([...Object.values(E.GUITAR_BY_TIER).flat(), ...D.CHANGE_POOL, ...Object.keys(D.CHANGE_TARGETS), ...Object.values(D.CHANGE_TARGETS).flat()]);
+    for (const n of used) expect(D.GUITAR_CHORDS[n], n).toBeTruthy();
+  });
+
+  test('every strum pattern Guitar Jam taught is here, and each fills its bar', () => {
+    const have = new Set(D.STRUMS.map(s => s.strum));
+    const gjPatterns = [...GJ.matchAll(/(?:intermediate|advanced|expert): '([DU-]+)'/g)].map(m => m[1]);
+    const gjSongs = [...GJ.matchAll(/strum: '([DU-]+)'/g)].map(m => m[1]);
+    expect(gjPatterns.length).toBeGreaterThanOrEqual(9);
+    for (const p of [...gjPatterns, ...gjSongs]) expect(have.has(p), p).toBe(true);
+    for (const s of D.STRUMS) {
+      expect(s.strum.length, s.id).toBe(s.meter[0] * s.meter[1]);
+      expect(s.strum.charAt(0), s.id + ' starts on a down strum').toBe('D');
+      expect(s.tiers.length).toBeGreaterThan(0);
+    }
+    for (const t of ['intermediate', 'advanced', 'expert']) expect(E.strumsFor(t).length, t).toBeGreaterThanOrEqual(3);
+    // 6 to 8: down strums only, then up strums
+    expect(E.strumsFor('intermediate').filter(s => s.strum.indexOf('U') < 0).length).toBeGreaterThanOrEqual(3);
+    // the cueca's 6/8 is for the oldest
+    expect(E.strumsFor('expert').some(s => s.id === 'cueca')).toBe(true);
+    expect(E.strumsFor('intermediate').some(s => s.id === 'cueca')).toBe(false);
+  });
+
+  test('a strum question: two bars, a strum on each arrow, a chord this age knows, never the same pattern twice in a row', () => {
+    const { ok, bad } = checker();
+    for (const tier of ['intermediate', 'advanced', 'expert']) {
+      let prev = null;
+      for (const seed of SEEDS.slice(0, 60)) {
+        const it = E.makeItem('strum', tier, seed, prev), p = it.pattern, id = tier + ' ' + seed + ' ' + p.strum;
+        ok(p.beats === p.bpb * 2, id + ': two bars');
+        ok(p.onsets.length === p.dirs.length && p.onsets.length === (p.strum.replace(/-/g, '').length * 2), id + ': one onset per arrow');
+        ok(p.onsets.every((o, i) => i === 0 || o > p.onsets[i - 1]), id + ': in order');
+        ok(E.guitarChords(tier).includes(it.chord), id + ': chord ' + it.chord);
+        ok(it.bpm >= 56 && it.bpm <= 96, id + ': tempo');
+        ok(!prev || prev.pattern.id !== p.id, id + ': repeated');
+        prev = it;
+      }
+    }
+    expect(bad).toEqual([]);
+    const folk = E.strumPattern(D.STRUMS.find(s => s.id === 'folk'), 1);
+    expect(folk.onsets).toEqual([0, 1, 1.5, 2.5, 3, 3.5]);
+    expect(folk.dirs.join('')).toBe('DDUUDU');
+    const cueca = E.strumPattern(D.STRUMS.find(s => s.id === 'cueca'), 1);
+    expect(cueca.onsets.map(x => Math.round(x * 3))).toEqual([0, 2, 3, 5]);   // in thirds of a dotted-quarter beat
+  });
+
+  test('strumming is scored like rhythm echo, and the guitar picks the direction of each strum', () => {
+    const p = E.strumPattern(D.STRUMS.find(s => s.id === 'folk'));
+    const right = E.scoreRhythm(p.onsets, p.onsets.map(x => x + 0.03), 'advanced');
+    expect(right.correct).toBe(true);
+    expect(right.perfect).toBe(true);
+    const oneShort = E.scoreRhythm(p.onsets, p.onsets.slice(1), 'advanced');
+    expect(oneShort.correct).toBe(false);
+    const allDown = E.scoreRhythm(p.onsets, [0, 1, 2, 3, 4, 5, 6, 7], 'advanced');   // quarter notes are not this pattern
+    expect(allDown.correct).toBe(false);
+    expect(p.onsets.map(o => E.strumDirAt(p, o + 0.04)).join('')).toBe(p.dirs.join(''));
+  });
+
+  test('chord changes: "same" is the same chord; older kids pick where it went from the usual moves', () => {
+    const { ok, bad } = checker();
+    let same = 0, diff = 0;
+    for (const seed of SEEDS) {
+      const it = E.makeItem('gchange', 'intermediate', seed);
+      ok(it.choices.join() === 'same,diff', 'choices');
+      ok((it.answer === 'same') === (it.a === it.b), seed + ': same means same');
+      ok(D.CHANGE_POOL.includes(it.a) && D.CHANGE_POOL.includes(it.b), seed + ': pool');
+      if (it.answer === 'same') same++; else diff++;
+      for (const [tier, n] of [['advanced', 3], ['expert', 4]]) {
+        const o = E.makeItem('gchange', tier, seed), targets = D.CHANGE_TARGETS[o.a];
+        ok(o.choices.length === Math.min(n, targets.length), tier + ' ' + seed + ': ' + o.choices.length + ' choices');
+        ok(o.choices.every(c => targets.includes(c)) && o.choices.includes(o.answer) && o.b === o.answer, tier + ' ' + seed + ': targets');
+        ok(new Set(o.choices).size === o.choices.length, tier + ' ' + seed + ': no repeats');
+      }
+    }
+    expect(bad).toEqual([]);
+    expect(same).toBeGreaterThan(20);
+    expect(diff).toBeGreaterThan(20);
+  });
+
+  test('a chord’s notes, ready for the piano: G is G-B-D, Am is A-C-E, D7 is D-F♯-A-C', () => {
+    const names = (n, l) => E.chordTones(n).map(m => E.noteName(m, l)).join('-');
+    expect(names('G', 'en')).toBe('G-B-D');
+    expect(names('C', 'en')).toBe('C-E-G');
+    expect(names('Am', 'es')).toBe('La-Do-Mi');
+    expect(names('Em', 'en')).toBe('E-G-B');
+    expect(names('D7', 'en')).toBe('D-F♯-A-C');
+    expect(names('F', 'es')).toBe('Fa-La-Do');
+    expect(names('Bm', 'en')).toBe('B-D-F♯');
+    for (const n of Object.keys(D.GUITAR_CHORDS)) {
+      const t = E.chordTones(n);
+      expect(t.length, n).toBeGreaterThanOrEqual(3);
+      expect(t[1] - t[0], n + ': a third above the root').toBe(/m7?$/.test(n) ? 3 : 4);
+      expect(t[0] >= 60 && t[t.length - 1] <= 83, n + ': on the two octaves drawn').toBe(true);
+    }
+    expect(E.chordTones('nope')).toBe(null);
+  });
+
+  test('the daily session never includes the guitar games (a kid’s day plan is unchanged)', () => {
+    expect(E.NO_DAILY.sort()).toEqual(['gchange', 'strum']);
+    for (const tier of E.TIERS) for (let d = 1; d <= 28; d++) {
+      const plan = E.dailyPlan('2026-12-' + String(d).padStart(2, '0'), tier).map(x => x.game);
+      expect(plan.includes('strum') || plan.includes('gchange')).toBe(false);
+    }
+  });
+
+  test('the guitar pictures: a guitar with six strings, a keyboard with the chord marked, and texts in both languages', () => {
+    const g = Art.guitar(200);
+    expect((g.match(/class="or-gstr"/g) || []).length).toBe(6);
+    const k = Art.keys(E.chordTones('G'), { label: 'G' });
+    expect((k.match(/<circle /g) || []).length).toBe(3);
+    expect(k).toContain('aria-label="G"');
+    for (const s of D.STRUMS) if (s.song) expect(s.song.length).toBe(2);
+    expect(RESTRICTED.test(fs.readFileSync(path.join(ROOT, 'guitar-jam.html'), 'utf8'))).toBe(false);
   });
 });
