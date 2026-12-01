@@ -24,7 +24,6 @@ var AppSchedule = (function() {
     { id: 'story',   card: '.card-story' },
     { id: 'quest',   card: '.card-quest' },
     { id: 'guess',   card: '.card-guess' },
-    { id: 'money',   card: '.card-money' },
     { id: 'bmcheck', card: '.card-bmcheck', alwaysVisible: true },
     { id: 'trophy',  card: '.card-trophy',  alwaysVisible: true },
     { id: 'move',    card: '.card-move',    alwaysVisible: true },
@@ -60,19 +59,22 @@ var AppSchedule = (function() {
   ALL_APPS.push({ id: 'oido', card: '.card-oido' });
   ALL_APPS.push({ id: 'memoriza', card: '.card-memoriza' });
   ALL_APPS.push({ id: 'sky', card: '.card-sky' });
+  // Sports Arena stays on the hub every day (like Move Quest); its days
+  // below are when Today's 3 favours it.
+  ALL_APPS.push({ id: 'sports', card: '.card-sports', alwaysVisible: true });
 
   var SMART_SCHEDULE = {
     0: ['piano', 'math', 'art', 'world', 'atlas', 'guess',
         'cocina', 'marinero', 'naturaleza'],                           // Sunday
-    1: ['piano', 'math', 'chile', 'lab', 'guess', 'money',
+    1: ['piano', 'math', 'chile', 'lab', 'guess',
         'circuit', 'negocio', 'clock'],                                // Monday
     2: ['piano', 'chess', 'story', 'guess',
         'engineer', 'euclid', 'secretos', 'dictado', 'calculo'],                  // Tuesday
-    3: ['piano', 'math', 'art', 'world', 'atlas', 'guess', 'money',
+    3: ['piano', 'math', 'art', 'world', 'atlas', 'guess',
         'marinero', 'clock'],                                          // Wednesday
     4: ['piano', 'math', 'chile', 'lab', 'guess',
         'circuit', 'naturaleza', 'dictado'],                           // Thursday
-    5: ['piano', 'chess', 'story', 'guess', 'money',
+    5: ['piano', 'chess', 'story', 'guess',
         'negocio', 'euclid', 'secretos', 'calculo'],                   // Friday
     6: ['piano', 'math', 'art', 'world', 'atlas', 'guess',
         'cocina', 'engineer']                                          // Saturday
@@ -124,6 +126,12 @@ var AppSchedule = (function() {
   Object.keys(SMART_SCHEDULE).forEach(function(d) { SMART_SCHEDULE[d].push('memoriza'); });
   // Sky Explorer (astronomy) on Wednesday, Friday and Saturday: nights a family can stay out to look.
   [3, 5, 6].forEach(function(d) { SMART_SCHEDULE[d].push('sky'); });
+  // Moving: Move Quest (indoor workouts and 2-minute breaks) on Tuesday and
+  // Thursday, the lightest school days; Sports Arena (outdoor play and
+  // today's outdoor challenge) on the weekend. Both cards show every day;
+  // a scheduled day is when Today's 3 favours them.
+  [2, 4].forEach(function(d) { SMART_SCHEDULE[d].push('move'); });
+  [0, 6].forEach(function(d) { SMART_SCHEDULE[d].push('sports'); });
 
   var OVERRIDE_KEY  = 'zs_schedule_override';
   var MODE_KEY      = 'zs_schedule_mode';
@@ -272,11 +280,12 @@ var AppSchedule = (function() {
     DAYS.forEach(function(dayName, i) {
       var sched = getScheduleForDay(i);
       var isToday = i === today;
-      var appNames = sched.apps.map(function(id) {
-        var app = null;
-        for(var j=0; j<ALL_APPS.length; j++) { if(ALL_APPS[j].id === id) { app = ALL_APPS[j]; break; } }
-        return app ? appLabel(app.id) : id;
-      });
+      // (A day saved before an app left the hub, e.g. Money Master, may
+      // still name it; only apps that are still scheduled are listed.)
+      var appNames = sched.apps.filter(function(id) {
+        for (var j = 0; j < ALL_APPS.length; j++) if (ALL_APPS[j].id === id) return true;
+        return false;
+      }).map(appLabel);
 
       html += '<div onclick="AppSchedule.editDay(' + i + ')" style="display:flex; justify-content:space-between; align-items:center; padding:10px; background:rgba(255,255,255,0.03); border-radius:10px; cursor:pointer; border:1.5px solid ' + (isToday ? 'var(--purple)' : 'transparent') + '">' +
         '<div>' +

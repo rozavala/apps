@@ -1,0 +1,67 @@
+/* ================================================================
+   MOVE BREAK — css/move-break.css
+   The quick start shared by Move Quest and Sports Arena: the
+   2-minute move break button and today's challenge card.
+   ================================================================ */
+
+.mb-quick { display: flex; flex-direction: column; gap: 12px; margin: 4px 0 18px; }
+
+.mb-break-btn {
+  display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; cursor: pointer;
+  font: inherit; color: #fff; text-decoration: none; border: none; border-radius: 22px; padding: 16px 18px;
+  background: linear-gradient(135deg, #C2410C, #F97316); box-shadow: 0 10px 26px -10px rgba(194, 65, 12, .55);
+  transition: transform .15s ease;
+}
+.mb-break-btn:hover { transform: translateY(-2px); }
+.mb-break-btn:focus-visible, .mb-did:focus-visible { outline: 3px solid #1c1b29; outline-offset: 3px; }
+.mb-break-icon {
+  flex: 0 0 auto; width: 52px; height: 52px; border-radius: 16px; display: flex; align-items: center; justify-content: center;
+  font-size: 1.8rem; background: rgba(255, 255, 255, .2);
+}
+.mb-break-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mb-break-txt b { font-family: var(--font-display, inherit); font-weight: 800; font-size: 1.2rem; line-height: 1.15; }
+.mb-break-txt span { font-weight: 800; font-size: .86rem; color: #ffedd5; }
+.mb-break-txt small { font-weight: 700; font-size: .8rem; color: #fff7ed; margin-top: 2px; }
+.mb-go { font-size: 2rem; font-weight: 800; }
+
+.mb-daily {
+  display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 22px;
+  background: #fff; border: 2px solid #fed7aa; box-shadow: 0 2px 10px rgba(30, 27, 75, .05);
+}
+.mb-daily.is-done { border-color: #86efac; background: #f0fdf4; }
+.mb-daily-fig { flex: 0 0 auto; width: 76px; }
+.mb-daily-fig svg { width: 76px; height: auto; display: block; }
+.mb-art { width: 64px; height: 64px; display: block; }
+.mb-daily-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mb-daily-tag { font-size: .74rem; font-weight: 800; color: #C2410C; text-transform: uppercase; letter-spacing: .03em; }
+.mb-daily-txt b { font-family: var(--font-display, inherit); font-weight: 800; font-size: 1.08rem; line-height: 1.25; }
+.mb-es { font-size: .84rem; font-weight: 700; color: #6b6878; }
+.mb-note { font-size: .78rem; font-weight: 800; color: #92400e; background: #fef3c7; border-radius: 10px; padding: 4px 8px; margin-top: 4px; align-self: flex-start; }
+.mb-did {
+  align-self: flex-start; margin-top: 8px; min-height: 44px; padding: 8px 18px; border-radius: 99px; cursor: pointer;
+  font: inherit; font-weight: 800; color: #fff; border: none; background: linear-gradient(135deg, #059669, #10b981);
+}
+.mb-daily-done { margin-top: 6px; font-weight: 800; color: #047857; }
+
+/* The break screen: the four moves, drawn */
+.mb-break-moves { display: grid; gap: 10px; margin-top: 14px; }
+.mb-move {
+  display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 18px;
+  background: #fff; border: 1.5px solid #e6e6ee;
+}
+.mb-move-n {
+  flex: 0 0 auto; width: 30px; height: 30px; border-radius: 50%; background: #ffedd5; color: #C2410C;
+  font-weight: 900; display: flex; align-items: center; justify-content: center;
+}
+.mb-move-fig { flex: 0 0 auto; width: 70px; }
+.mb-move-fig svg { width: 70px; height: auto; display: block; }
+.mb-move-txt { display: flex; flex-direction: column; min-width: 0; }
+.mb-move-txt b { font-family: var(--font-display, inherit); font-weight: 800; font-size: 1.05rem; }
+.mb-move-txt span { font-size: .82rem; font-weight: 700; color: #6b6878; }
+.mb-move-txt small { font-size: .8rem; font-weight: 600; color: #1c1b29; margin-top: 2px; }
+
+@media (max-width: 400px) {
+  .mb-daily { align-items: flex-start; }
+  .mb-daily-fig { width: 60px; }
+  .mb-daily-fig svg { width: 60px; }
+}

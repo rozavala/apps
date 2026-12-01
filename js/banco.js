@@ -198,6 +198,7 @@ var Banco = (function () {
     else if (v === 'statement') root.innerHTML = renderStatement(_view.id, _view.month);
     else if (v === 'newShared') root.innerHTML = renderSharedForm();
     else if (v === 'settings') root.innerHTML = renderSettings();
+    else if (v === 'learn' && typeof BancoAprende !== 'undefined') root.innerHTML = BancoAprende.render();
     else root.innerHTML = renderHome();
     var r = document.getElementById('bk-mix-range');
     if (r) r.addEventListener('input', function () { pickMix(r.value, true); });
@@ -244,6 +245,7 @@ var Banco = (function () {
     return head + statementCards(accs) + givingDay(accs) + parentBar + wishInbox(accs) +
       (accs.length ? '<h2 class="bk-h2">' + (_parent ? 'All accounts' : 'My accounts') + '</h2><div class="bk-accs">' + cards + '</div>' : empty) +
       (_parent ? renderFamilyTotal(accs) : '') +
+      (typeof BancoAprende !== 'undefined' ? BancoAprende.teaser() : '') +
       '<div class="bk-foot">' + lock + '</div>';
   }
 
@@ -1431,6 +1433,9 @@ var Banco = (function () {
   }
 
   function init() {
+    // banco.html#aprende opens the Learn screen (Money Master and Invest
+    // Quest used to be hub cards of their own; their pages link back here).
+    if (/^#aprende$/.test(location.hash) && typeof BancoAprende !== 'undefined') _view = { name: 'learn' };
     render();
     // Pull the latest bank from the family server, then prices; redraw
     // only when either brought something new.

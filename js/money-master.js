@@ -177,11 +177,30 @@
   // ---------------------------------------------------------------
   // HOME
   // ---------------------------------------------------------------
+  // Money Master lives under Banco Familia (Learn · Aprende) now, and Mi
+  // Negocio links to "give change": ?mode=<id> opens a mode straight away
+  // and ?from=banco|negocio says where the way back goes.
+  function _param(k) {
+    try { return new URLSearchParams(window.location.search).get(k) || ''; } catch (e) { return ''; }
+  }
+  function _backLink() {
+    var from = _param('from');
+    if (from === 'negocio') return '<a class="mm-home-link" href="mi-negocio.html">← Mi Negocio</a>';
+    return '<a class="mm-home-link" href="banco.html#aprende">← Banco Familia · Aprende</a>';
+  }
+
   function open() {
     A.ensureDefs();
     var pref = _loadPref();
     state.currency = pref.currency === 'USD' ? 'USD' : 'CLP';
     _bindOnce();
+    var want = _param('mode');
+    if (want === 'museum') { _renderMuseum(); return; }
+    var m = MODES.filter(function (x) { return x.id === want; })[0];
+    if (m) {
+      var data = _load(), ck = m.saveCur || state.currency.toLowerCase();
+      if (m.minTier <= tierIdx() || (data[ck] && data[ck][m.id])) { start(m.id); return; }
+    }
     _renderHome();
   }
 
@@ -229,7 +248,7 @@
       '<span class="mm-mode-best mm-muted">Fact cards · Fichas</span></span></button>';
 
     var cClp = D.find('CLP', 100), cUsd = D.find('USD', 25);
-    _root().innerHTML =
+    _root().innerHTML = _backLink() +
       '<header class="mm-header">' +
         '<div class="mm-hero" aria-hidden="true">' + heroArt(state.currency) + '</div>' +
         '<h1>Money Master</h1>' +
@@ -431,9 +450,11 @@
       };
       _save(data);
     }
-    if (typeof ActivityLog !== 'undefined' && ActivityLog.push) {
+    // (ActivityLog has no push(); this used to be a silent no-op, so a
+    // round never reached the Parent Dashboard or the Sunday Report.)
+    if (typeof ActivityLog !== 'undefined' && ActivityLog.log) {
       try {
-        ActivityLog.push({ app: 'money', kind: 'round', meta: { mode: state.mode, currency: state.currency, score: state.score, stars: stars, newRecord: newRecord } });
+        ActivityLog.log('Money Master', '🪙', (m.name || state.mode) + ' (' + state.currency + ') — ' + state.score + '/' + ROUND_LEN + ', ' + stars + '⭐' + (newRecord ? ' · new best' : ''));
       } catch (e) {}
     }
     var title = stars >= 3 ? 'Money Master!' : stars >= 2 ? 'Great work!' : stars >= 1 ? 'Nice try!' : 'Keep practising';

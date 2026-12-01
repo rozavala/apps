@@ -124,6 +124,8 @@ var CloudSync = (function() {
     'zs_bank':                  'bank',
     'zs_challenges':            'challenges',
     'zs_hub_minage':            'hub_minage',
+    // Parents Corner: show seasonal apps (the World Cup) all year.
+    'zs_hub_seasonal':          'hub_seasonal',
     // Seguro y Listo: the address, parents' phones and fire meeting place a
     // parent typed behind the PIN, for the kids' practice games.
     'zs_safety_home':           'safety_home'

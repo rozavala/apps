@@ -80,10 +80,9 @@ var HubPlan = (function() {
     // Guitar Jam is part of Oído y Ritmo since Dec 2026 (no hub card; its
     // page is opened from there), so playing it counts as Oído y Ritmo.
     { id: 'oido',       href: 'oido-ritmo.html',         group: 'arts',    minAge: 4,  names: ['oido y ritmo', 'guitar jam'] },
-    { id: 'bank',       href: 'banco.html',              group: 'money',   minAge: 5,  names: ['banco familia'], list: false },
-    { id: 'money',      href: 'money-master.html',       group: 'money',   minAge: 6,  names: ['money master'] },
+    // Money Master and Invest Quest live under Banco Familia > Learn · Aprende.
+    { id: 'bank',       href: 'banco.html',              group: 'money',   minAge: 5,  names: ['banco familia', 'money master', 'invest quest'], list: false },
     { id: 'negocio',    href: 'mi-negocio.html',         group: 'money',   minAge: 8,  names: ['mi negocio'] },
-    { id: 'invest',     href: 'invest-quest.html',       group: 'money',   minAge: 9,  names: ['invest quest'] },
     { id: 'move',       href: 'move-quest.html',         group: 'move',    minAge: 4,  beginner: true, names: ['move quest'] },
     { id: 'sports',     href: 'sports-arena.html',       group: 'move',    minAge: 5,  names: ['sports arena'] },
     { id: 'worldcup',   href: 'world-cup.html',          group: 'move',    minAge: 6,  names: ['world cup'] },
@@ -93,8 +92,32 @@ var HubPlan = (function() {
     { id: 'patron',     href: 'patron-lancha.html',      group: 'more',    minAge: 11, names: [], list: false }
   ];
 
+  // Apps without a hub card of their own any more, folded into another
+  // app: their pages, saved data, stars and badges stay. Listed so the
+  // Parent Dashboard and the subject balance still count their stars.
+  var FOLDED = [
+    { id: 'money',  href: 'money-master.html', into: 'bank', group: 'money', name: 'Money Master', icon: '🪙' },
+    { id: 'invest', href: 'invest-quest.html', into: 'bank', group: 'money', name: 'Invest Quest', icon: '📈' },
+    { id: 'guitar', href: 'guitar-jam.html',   into: 'oido', group: 'arts',  name: 'Guitar Jam',   icon: '🎸' }
+  ];
+
   var MINAGE_KEY = 'zs_hub_minage';
   var DAY = 86400000;
+
+  // Seasonal apps: on the hub (and in Today's 3) only around their event,
+  // from LEAD days before it starts to TAIL days after it ends. The page
+  // itself always works by direct link, and its stars and badges still
+  // count. A parent can show them all year (Parents Corner).
+  // Add the next tournament here when its dates are announced.
+  var SEASONS = {
+    worldcup: [                                   // the men's FIFA World Cup
+      { from: '2026-06-11', to: '2026-07-19' },   // Canada, Mexico, United States
+      { from: '2030-06-13', to: '2030-07-21' }    // Morocco, Portugal, Spain
+      // 2034 (Saudi Arabia): add { from, to } once the dates are set.
+    ]
+  };
+  var SEASON_LEAD = 42, SEASON_TAIL = 14;
+  var SEASONAL_KEY = 'zs_hub_seasonal';           // { always: true } shows them all year
 
   function _byId(id) {
     for (var i = 0; i < APPS.length; i++) if (APPS[i].id === id) return APPS[i];
@@ -133,6 +156,39 @@ var HubPlan = (function() {
     } catch (e) {}
   }
 
+  function _ymd(str) { var m = String(str).split('-'); return new Date(+m[0], +m[1] - 1, +m[2]); }
+  function isSeasonal(id) { return !!SEASONS[id]; }
+  // Is a seasonal app's window open on this day? (Non-seasonal apps: always.)
+  function inSeason(id, now) {
+    var list = SEASONS[id];
+    if (!list) return true;
+    var t = new Date(now || new Date()); t.setHours(12, 0, 0, 0);
+    return list.some(function(s) {
+      var a = _ymd(s.from), b = _ymd(s.to);
+      a.setDate(a.getDate() - SEASON_LEAD); a.setHours(0, 0, 0, 0);
+      b.setDate(b.getDate() + SEASON_TAIL); b.setHours(23, 59, 59, 999);
+      return t >= a && t <= b;
+    });
+  }
+  // The next (or current) event of a seasonal app, for Parents Corner.
+  function nextSeason(id, now) {
+    var t = new Date(now || new Date()); t.setHours(0, 0, 0, 0);
+    return (SEASONS[id] || []).filter(function(s) { return _ymd(s.to) >= t; })[0] || null;
+  }
+  function seasonalAlways() {
+    try { var o = JSON.parse(localStorage.getItem(SEASONAL_KEY)); return !!(o && o.always); } catch (e) { return false; }
+  }
+  function setSeasonalAlways(on) {
+    try {
+      localStorage.setItem(SEASONAL_KEY, JSON.stringify({ always: !!on, _syncedAt: Date.now() }));
+      if (typeof CloudSync !== 'undefined' && CloudSync.online) CloudSync.push(SEASONAL_KEY);
+    } catch (e) {}
+  }
+  // Out of season and not shown all year: off the hub for everyone.
+  function seasonHidden(id, now) {
+    return isSeasonal(id) && !seasonalAlways() && !inSeason(id, now);
+  }
+
   function _profile(user) {
     if (!user) return null;
     var list = typeof getProfiles === 'function' ? getProfiles() : [];
@@ -152,7 +208,8 @@ var HubPlan = (function() {
   }
 
   // Can this kid see this app at all? (Not the Smart Schedule; that is on top.)
-  function allowed(user, app) {
+  function allowed(user, app, now) {
+    if (seasonHidden(app.id, now)) return false;
     if (hiddenIds(user).indexOf(app.id) >= 0) return false;
     var age = Number(user && user.age);
     if (age && age < minAge(app.id)) return false;
@@ -200,7 +257,7 @@ var HubPlan = (function() {
   // 0 to 2: a bonus for the subjects the kid has the fewest stars in.
   function _weakness(stats) {
     var by = {};
-    APPS.forEach(function(app) {
+    APPS.concat(FOLDED).forEach(function(app) {
       if (app.group === 'more') return;
       var stars = 0;
       try {
@@ -252,6 +309,68 @@ var HubPlan = (function() {
     } catch (e) { return false; }
   }
 
+  // ── Moving ──
+  // When did this kid last move: a Move Quest workout, break or challenge,
+  // or anything logged in Sports Arena (from the activity log).
+  function lastMoved(userName, act) {
+    act = act || _activity(userName, new Date());
+    return Math.max(act.last.move || 0, act.last.sports || 0);
+  }
+  // Today's 3: a kid who has not moved for 3 days gets Move Quest nudged
+  // up a little (on top of its scheduled days).
+  function moveStale(userName, now, act) {
+    var t = lastMoved(userName, act);
+    return !t || (now.getTime() - t) >= 3 * DAY;
+  }
+
+  // The move-break nudge on the hub: after a long screen session (25+
+  // minutes on the screen-time timer today) with no movement in the last
+  // hour. "Later" puts it away for 30 minutes (on this device).
+  var NUDGE_MINUTES = 25, NUDGE_QUIET = 60 * 60000, NUDGE_SNOOZE = 30 * 60000;
+  function _nudgeKey(user) { return 'zs_movenudge_' + user.name.toLowerCase().replace(/\s+/g, '_'); }
+  function moveNudge(user, opts) {
+    opts = opts || {};
+    if (!user) return false;
+    var now = opts.now || new Date();
+    var move = _byId('move');
+    if (!move || !allowed(user, move, now)) return false;
+    var used = opts.minutesUsed;
+    if (used == null) {
+      try { var td = typeof TimerManager !== 'undefined' && TimerManager.getDataForKid ? TimerManager.getDataForKid(user.name) : null; used = td ? td.minutesUsed || 0 : 0; }
+      catch (e) { used = 0; }
+    }
+    if (used < NUDGE_MINUTES) return false;
+    if (now.getTime() - lastMoved(user.name, opts.activity) < NUDGE_QUIET) return false;
+    try { if (Number(localStorage.getItem(_nudgeKey(user))) > now.getTime()) return false; } catch (e) {}
+    return true;
+  }
+  function snoozeMoveNudge(user) {
+    try { localStorage.setItem(_nudgeKey(user), String(Date.now() + NUDGE_SNOOZE)); } catch (e) {}
+  }
+
+  function _renderMoveNudge(user, grid, little) {
+    var old = document.getElementById('hub-move-nudge');
+    if (old) old.remove();
+    if (!moveNudge(user)) return;
+    var box = document.createElement('div');
+    box.id = 'hub-move-nudge';
+    box.className = 'hub-move-nudge' + (little ? ' hub-move-nudge-little' : '');
+    var msg = _tr('Llevas un rato con pantallas. ¿Una pausa activa de 2 minutos?', 'You have been on screens for a while. Time for a 2-minute move break?');
+    box.innerHTML =
+      '<svg class="hub-move-fig" viewBox="0 0 100 124" aria-hidden="true">' +
+        '<line x1="2" y1="115" x2="98" y2="115" stroke="#fdba74" stroke-width="3" stroke-dasharray="5 5" stroke-linecap="round"/>' +
+        '<g fill="none" stroke="#c2410c" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">' +
+          '<polyline points="50,32 50,64"/><polyline points="50,18 50,32"/>' +
+          '<polyline points="50,32 32,20 24,8"/><polyline points="50,32 68,20 76,8"/>' +
+          '<polyline points="50,64 38,86 26,112 18,114"/><polyline points="50,64 62,86 74,112 82,114"/></g>' +
+        '<circle cx="50" cy="18" r="8" fill="#c2410c"/></svg>' +
+      '<p class="hub-move-msg" data-speak="' + _esc(msg) + '">' + _esc(msg) + '</p>' +
+      '<div class="hub-move-btns"><a class="hub-move-go" href="move-quest.html?break=1">⚡ ' + _esc(_tr('¡A moverse!', 'Let\'s move')) + '</a>' +
+        '<button type="button" class="hub-move-later">' + _esc(_tr('Después', 'Later')) + '</button></div>';
+    grid.parentNode.insertBefore(box, document.getElementById('hub-today') || grid);
+    box.querySelector('.hub-move-later').addEventListener('click', function() { snoozeMoveNudge(user); box.remove(); });
+  }
+
   // Three app ids for today. `eligible` are the ids the kid can see today.
   function pickToday(user, eligible, opts) {
     opts = opts || {};
@@ -279,6 +398,7 @@ var HubPlan = (function() {
         else if (opts.huertoDue != null ? opts.huertoDue : huertoDue(user.name, now)) score[a.id] += 4;                 // a plant is thirsty
       }
       if (a.id === 'memoriza' && (opts.memorizaDue != null ? opts.memorizaDue : memorizaDue(user.name, now))) score[a.id] += 3;   // a text to say again
+      if (a.id === 'move' && (opts.moveStale != null ? opts.moveStale : moveStale(user.name, now, act))) score[a.id] += 2;           // no moving for 3 days
     });
     cands.sort(function(a, b) { return score[b.id] - score[a.id]; });
 
@@ -373,6 +493,7 @@ var HubPlan = (function() {
 
     var eligible = mine.map(function(c) { return c.__app.id; });
     _renderToday(user, grid, mine, eligible, little);
+    try { _renderMoveNudge(user, grid, little); } catch (e) {}
 
     if (little) {
       var main = mine.filter(function(c) { return c.__app.beginner; });
@@ -475,7 +596,10 @@ var HubPlan = (function() {
   }
 
   return {
-    GROUPS: GROUPS, APPS: APPS, huertoDue: huertoDue, huertoHas: huertoHas, memorizaDue: memorizaDue,
+    GROUPS: GROUPS, APPS: APPS, FOLDED: FOLDED,
+    moveNudge: moveNudge, moveStale: moveStale, snoozeMoveNudge: snoozeMoveNudge, huertoDue: huertoDue, huertoHas: huertoHas, memorizaDue: memorizaDue,
+    SEASONS: SEASONS, isSeasonal: isSeasonal, inSeason: inSeason, nextSeason: nextSeason,
+    seasonalAlways: seasonalAlways, setSeasonalAlways: setSeasonalAlways, seasonHidden: seasonHidden,
     minAge: minAge, setMinAge: setMinAge, allowed: allowed, hiddenIds: hiddenIds, moreLocked: moreLocked,
     isLittle: isLittle, pickToday: pickToday, todays3: todays3, render: render,
     appForLogName: _appForLogName, appForHref: _byHref, nameOf: nameOf

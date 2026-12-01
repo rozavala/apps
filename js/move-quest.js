@@ -13,8 +13,13 @@
      lastWorkout, streak, history: [...],
      steps:   { 'YYYY-MM-DD': n }, stepGoal,
      minutes: { 'YYYY-MM-DD': { a: activeMin, l: lightMin } },
-     tier, voice, beeps, doubleRound
+     tier, voice, beeps, doubleRound,
+     breaks, breakDays: { 'YYYY-MM-DD': n },        2-minute move breaks
+     daily: { 'YYYY-MM-DD': challengeId },           today's challenge done
+     lastMoveTs                                      the last break/workout/challenge
    }
+   A break or a daily challenge earns one star a day each (totalStars);
+   neither counts toward the workout level or the workout streak.
 
    Finished workouts are also logged into Sports Arena as a
    "Home Workout" activity so the family streak counts them.
@@ -113,7 +118,8 @@ var MoveQuest = (function() {
       level: 1, workoutsDone: 0, totalSeconds: 0, totalStars: 0,
       lastWorkout: null, streak: 0, history: [],
       steps: {}, minutes: {}, stepGoal: 10000,
-      tier: null, voice: true, beeps: true, doubleRound: false
+      tier: null, voice: true, beeps: true, doubleRound: false,
+      breaks: 0, breakDays: {}, daily: {}, lastMoveTs: 0
     };
   }
 
@@ -130,6 +136,8 @@ var MoveQuest = (function() {
       if (!Array.isArray(base.history)) base.history = [];
       if (!base.steps || typeof base.steps !== 'object') base.steps = {};
       if (!base.minutes || typeof base.minutes !== 'object') base.minutes = {};
+      if (!base.breakDays || typeof base.breakDays !== 'object') base.breakDays = {};
+      if (!base.daily || typeof base.daily !== 'object') base.daily = {};
       base.lastWorkout = raw.lastWorkout || null;
       return base;
     } catch (e) { return _empty(); }
@@ -291,6 +299,7 @@ var MoveQuest = (function() {
       data.streak = 1;
     }
     data.lastWorkout = today;
+    data.lastMoveTs = Date.now();
 
     var leveledTo = null;
     if (beforeLevel < MAX_LEVEL && data.workoutsDone % WORKOUTS_PER_LEVEL === 0) {
@@ -335,6 +344,54 @@ var MoveQuest = (function() {
       minutes: minutes, streak: data.streak, leveledTo: leveledTo,
       unlocked: unlocked, logged: logged, workoutsDone: data.workoutsDone
     };
+  }
+
+  // ── Move breaks and today's challenge (js/move-break.js) ────────
+
+  function _rank(data) { return getTier(data).rank; }
+
+  // A finished 2-minute break: counted, and the first one of the day is
+  // worth a star. It does not move the workout level or streak.
+  function completeBreak(plan, activeSeconds) {
+    var data = getData();
+    var today = _dayKey();
+    var first = !data.breakDays[today];
+    data.breaks = (data.breaks || 0) + 1;
+    data.breakDays[today] = (data.breakDays[today] || 0) + 1;
+    data.totalSeconds = (data.totalSeconds || 0) + Math.max(0, Math.round(activeSeconds || 0));
+    if (first) data.totalStars = (data.totalStars || 0) + 1;
+    data.lastMoveTs = Date.now();
+    // Keep the per-day list short: the last 60 days.
+    var days = Object.keys(data.breakDays).sort();
+    while (days.length > 60) delete data.breakDays[days.shift()];
+    saveData(data);
+    if (typeof ActivityLog !== 'undefined' && ActivityLog.log) {
+      try { ActivityLog.log('Move Quest', '⚡', 'Move break: ' + plan.moves.length + ' moves, about 2 minutes'); } catch (e) {}
+    }
+    return { first: first, today: data.breakDays[today], breaks: data.breaks,
+             minutes: Math.max(1, Math.round((activeSeconds || 0) / 60)) };
+  }
+
+  function todayChallenge(data) {
+    return typeof MoveBreak !== 'undefined' ? MoveBreak.today('indoor', _rank(data || getData())) : null;
+  }
+  function challengeDone(data) { return !!(data || getData()).daily[_dayKey()]; }
+
+  // "I did it!": one star a day.
+  function doChallenge() {
+    var data = getData();
+    var ch = todayChallenge(data);
+    if (!ch || challengeDone(data)) return false;
+    data.daily[_dayKey()] = ch.id;
+    var days = Object.keys(data.daily).sort();
+    while (days.length > 60) delete data.daily[days.shift()];
+    data.totalStars = (data.totalStars || 0) + 1;
+    data.lastMoveTs = Date.now();
+    saveData(data);
+    if (typeof ActivityLog !== 'undefined' && ActivityLog.log) {
+      try { ActivityLog.log('Move Quest', '🏅', 'Daily challenge: ' + ch.en); } catch (e) {}
+    }
+    return true;
   }
 
   // ── Steps ───────────────────────────────────────────────────────
@@ -784,6 +841,56 @@ var MoveQuest = (function() {
       : '';
 
     renderDashboard(data);
+    renderQuick(data);
+  }
+
+  // The quick start on the home screen: a 2-minute break, and today's
+  // indoor challenge with its picture.
+  function renderQuick(data) {
+    var box = $('mq-quick');
+    if (!box || typeof MoveBreak === 'undefined') return;
+    data = data || getData();
+    var ch = todayChallenge(data);
+    var done = challengeDone(data);
+    var move = ch && ch.move ? MoveQuestMoves.getMove(ch.move) : null;
+    var breaksToday = data.breakDays[_dayKey()] || 0;
+    box.innerHTML =
+      '<button type="button" class="mb-break-btn" id="mq-quick-break">' +
+        '<span class="mb-break-icon" aria-hidden="true">⚡</span>' +
+        '<span class="mb-break-txt"><b>2-minute move break</b><span lang="es">Pausa activa de 2 minutos</span>' +
+        '<small>' + (breaksToday ? '✓ ' + breaksToday + ' today · Another one?' : 'Four moves, standing up. No mat needed.') + '</small></span>' +
+        '<span class="mb-go" aria-hidden="true">›</span></button>' +
+      (ch ? '<div class="mb-daily' + (done ? ' is-done' : '') + '">' +
+        '<div class="mb-daily-fig">' + (move ? MoveQuestMoves.figureSvg(move, 'anim') : '') + '</div>' +
+        '<div class="mb-daily-txt"><span class="mb-daily-tag">🏅 Today\'s challenge · Desafío de hoy</span>' +
+          '<b data-speak="' + _esc(ch.es + ' · ' + ch.en) + '">' + _esc(ch.en) + '</b>' +
+          '<span class="mb-es" lang="es">' + _esc(ch.es) + '</span>' +
+          (done ? '<span class="mb-daily-done">✓ Done today! · ¡Listo!</span>'
+                : '<button type="button" class="mb-did" id="mq-daily-did">I did it! · ¡Lo hice!</button>') +
+        '</div></div>' : '');
+  }
+
+  // ── Move break screen ───────────────────────────────────────────
+
+  var _breakNonce = 0;
+  function renderBreak() {
+    if (typeof MoveBreak === 'undefined') return;
+    var plan = MoveBreak.breakPlan(_rank(), new Date(), _breakNonce);
+    currentBreak = plan;
+    $('mq-break-summary').innerHTML = '<b>' + plan.moves.length + ' moves · about 2 minutes</b> · ' + plan.work + 's on, ' + plan.rest + 's off.<br>' +
+      'Stand up and find a little space. The coach voice calls each move. ' +
+      '<span lang="es">(Ponte de pie y busca un poco de espacio: la voz te dice cada ejercicio.)</span>';
+    $('mq-break-list').innerHTML = plan.moves.map(function(m, i) {
+      return '<div class="mb-move"><span class="mb-move-n">' + (i + 1) + '</span>' +
+        '<span class="mb-move-fig">' + MoveQuestMoves.figureSvg(m, 'anim') + '</span>' +
+        '<span class="mb-move-txt"><b>' + _esc(m.en) + '</b><span lang="es">' + _esc(m.es) + '</span><small>' + _esc(m.cue) + '</small></span></div>';
+    }).join('');
+  }
+  var currentBreak = null;
+  function openBreak() { renderBreak(); showScreen('break'); }
+  function startBreak() {
+    if (!currentBreak) renderBreak();
+    startWorkout(currentBreak, 5);
   }
 
   // ── Home dashboard ──────────────────────────────────────────────
@@ -1192,17 +1299,19 @@ var MoveQuest = (function() {
     try { if (wakeLock) { wakeLock.release(); wakeLock = null; } } catch (e) {}
   }
 
-  function startWorkout() {
-    var plan = currentPlan || buildWorkout();
-    currentPlan = plan;
+  function startWorkout(breakPlan, countIn) {
+    var plan;
+    if (breakPlan && breakPlan.isBreak) plan = breakPlan;
+    else { plan = currentPlan || buildWorkout(); currentPlan = plan; }
+    var count = countIn || COUNT_IN_SECONDS;
 
     play = {
       plan: plan,
       round: 1,
       idx: -1,          // -1 while counting in
       phase: 'ready',
-      remaining: COUNT_IN_SECONDS,
-      endsAt: Date.now() + COUNT_IN_SECONDS * 1000,
+      remaining: count,
+      endsAt: Date.now() + count * 1000,
       paused: false,
       shown: null,
       activeSeconds: 0,
@@ -1393,9 +1502,14 @@ var MoveQuest = (function() {
     play = null;
     _releaseWakeLock();
 
+    if (plan.isBreak) { _finishBreak(plan, seconds); return; }
+
     var result = completeWorkout(plan, seconds);
     _beep('finish');
     _speak('Great work. You finished the whole circuit.');
+    _lastFinishWasBreak = false;
+    $('mq-finish-head').textContent = '🎉 Workout Complete';
+    $('mq-finish-streak-k').textContent = 'Day streak';
 
     el.finishSub.textContent = plan.tierName + ' · Level ' + plan.level + ' · ' +
       (plan.rounds > 1 ? '2 rounds' : '1 round');
@@ -1418,6 +1532,25 @@ var MoveQuest = (function() {
       : '';
 
     currentPlan = null;
+    showScreen('finish');
+  }
+
+  var _lastFinishWasBreak = false;
+  function _finishBreak(plan, seconds) {
+    var r = completeBreak(plan, seconds);
+    _beep('finish');
+    _speak('Great job. Move break done.');
+    _lastFinishWasBreak = true;
+    $('mq-finish-head').textContent = '⚡ Move Break Done';
+    el.finishSub.textContent = 'Back to it, with fresh legs! · ¡Listo, a seguir!';
+    el.finishMins.textContent = r.minutes;
+    el.finishMoves.textContent = plan.moves.length;
+    el.finishStreak.textContent = r.today;
+    $('mq-finish-streak-k').textContent = 'Breaks today';
+    el.finishUnlock.style.display = '';
+    el.finishUnlock.textContent = r.first ? '⭐ First move break today: +1 star' : 'Breaks today: ' + r.today;
+    el.finishLogged.textContent = '';
+    currentBreak = null;
     showScreen('finish');
   }
 
@@ -1863,7 +1996,20 @@ var MoveQuest = (function() {
     on('mq-play-quit', stopWorkout);
 
     on('mq-finish-home', function() { renderHome(); showScreen('home'); });
-    on('mq-finish-again', function() { renderPreview(); showScreen('preview'); });
+    on('mq-finish-again', function() {
+      if (_lastFinishWasBreak) { _breakNonce++; openBreak(); }
+      else { renderPreview(); showScreen('preview'); }
+    });
+    on('mq-break-back', function() { renderHome(); showScreen('home'); });
+    on('mq-break-go', startBreak);
+    // The quick-start card is redrawn with the home screen: delegate.
+    var quick = $('mq-quick');
+    if (quick) quick.addEventListener('click', function(e) {
+      if (e.target.closest('#mq-quick-break')) { _breakNonce = 0; openBreak(); }
+      else if (e.target.closest('#mq-daily-did')) {
+        if (doChallenge()) { _beep('star'); renderHome(); }
+      }
+    });
 
     on('mq-library-back', function() { renderHome(); showScreen('home'); });
     on('mq-progress-back', function() { renderHome(); showScreen('home'); });
@@ -1976,6 +2122,9 @@ var MoveQuest = (function() {
     // activity, so it must not burn daily screen time — same rule as
     // Sports Arena.
     renderHome();
+    // move-quest.html?break=1 (from the hub's nudge or Sports Arena):
+    // straight to the 2-minute break, one tap from starting.
+    try { if (new URLSearchParams(location.search).get('break') === '1') openBreak(); } catch (e) {}
   }
 
   return {
@@ -1992,6 +2141,11 @@ var MoveQuest = (function() {
     printLibrary: printLibrary,
     reshuffle: reshuffle,
     completeWorkout: completeWorkout,
+    completeBreak: completeBreak,
+    doChallenge: doChallenge,
+    todayChallenge: todayChallenge,
+    openBreak: openBreak,
+    startBreak: startBreak,
     setTier: setTier,
     getSteps: getSteps,
     setSteps: setSteps,

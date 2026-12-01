@@ -353,3 +353,6 @@ body.mn-page .app { max-width: 980px; }
 @media (prefers-reduced-motion: reduce) {
   .mn-receipt, .mn-final-stars { animation: none; }
 }
+
+/* A link card (Practise giving change → Money Master) */
+a.mn-card { text-decoration: none; color: inherit; }

@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/common.css">
+  <link rel="stylesheet" href="css/move-break.css?v=1">
   <link rel="stylesheet" href="css/sports-arena.css">
   <link rel="stylesheet" href="css/zs-theme.css">
   <link rel="manifest" href="manifest.json">
@@ -33,6 +34,8 @@
       <p>Get outside, play, and track your wins!</p>
       <div class="streak" id="weekly-streak"></div>
     </div>
+    <!-- Quick start: a 2-minute move break and today's outdoor challenge (js/move-break.js) -->
+    <div class="mb-quick" id="sa-quick"></div>
     <div class="mode-grid">
       <div class="mode-card" onclick="showScreen('log-match')">
         <span class="m-icon">📝</span>
@@ -276,13 +279,15 @@
 <script src="js/dialog.js?v=3"></script>
 <script src="js/tts.js?v=4"></script>
 <script src="js/speak.js?v=3"></script>
-<script src="js/sync.js?v=41"></script>
+<script src="js/sync.js?v=42"></script>
 <script src="js/zs-diag.js?v=3"></script>
 <script src="js/nav.js?v=4"></script>
 <script src="js/sounds.js"></script>
 <script src="js/timer.js?v=3"></script>
 <script src="js/activity-log.js"></script>
 <script src="js/sports-arena.js"></script>
+<script src="js/move-quest-moves.js?v=2"></script>
+<script src="js/move-break.js?v=1"></script>
 <script>
   'use strict';
 
@@ -326,7 +331,44 @@
     updateMenuStats();
   });
 
+  // The quick start: a 2-minute move break (run by Move Quest) and today's
+  // outdoor challenge, logged here as an activity when it is done.
+  function renderQuick() {
+    const box = document.getElementById('sa-quick');
+    const user = typeof getActiveUser === 'function' ? getActiveUser() : null;
+    if (!box || typeof MoveBreak === 'undefined' || !user) return;
+    const ch = MoveBreak.today('outdoor', MoveBreak.rankForAge(user.age));
+    const done = MoveBreak.outdoorDone(user.name);
+    const esc = (t) => typeof escHtml === 'function' ? escHtml(t) : String(t);
+    box.innerHTML =
+      '<a class="mb-break-btn" href="move-quest.html?break=1" id="sa-quick-break">' +
+        '<span class="mb-break-icon" aria-hidden="true">⚡</span>' +
+        '<span class="mb-break-txt"><b>2-minute move break</b><span lang="es">Pausa activa de 2 minutos</span>' +
+        '<small>Rainy day? Four moves indoors, with the coach voice.</small></span>' +
+        '<span class="mb-go" aria-hidden="true">›</span></a>' +
+      '<div class="mb-daily' + (done ? ' is-done' : '') + '">' +
+        '<div class="mb-daily-fig">' + MoveBreak.art(ch.art) + '</div>' +
+        '<div class="mb-daily-txt"><span class="mb-daily-tag">🏅 Today\'s outdoor challenge · Desafío de hoy</span>' +
+          '<b data-speak="' + esc(ch.es + ' · ' + ch.en) + '">' + esc(ch.en) + '</b>' +
+          '<span class="mb-es" lang="es">' + esc(ch.es) + '</span>' +
+          (ch.note ? '<span class="mb-note">' + esc(ch.note.en) + ' · <span lang="es">' + esc(ch.note.es) + '</span></span>' : '') +
+          (done ? '<span class="mb-daily-done">✓ Done today! · ¡Listo!</span>'
+                : '<button type="button" class="mb-did" id="sa-daily-did" onclick="didDailyChallenge()">I did it! · ¡Lo hice!</button>') +
+        '</div></div>';
+  }
+
+  function didDailyChallenge() {
+    const user = typeof getActiveUser === 'function' ? getActiveUser() : null;
+    if (!user || typeof MoveBreak === 'undefined') return;
+    const ch = MoveBreak.today('outdoor', MoveBreak.rankForAge(user.age));
+    if (MoveBreak.doOutdoor(user.name, ch)) {
+      if (typeof SFX !== 'undefined' && SFX.star) { try { SFX.star(); } catch (e) {} }
+      updateMenuStats();
+    }
+  }
+
   function updateMenuStats() {
+    renderQuick();
     const streak = SportsArena.getWeeklyStreak();
     const streakEl = document.getElementById('weekly-streak');
     if (streakEl) {

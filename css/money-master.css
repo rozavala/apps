@@ -435,3 +435,10 @@ body .app { max-width: 1060px; }
   .mm-flip-in, .mm-beam, .mm-pan, .mm-pan-load, .mm-drawer { transition: none !important; }
   .mm-tp.mm-land, .mm-tp.mm-tick, .mm-flip, .mm-rstar, .mm-burst i { animation: none !important; }
 }
+
+/* The way back to Banco Familia (Money Master lives under Learn · Aprende) */
+.mm-home-link {
+  display: inline-flex; align-items: center; min-height: 40px; margin: 2px 0 6px; padding: 8px 14px; border-radius: 99px;
+  border: 1.5px solid #d1fae5; background: #fff; color: #047857; font-weight: 800; font-size: .86rem; text-decoration: none;
+}
+.mm-home-link:hover { border-color: #10b981; }
