@@ -123,36 +123,25 @@ Proximate symptom → upstream cause → fix at the cause. Refuse a try/catch th
 
 ## Step 5: Verify — mutation per fix, ONE batch suite
 
-**The Playwright wrapper (DEV box).** No bundled browsers are installed; tests use system Chrome. Keep this wrapper at `<scratchpad>/pw.config.js` (create it if missing). It loads the clone's own `playwright.config.js` (service workers blocked, `America/Los_Angeles`, external hosts unresolvable) and changes only the browser channel, the reporter and the port:
+**Running Playwright on the DEV box: always `tools/pw-run.sh`** (#680). No bundled browsers are installed; tests use system Chrome through `tools/pw-local.config.js`, which loads the repo's own `playwright.config.js` (service workers blocked, `America/Los_Angeles`, external hosts unresolvable) and changes only the browser channel, the reporter and the port.
 
-```js
-// Usage, from inside a clone: PW_ROOT=$PWD PW_PORT=8101 npx playwright test -c <scratchpad>/pw.config.js tests/unit/foo.spec.js
-const path = require('path');
-const root = process.env.PW_ROOT;
-const port = process.env.PW_PORT || '8080';
-if (!root) throw new Error('set PW_ROOT to the clone directory');
-const base = require(path.join(root, 'playwright.config.js'));
-const url = 'http://127.0.0.1:' + port;
-module.exports = {
-  ...base,
-  testDir: path.join(root, 'tests'),
-  reporter: 'list',
-  use: { ...base.use, channel: 'chrome', baseURL: url },
-  projects: (base.projects || []).map(p => ({ ...p, use: { ...p.use, channel: 'chrome', baseURL: url } })),
-  webServer: { ...base.webServer, command: 'npx http-server -a 127.0.0.1 -p ' + port + ' -c-1', url, cwd: root, reuseExistingServer: false },
-};
+```bash
+tools/pw-run.sh tests/unit/foo.spec.js      # any `playwright test` arguments
+PW_PORT=8123 tools/pw-run.sh tests/e2e      # pin a port (default: first free in 8101-8199)
 ```
 
-Give every clone its own port (8101–8199; check it is free with `ss -tln | grep ":$PORT "`), so parallel agents never share an http-server or test the wrong tree. `reuseExistingServer: false` makes a port clash fail loudly instead of silently serving another clone.
+- **Machine-wide cap.** At most 2 runs at once on the whole machine (flock slots; extra runs print "waiting for slot" and queue), 2 workers each, so at most 4 test workers. On 2026-12-01 eight agents each ran the suite with Playwright's default of 8 workers: 300+ Chrome processes ran the 28 GB box out of memory and the kernel killed the parent's desktop browser. Never bypass the runner with a bare `npx playwright test`, and never raise `PW_WORKERS`/`PW_SLOTS` to go faster.
+- **At most 2 browser-testing subagents at a time.** Subagents may run single specs through the runner; the full suite is the ONE batch run below, from the main session.
+- **Cleanup is built in.** The runner stops every process its run started (headless Chrome, http-server) when it ends, times out or is interrupted. If you ever need to stop a run by hand, kill that runner's PID, never `pkill chrome` or a name pattern (it would hit other agents' runs and the parent's own browser). `reuseExistingServer: false` makes a port clash fail loudly instead of silently serving another clone.
 
 1. **Rebase** every branch onto current `origin/main`.
 2. **Mutation-check every fix** (author designs, haiku runs): commit the fix, revert the fix body keeping the test, confirm the regression test fails with an assertion that names the defect, restore, and confirm the restore by grepping for a line you wrote (not by reading `git status`).
 3. **ONE batch suite on the merge result**, from the main session, after every review below has reported and its findings are applied (a suite of a tree that review is about to change is not evidence): a scratch clone at `origin/main`, then `git merge --no-edit origin/<branch>` for each candidate in merge order (stop and record the first conflict; resolve sibling conflicts by stacking, never by hand-merging in the batch tree), `npm ci`, then
    ```bash
-   PW_ROOT=$PWD PW_PORT=<port> npx playwright test -c <scratchpad>/pw.config.js tests/unit
-   PW_ROOT=$PWD PW_PORT=<port> npx playwright test -c <scratchpad>/pw.config.js tests/e2e
+   tools/pw-run.sh tests/unit
+   tools/pw-run.sh tests/e2e
    ```
-   Red → first rerun just the failing specs: several agents' suites on one box push the load past `nproc` (compare `/proc/loadavg`), and e2e tests then hit the 30 s timeout and pass alone. Still red → run the same spec on unmodified `origin/main`: that separates "this batch broke it" from "already broken". `tests/e2e/visual-regression.spec.js` keeps network access for its webfonts and compares against committed Linux snapshots, so it can be red on `origin/main` on this box (on 2026-12-01 all three snapshots failed there, page heights changed); never call it a branch regression without that comparison. Then bisect by halving the merged set; the offending branch drops out of this run. Quote known-red specs in the stamp as "red on origin/main too", never silently.
+   Red → first rerun just the failing specs (e2e tests can hit the 30 s timeout under load; compare `/proc/loadavg` with `nproc`). Still red → run the same spec on unmodified `origin/main`: that separates "this batch broke it" from "already broken". `tests/e2e/visual-regression.spec.js` keeps network access for its webfonts and compares against committed Linux snapshots, so it can be red on `origin/main` on this box (on 2026-12-01 all three snapshots failed there, page heights changed); never call it a branch regression without that comparison. Then bisect by halving the merged set; the offending branch drops out of this run. Quote known-red specs in the stamp as "red on origin/main too", never silently.
 4. **Stamp every PR body:**
 
 ```
