@@ -7,6 +7,9 @@
    Per-kid progress at zs_mapa_<kid> (one JSON blob, fields only added):
      { v:1, best:{ missionKey: 0..3 }, found:{ iso3: 1 }, plans: n,
        last:'YYYY-MM-DD' }
+   "Where my family came from" (best.fam) appears only when the household
+   family tree is on this device and the kid is linked to it: it asks where
+   the kid's ancestors were born (js/arbol-roots.js), never storing them here.
    Stars (js/auth.js): the best of each mission (up to 3), one for every
    5 different mystery places found (up to 6) and one per trip planned
    in the free planner (up to 3).
@@ -194,6 +197,7 @@ var Misiones = (function () {
       case 'plan': return viewPlanner();
       case 'skills': return viewSkills();
       case 'chile': return viewChile();
+      case 'fam': return viewFam();
     }
     if (/^sk_|^cl_/.test(where)) return startRound(where);
     return viewHome();
@@ -310,7 +314,7 @@ var Misiones = (function () {
     var cards = SECTIONS.map(function (s) {
       return '<button type="button" class="mm-sec mm-sec-' + s.id + '" data-go="' + s.id + '"><span class="mm-sec-art">' + sectionArt(s.id) + '</span>' +
         '<span class="mm-sec-txt"><span class="mm-sec-t">' + pair(s.t) + '</span><span class="mm-sec-d">' + pair(little() ? s.dl : s.d) + '</span></span></button>';
-    }).join('');
+    }).join('') + (famOn() ? famCard() : '');
     var intro = little() ? ['¡Hola, explorador! Elige una misión.', 'Hello, explorer! Pick a mission.'] : ['Los mapas sirven para encontrar lugares, planear viajes y calcular distancias. Elige una misión.', 'Maps help you find places, plan trips and work out distances. Pick a mission.'];
     var h = '<section class="mm-hero"><div class="mm-hero-rose">' + A.rose({ es: isEs(), label: tx('Rosa de los vientos', 'Compass rose') }) + '</div>' +
       '<div><h1 class="mm-h1">' + bi('Misiones de Mapa', 'Map Missions') + '</h1><p class="mm-lead">' + pair(intro) + (typeof ZsSpeak !== 'undefined' && ZsSpeak.button ? ZsSpeak.button(one(intro), speakLang()) : '') + '</p>' +
@@ -465,6 +469,233 @@ var Misiones = (function () {
       '<button type="button" class="mm-btn mm-btn-ghost" data-go="home">' + bi('Misiones', 'Missions') + '</button></div>' +
       '<p class="mm-links">' + appLink('explorer') + appLink('atlas') + '</p></div>';
     render('mystery-done', h);
+  }
+
+  // ---------------------------------------------------------------
+  // Where my family came from: the kid's ancestors' birthplaces, from the
+  // household family tree (js/arbol-roots.js). Only when the tree is on this
+  // device, the kid is linked to it and at least two birthplaces have map
+  // coordinates; otherwise the card is not there at all.
+  // ---------------------------------------------------------------
+  var HOME = { ll: [-121.955, 37.354], n: ['Santa Clara', 'Santa Clara'] };
+  var FAMR, FAMP = null, FM = null;            // FAMR: undefined until loaded, then roots or null
+  function famPool() {
+    if (FAMP || !FAMR) return FAMP || [];
+    var P = typeof ArbolPlaces !== 'undefined' ? ArbolPlaces : null;
+    FAMP = FAMR.list.filter(function (r) { return r.ll && r.place; }).map(function (r) {
+      var cc = P ? P.country(r.place) : null;
+      return cc && WM.info(cc) ? { r: r, cc: cc, km: E.distanceKm(HOME.ll, r.ll) } : null;
+    }).filter(Boolean);
+    return FAMP;
+  }
+  function famOn() { return famPool().length >= 2; }
+  function loadFamily() {
+    if (typeof ArbolRoots === 'undefined' || !user) { FAMR = null; return; }
+    ArbolRoots.load().then(function (r) {
+      FAMR = r && r.n ? r : null; FAMP = null;
+      if (current.view === 'home' && famOn()) viewHome();
+      else if (current.view === 'fam-wait') viewFam();
+    }, function () { FAMR = null; });
+  }
+  function kinWord(r) {
+    var w = typeof ArbolKin !== 'undefined' ? ArbolKin.phrase({ kind: 'blood', key: 'anc', n: r.g }, isEs() ? 'es' : 'en', r.z, { you: true }) : '';
+    return w ? w.charAt(0).toUpperCase() + w.slice(1) : '';
+  }
+  function townOf(place) {            // "Burgos, Castilla, España" -> "Burgos, Castilla"
+    var parts = String(place).split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+    return parts.length > 1 ? parts.slice(0, -1).join(', ') : parts[0] || '';
+  }
+  function famCardArt() {
+    var pts = famPool().slice(0, 40), extra = '', bx = lonLatBox([-130, -45, 30, 62]), sw = bx[2] / 400;
+    pts.forEach(function (p) { extra += '<path class="mm-route mm-route-fam" d="' + lineD(WM.greatCircle(HOME.ll, p.r.ll, 24)) + '" stroke-width="' + (sw * 1.6).toFixed(2) + '"/>'; });
+    pts.forEach(function (p) { extra += dot(p.r.ll, sw * 5, 'mm-dot mm-dot-to'); });
+    extra += dot(HOME.ll, sw * 7, 'mm-dot mm-dot-home');
+    return worldMap({ box: bx, cls: 'mm-c mm-c-quiet', extra: extra, mapCls: 'mm-map-thumb' });
+  }
+  function famCard() {
+    var d = little() ? ['Toca el país donde nació tu familia.', 'Tap the country where your family was born.'] : ['Encuentra en el mapa dónde nacieron tus antepasados, y a qué distancia de casa.', 'Find where your ancestors were born on the map, and how far that is from home.'];
+    return '<button type="button" class="mm-sec mm-sec-fam" data-go="fam"><span class="mm-sec-art">' + famCardArt() + '</span>' +
+      '<span class="mm-sec-txt"><span class="mm-sec-t">' + bi('¿De dónde vino mi familia?', 'Where my family came from') + '</span><span class="mm-sec-d">' + pair(d) + '</span></span></button>';
+  }
+
+  function viewFam() {
+    if (FAMR === undefined) { current.view = 'fam-wait'; render('fam-wait', top('home', bi('¿De dónde vino mi familia?', 'Where my family came from'), bi('Abriendo el árbol…', 'Opening the tree…'))); return; }
+    if (!famOn()) return viewHome();
+    var r = nextRand(), n = little() ? 3 : 5;
+    // nearest generations first for the youngest; different places in one round
+    var pool = E.shuffle(famPool().slice(), r);
+    if (little()) pool.sort(function (a, b) { return a.r.g - b.r.g; });
+    var seen = {}, list = [];
+    pool.forEach(function (p) { var k = little() ? p.cc : p.r.place; if (list.length < n && !seen[k]) { seen[k] = 1; list.push(p); } });
+    pool.forEach(function (p) { if (list.length < n && list.indexOf(p) < 0) list.push(p); });
+    FM = { r: r, list: list, i: 0, right: 0, total: 0, results: [] };
+    nextFam();
+  }
+  function nextFam() {
+    if (FM.i >= FM.list.length) return famDone();
+    var p = FM.list[FM.i];
+    FM.cur = { p: p, wrong: 0, tapped: {}, done: false, step: 'country', zoom: tier === 'intermediate' ? regionFor(p.cc) : 'world' };
+    if (little()) {
+      var others = D.MYSTERY.filter(function (x) { return x.c !== p.cc && WM.info(x.c) && WM.hasFlag(x.c); });
+      FM.cur.choices = E.shuffle([p.cc].concat(E.pickN(others, 2, FM.r).map(function (x) { return x.c; })), FM.r);
+    }
+    drawFam();
+  }
+  function regionFor(cc) {
+    var inf = WM.info(cc), best = 'world';
+    if (!inf || !inf.c) return best;
+    D.REGIONS.forEach(function (z) {
+      if (z.id === 'world' || best !== 'world') return;
+      var b = regionBox(z.id);
+      if (inf.c[0] >= b[0] && inf.c[0] <= b[0] + b[2] && inf.c[1] >= b[1] && inf.c[1] <= b[1] + b[3]) best = z.id;
+    });
+    return best;
+  }
+  function famPrompt(p) {
+    var r = p.r, who = kinWord(r) + ' ' + r.first, yr = r.bq === 'est' ? null : r.by;
+    if (older()) {       // the town only: which country is it in?
+      var town = townOf(r.place);
+      return tx(who + ' nació en ' + town + (yr ? ', en ' + yr : '') + '. ¿En qué país está? Tócalo en el mapa.',
+        who + ' was born in ' + town + (yr ? ' in ' + yr : '') + '. Which country is it in? Tap it on the map.');
+    }
+    if (little()) return tx(who + ' nació en ' + countryName(p.cc) + '. ¿Cuál es ' + countryName(p.cc) + '?', who + ' was born in ' + countryName(p.cc) + '. Which one is ' + countryName(p.cc) + '?');
+    return tx(who + ' nació en ' + r.place + (yr ? ', en ' + yr : '') + '. Encuentra ' + countryName(p.cc) + ' en el mapa.',
+      who + ' was born in ' + r.place + (yr ? ' in ' + yr : '') + '. Find ' + countryName(p.cc) + ' on the map.');
+  }
+  function famRevealMap(pts, aria) {
+    var xs = [], ys = [], extra = '';
+    pts.concat([{ r: { ll: HOME.ll } }]).forEach(function (p) { var q = WM.project(p.r.ll[0], p.r.ll[1]); xs.push(q[0]); ys.push(q[1]); });
+    var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
+    var w = Math.max(x1 - x0, 260), hh = Math.max(y1 - y0, 160), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    if (w / hh < 1.5) w = hh * 1.5; else hh = w / 1.5;
+    w *= 1.3; hh *= 1.3;
+    var bx = [cx - w / 2, cy - hh / 2, w, hh], sw = bx[2] / 400, r = sw * 5;
+    pts.forEach(function (p) {
+      extra += '<path class="mm-route" d="' + lineD(WM.greatCircle(HOME.ll, p.r.ll, 60)) + '" stroke-width="' + (sw * 2.4).toFixed(2) + '" stroke-dasharray="' + (sw * 7).toFixed(1) + ' ' + (sw * 5).toFixed(1) + '"/>';
+    });
+    pts.forEach(function (p) { extra += dot(p.r.ll, r, 'mm-dot mm-dot-to'); });
+    extra += dot(HOME.ll, r * 1.2, 'mm-dot mm-dot-home') + label(HOME.ll, one(HOME.n), sw * 12, r * 1.6, r * 0.5);
+    if (pts.length === 1) extra += label(pts[0].r.ll, townOf(pts[0].r.place).split(',')[0], sw * 12, r * 1.6, r * 0.5);
+    return worldMap({ box: bx, extra: extra, cls: 'mm-c mm-c-quiet', label: aria });
+  }
+  function kmText(km) { return num(Math.round(km / 10) * 10) + ' km'; }
+
+  function drawFam() {
+    var c = FM.cur, p = c.p, prompt = famPrompt(p);
+    var h = top('home', bi('¿De dónde vino mi familia?', 'Where my family came from'), bi('Antepasado ' + (FM.i + 1) + ' de ' + FM.list.length, 'Ancestor ' + (FM.i + 1) + ' of ' + FM.list.length)) +
+      '<div class="mm-fam"><p class="mm-q mm-fam-q">' + esc(prompt) + (typeof ZsSpeak !== 'undefined' && ZsSpeak.button ? ZsSpeak.button(prompt, speakLang()) : '') + '</p>';
+    if (c.step === 'country' && !c.done) {
+      if (little()) {
+        h += '<div class="mm-mys-pick" role="group" aria-label="' + esc(tx('Elige el país', 'Pick the country')) + '">' + c.choices.map(function (code) {
+          var inf = WM.info(code), b = inf.b, pad = Math.max(b[2] - b[0], b[3] - b[1]) * 0.12;
+          var vb = [b[0] - pad, b[1] - pad, b[2] - b[0] + 2 * pad, b[3] - b[1] + 2 * pad];
+          return '<button type="button" class="mm-pick' + (c.tapped[code] ? ' wrong' : '') + '" data-c="' + code + '"' + (c.tapped[code] ? ' disabled' : '') + '>' +
+            '<svg class="mm-sil" viewBox="' + vb.map(function (v) { return v.toFixed(1); }).join(' ') + '" aria-hidden="true"><path d="' + WM.path(code) + '"/></svg>' +
+            '<span class="mm-pick-flag">' + WM.flag(code, { cls: 'mm-flag' }) + '</span><span class="mm-pick-n">' + esc(countryName(code)) + '</span></button>';
+        }).join('') + '</div>';
+      } else {
+        var zooms = D.REGIONS.map(function (z) {
+          return '<button type="button" class="mm-zbtn' + (z.id === c.zoom ? ' on' : '') + '" data-z="' + z.id + '" aria-pressed="' + (z.id === c.zoom) + '">' + esc(one(z.n)) + '</button>';
+        }).join('');
+        var extra = '';
+        Object.keys(c.tapped).forEach(function (code) { extra += '<path class="mm-c mm-c-wrong" d="' + WM.path(code) + '"/>'; });
+        h += '<div class="mm-mys-map"><div class="mm-zooms" role="group" aria-label="' + esc(tx('Acercar el mapa', 'Zoom the map')) + '">' + zooms + '</div>' +
+          '<div class="mm-mapbox" id="mm-mapbox">' + worldMap({ box: regionBox(c.zoom), extra: extra, label: tx('Mapa del mundo: toca un país', 'World map: tap a country'), mapCls: 'mm-map-tap' }) + '</div></div>';
+      }
+      h += '<div id="mm-mys-fb"></div>';
+    } else {
+      h += '<div class="mm-mapbox">' + famRevealMap([p], tx('Dónde nació', 'Where they were born')) + '</div>';
+      if (c.step === 'km' && !c.done) {
+        h += '<p class="mm-q">' + esc(tx('¿A qué distancia está de Santa Clara, en línea recta?', 'How far is it from Santa Clara, in a straight line?')) + '</p>' + choicesHtml(c.q) + '<div id="mm-after"></div>';
+      } else {
+        h += famFact(p) + '<div class="mm-actions"><button type="button" class="mm-btn mm-btn-big" id="mm-next">' + bi(FM.i >= FM.list.length - 1 ? 'Ver resultado' : 'Siguiente', FM.i >= FM.list.length - 1 ? 'See result' : 'Next') + '</button></div>';
+      }
+    }
+    h += '</div>';
+    render('fam', h, function (rt) {
+      $all('.mm-zbtn', rt).forEach(function (b) { b.addEventListener('click', function () { _sound('click'); c.zoom = b.getAttribute('data-z'); drawFam(); }); });
+      $all('.mm-pick', rt).forEach(function (b) { b.addEventListener('click', function () { famGuess(b.getAttribute('data-c')); }); });
+      var svg = $('#mm-mapbox svg.mm-map-tap', rt);
+      if (svg) svg.addEventListener('click', function (e) { var code = countryAt(svg, e); if (code) famGuess(code); });
+      if (c.step === 'km' && !c.done) famKm(rt, c);
+      var nx = $('#mm-next', rt);
+      if (nx) nx.addEventListener('click', function () { _sound('click'); FM.i++; nextFam(); });
+      if (c.fb) { var fb = $('#mm-mys-fb', rt); if (fb) fb.innerHTML = c.fb; }
+    });
+    if (c.step === 'country' && !c.done && !c.wrong) autoSay(prompt);
+  }
+  // the distance question (not sent to the daily review: it is about the family, not a fact to drill)
+  function famKm(rt, c) {
+    var locked = false;
+    $all('.mm-opt', rt).forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (locked) return;
+        locked = true;
+        var i = Number(b.getAttribute('data-i')), ok = i === c.q.answer;
+        $all('.mm-opt', rt).forEach(function (x) { var k = Number(x.getAttribute('data-i')); x.classList.add(k === c.q.answer ? 'right' : (x === b ? 'wrong' : 'dim')); x.disabled = true; });
+        _sound(ok ? 'correct' : 'wrong');
+        FM.total++; if (ok) FM.right++;
+        $('#mm-after', rt).innerHTML = '<div class="mm-fb ' + (ok ? 'ok' : 'no') + '" role="status"><b>' + (ok ? bi('¡Correcto!', 'Correct!') : bi('Casi. Era: ' + c.q.choices[c.q.answer], 'Not quite. It was: ' + c.q.choices[c.q.answer])) + '</b><span class="mm-fb-s">' + c.q.explain + '</span></div>' +
+          '<div class="mm-actions"><button type="button" class="mm-btn mm-btn-big" id="mm-km-go">' + bi('Seguir', 'Continue') + '</button></div>';
+        $('#mm-km-go', rt).addEventListener('click', function () { _sound('click'); c.done = true; drawFam(); });
+        try { $('#mm-after', rt).scrollIntoView({ block: 'nearest' }); } catch (e) {}
+      });
+    });
+  }
+  function famFact(p) {
+    var r = p.r, c = FM.cur;
+    var head = c.ok ? bi('¡Sí! Es ' + countryName(p.cc) + '.', 'Yes! It is ' + countryName(p.cc) + '.') : bi('Es ' + countryName(p.cc) + '.', 'It is ' + countryName(p.cc) + '.');
+    var line = tx(r.first + ' nació en ' + r.place + ', a ' + kmText(p.km) + ' de Santa Clara.', r.first + ' was born in ' + r.place + ', ' + kmText(p.km) + ' from Santa Clara.');
+    if (!little()) line += ' ' + tx('Un avión tardaría unas ' + E.flightHoursSimple(p.km) + ' horas.', 'A plane would take about ' + E.flightHoursSimple(p.km) + ' hours.');
+    return '<div class="mm-fb ' + (c.ok ? 'ok' : 'no') + '" role="status"><span class="mm-fb-flag">' + (WM.hasFlag(p.cc) ? WM.flag(p.cc, { cls: 'mm-flag' }) : '') + '</span><span><b>' + head + '</b>' +
+      '<span class="mm-fb-s">' + esc(line) + '</span>' +
+      '<a class="mm-link mm-fam-link" href="arbol-familiar.html?person=' + encodeURIComponent(r.id) + '">' + esc(tx('Ver a ' + r.first + ' en el Árbol', 'See ' + r.first + ' in the Family tree')) + ' →</a></span></div>';
+  }
+  function famGuess(code) {
+    var c = FM.cur;
+    if (c.done || c.step !== 'country') return;
+    if (code === c.p.cc) { _sound('correct'); c.ok = c.wrong === 0; famCountryDone(); return; }
+    _sound('wrong');
+    c.wrong++; c.tapped[code] = 1;
+    if (c.wrong >= 2) { c.ok = false; famCountryDone(); return; }
+    c.fb = '<div class="mm-fb no" role="status">' + bi('Ese es ' + countryName(code) + '. Inténtalo otra vez.', 'That is ' + countryName(code) + '. Try again.') + '</div>';
+    drawFam();
+  }
+  function famCountryDone() {
+    var c = FM.cur;
+    c.fb = null;
+    FM.total++; if (c.ok) FM.right++;
+    FM.results.push(c);
+    if (older()) {
+      // then: how far from home? choices rounded to the nearest 100 km
+      var km = Math.round(c.p.km / 100) * 100, wr = [km * 0.5, km * 1.6, km * 2.2, km + 3000, km * 0.25, km - 3000].map(function (x) { return Math.max(100, Math.round(x / 100) * 100); })
+        .filter(function (x) { return Math.abs(x - km) >= 400 && x <= 19500; });      // nowhere on Earth is farther than about 20,000 km
+      var cs = E.choiceSet(km, wr, FM.r, 4);
+      c.q = { text: tx('Distancia a Santa Clara', 'Distance to Santa Clara'), choices: cs.choices.map(function (x) { return num(x) + ' km'; }), answer: cs.answer,
+        explain: esc(tx('En línea recta, por la curva de la Tierra: unos ' + num(km) + ' km.', 'In a straight line along the curve of the Earth: about ' + num(km) + ' km.')) };
+      c.step = 'km';
+    } else c.done = true;
+    drawFam();
+  }
+  function famDone() {
+    var stars = E.roundStars(FM.right, FM.total), gained = addBest('fam', stars);
+    if (gained) _sound('star');
+    logActivity('🌳', tx('De dónde vino mi familia', 'Where my family came from') + ': ' + FM.right + ' / ' + FM.total);
+    var far = FM.list.slice().sort(function (a, b) { return b.km - a.km; })[0];
+    var list = FM.results.map(function (c) {
+      var r = c.p.r;
+      return '<li class="mm-res ' + (c.ok ? 'ok' : 'no') + '"><span class="mm-res-flag">' + (WM.hasFlag(c.p.cc) ? WM.flag(c.p.cc, { cls: 'mm-flag' }) : '') + '</span>' +
+        '<span><b>' + esc(r.first) + '</b> · ' + esc(townOf(r.place) || countryName(c.p.cc)) + '<small class="mm-res-km">' + esc(kmText(c.p.km)) + '</small></span><span class="mm-res-m">' + (c.ok ? '✓' : '·') + '</span></li>';
+    }).join('');
+    var h = top('home', bi('¿De dónde vino mi familia?', 'Where my family came from')) +
+      '<div class="mm-done"><div class="mm-done-stars">' + starsHtml(stars) + '</div><p class="mm-done-t">' + bi(FM.right + ' de ' + FM.total + ' respuestas correctas.', FM.right + ' of ' + FM.total + ' answers right.') + '</p>' +
+      '<div class="mm-mapbox">' + famRevealMap(FM.list, tx('Dónde nació tu familia', 'Where your family was born')) + '</div>' +
+      (far ? '<p class="mm-lead">' + esc(tx('El lugar más lejano de esta ronda: ' + townOf(far.r.place) + ', a ' + kmText(far.km) + ' de casa.', 'The farthest place this round: ' + townOf(far.r.place) + ', ' + kmText(far.km) + ' from home.')) + '</p>' : '') +
+      '<ul class="mm-res-list">' + list + '</ul>' +
+      '<div class="mm-actions"><button type="button" class="mm-btn mm-btn-big" data-go="fam">' + bi('Otra ronda', 'Another round') + '</button>' +
+      '<button type="button" class="mm-btn mm-btn-ghost" data-go="home">' + bi('Misiones', 'Missions') + '</button></div>' +
+      '<p class="mm-links"><a class="mm-link" href="arbol-familiar.html">' + esc(tx('Árbol familiar', 'Family tree')) + ' →</a></p></div>';
+    render('fam-done', h);
   }
 
   // ---------------------------------------------------------------
@@ -1288,6 +1519,7 @@ var Misiones = (function () {
     tier = typeof getAgeTier === 'function' ? getAgeTier(age || undefined) : 'intermediate';
     data = _load();
     if (!root()) return;
+    loadFamily();
     if (!WM) { root().innerHTML = '<p class="mm-lead">' + esc(tx('No se pudo cargar el mapa.', 'The map could not be loaded.')) + '</p>'; return; }
     try {
       if (typeof ZsSpeak !== 'undefined' && ZsSpeak.watch) ZsSpeak.watch({ prompt: '.mm-q', group: '.mm-opts', choice: '.mm-opt', lang: speakLang() });
@@ -1302,7 +1534,9 @@ var Misiones = (function () {
       mystery: MY && MY.cur ? { c: MY.cur.m.c, shown: MY.cur.shown, done: !!MY.cur.done, ok: !!MY.cur.ok, i: MY.i, n: MY.list.length, found: MY.found, choices: MY.cur.choices || null, zoom: MY.cur.zoom } : null,
       trip: TR ? { id: TR.t.id, i: TR.i, n: TR.qs.length, q: TR.qs[TR.i] ? { kind: TR.qs[TR.i].kind, answer: TR.qs[TR.i].answer, to: TR.qs[TR.i].to } : null, T: TR.T } : null,
       round: RD ? { key: RD.key, i: RD.i, n: RD.qs.length, right: RD.right, q: RD.qs[RD.i] ? { answer: RD.qs[RD.i].answer, order: RD.qs[RD.i].order ? RD.qs[RD.i].answer : null, text: RD.qs[RD.i].text } : null } : null,
-      planner: PL ? { stops: PL.stops.slice(), legs: plannerLegs() } : null
+      planner: PL ? { stops: PL.stops.slice(), legs: plannerLegs() } : null,
+      fam: { on: famOn(), pool: famPool().length, round: FM ? { i: FM.i, n: FM.list.length, right: FM.right, total: FM.total,
+        cur: FM.cur ? { id: FM.cur.p.r.id, cc: FM.cur.p.cc, km: Math.round(FM.cur.p.km), step: FM.cur.step, done: !!FM.cur.done, choices: FM.cur.choices || null, answer: FM.cur.q ? FM.cur.q.answer : null } : null } : null }
     };
   }
 

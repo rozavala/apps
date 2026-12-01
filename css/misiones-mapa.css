@@ -307,3 +307,10 @@ body.zs-little .mm-opt { min-height: 64px; font-size: 1.2rem; }
 @media (prefers-reduced-motion: reduce) {
   .mm-clue.new { animation: none; }
 }
+
+/* ---------- where my family came from (only with the household family tree) ---------- */
+.mm-route-fam { stroke: var(--mm-red); opacity: .55; }
+.mm-fam { display: flex; flex-direction: column; gap: 10px; }
+.mm-fam-q { margin: 0; background: #fff; border: 1px solid var(--mm-line); border-left: 6px solid #3f8f5a; border-radius: 14px; padding: 10px 12px; font-size: 1.08rem; line-height: 1.35; font-weight: 700; }
+.mm-res-km { display: block; font-weight: 700; color: var(--mm-muted, #5b6472); font-size: .82rem; }
+.mm-fam-link { display: inline-flex; margin-top: 6px; }
