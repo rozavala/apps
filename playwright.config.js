@@ -6,7 +6,12 @@ module.exports = defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
+  // Local runs default to 2 workers (PW_WORKERS overrides). Playwright's own
+  // default is half the cores (8 on the DEV box); with several agents testing
+  // at once that reached 64 headless browsers and ran the machine out of
+  // memory on 2026-12-01 (#680). tools/pw-run.sh also caps how many suites
+  // run at the same time. tests/unit/playwright-workers.spec.js pins this.
+  workers: process.env.CI ? 1 : (Number(process.env.PW_WORKERS) || 2),
   reporter: 'html',
   use: {
     trace: 'on-first-retry',

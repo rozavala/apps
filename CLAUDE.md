@@ -23,3 +23,9 @@ Read `CONTRIBUTING.md` (architecture, content rules, tests) and `content-guideli
 - Headless browser tests must not reach the live sync server
   (`*.tail57521e.ts.net`). `js/sync.js` blocks it when `navigator.webdriver`
   is set; also route-abort that host in ad-hoc Playwright scripts.
+- Run Playwright on the DEV box through `tools/pw-run.sh <playwright args>`,
+  never a bare `npx playwright test`. It uses system Chrome, caps the whole
+  machine at 2 concurrent runs × 2 workers (extra runs queue), and stops the
+  browsers and server it started. Parallel agents running the suite with the
+  default worker count ran the box out of memory on 2026-12-01 (#680). Keep
+  browser-testing subagents to 2 at a time.
