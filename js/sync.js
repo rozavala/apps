@@ -96,6 +96,7 @@ var CloudSync = (function() {
     'zs_oido_': 'oido',
     'zs_memoriza_': 'memoriza',
     'zs_sky_': 'sky',
+    'zs_peques_': 'peques',
     'zs_calculo_': 'calculo',
     'zs_arbol_': 'arbol',
     'zs_challenge_': 'challenge',

@@ -62,6 +62,9 @@ var AppSchedule = (function() {
   // Sports Arena stays on the hub every day (like Move Quest); its days
   // below are when Today's 3 favours it.
   ALL_APPS.push({ id: 'sports', card: '.card-sports', alwaysVisible: true });
+  // Peques (the toddler corner) is on every day; hub-plan.js shows it only
+  // to kids aged 2 and 3, so the count of today's apps is unchanged.
+  ALL_APPS.push({ id: 'peques', card: '.card-peques', alwaysVisible: true });
 
   var SMART_SCHEDULE = {
     0: ['piano', 'math', 'art', 'world', 'atlas', 'guess',

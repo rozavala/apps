@@ -497,6 +497,23 @@ var ProgressAdmin = (function() {
   APPS.push({ id: 'memoriza', label: 'Memoriza', icon: '🧠', href: 'memoriza.html', prefix: 'zs_memoriza_', mode: 'reset',
     clear: function(d) { var out = { v: 1, it: {} }; if (d && Array.isArray(d.custom)) out.custom = d.custom; if (d && d.lf) out.lf = d.lf; return out; } });
   // Sky Explorer keeps sightings a parent confirmed, constellations found and quiz bests: no ladder, only a reset.
+  // Peques: the toddler corner's activities, each finished once (done);
+  // the days played are left alone.
+  APPS.push({
+    id: 'peques', label: 'Peques', icon: '🧸', href: 'peques.html',
+    prefix: 'zs_peques_', catalog: 'peques', mode: 'sequence', noun: 'activity',
+    done: function(data, u) { return !!(data.done || {})[u.i]; },
+    apply: function(data, units, count) {
+      data.done = data.done && typeof data.done === 'object' ? data.done : {};
+      var d = new Date(), today = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+      units.forEach(function(u, idx) {
+        if (idx < count) { if (!data.done[u.i]) data.done[u.i] = today; }
+        else delete data.done[u.i];
+      });
+      data.v = 1;
+      return data;
+    }
+  });
   APPS.push({ id: 'sky', label: 'Sky Explorer', icon: '🔭', href: 'sky-explorer.html', prefix: 'zs_sky_', mode: 'reset' });
   APPS.push({ id: 'arbol', label: 'Árbol familiar', icon: '🌳', href: 'arbol-familiar.html', prefix: 'zs_arbol_', mode: 'reset' });
 

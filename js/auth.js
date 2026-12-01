@@ -10,7 +10,11 @@
 
 var AVATARS = ['🦊','🐱','🐶','🦋','🐰','🐸','🦄','🐨','🦁','🐧','🦖','🐬'];
 var COLORS  = ['#7C3AED','#EF4444','#F59E0B','#10B981','#0EA5E9','#EC4899','#F97316','#14B8A6'];
+// 2 and 3 are for the toddler corner (Peques); every other app treats
+// them like 4 and 5 (getAgeTier: 'beginner').
 var AGE_OPTIONS = [
+  { age: 2,  label: '2' },
+  { age: 3,  label: '3' },
   { age: 4,  label: '4' },
   { age: 5,  label: '5' },
   { age: 6,  label: '6' },
@@ -727,6 +731,17 @@ var APP_STAR_CONFIGS = [
       for (var id in s) per[String(s[id])] = (per[String(s[id])] || 0) + 1;
       for (var day in per) n += Math.min(3, per[day]);
       return n;
+    } },
+  // Peques (the toddler corner, ages 2 and 3): one star for each activity
+  // finished once (done: { animals: 'YYYY-MM-DD', … }, up to 8) and one for
+  // each day played (days: { 'YYYY-MM-DD': 1 }, up to 30). The same rule as
+  // PequesEngine.stars; a test checks they agree.
+  { id: 'peques', prefix: 'zs_peques_', stars: function(d) {
+      var n = 0, done = d.done && typeof d.done === 'object' ? d.done : {}, days = d.days && typeof d.days === 'object' ? d.days : {};
+      ['animals', 'colors', 'shapes', 'count', 'music', 'bubbles', 'peekaboo', 'words'].forEach(function(id) { if (done[id]) n++; });
+      var k = 0;
+      for (var day in days) if (days[day] && /^\d{4}-\d\d-\d\d$/.test(day)) k++;
+      return n + Math.min(30, k);
     } }
 ];
 
@@ -784,6 +799,23 @@ function getPlayerStats(userName) {
 // years but never defined, so that counter always read 0.
 function getTotalStars(userName) {
   try { return getPlayerStats(userName).totalStars || 0; } catch (e) { return 0; }
+}
+
+// Toddlers (2 and 3) get the Peques corner instead of the full hub. Only
+// a known age counts: a profile with no age is never a toddler. Apps keep
+// using getAgeTier, which stays 'beginner' for every age up to 5.
+function isToddler(age) {
+  var a = age;
+  if (a == null) {
+    var u = getActiveUser();
+    a = u ? u.age : null;
+  }
+  a = Number(a);
+  return !!a && a > 0 && a <= 3;
+}
+// getAgeTier, with 'toddler' for 2 and 3 (for the toddler corner only).
+function getAgeStage(age) {
+  return isToddler(age) ? 'toddler' : getAgeTier(age);
 }
 
 function getAgeTier(age) {
