@@ -332,6 +332,7 @@
     prefixes.push('zs_huerto_');
     prefixes.push('zs_taller_');
     prefixes.push('zs_trivia_');
+    prefixes.push('zs_oido_');
     // Every app with a star rule keeps its progress under its prefix, so a
     // guest session leaves nothing behind in apps added later either.
     if (typeof APP_STAR_CONFIGS !== 'undefined') {
@@ -590,6 +591,7 @@
     apps.push({ name: 'Huerto', icon: '🌱', href: 'huerto.html', key: 'zs_huerto_' + key, schedId: 'huerto' });
     apps.push({ name: 'Taller de Máquinas', icon: '⚙️', href: 'taller-maquinas.html', key: 'zs_taller_' + key, schedId: 'taller' });
     apps.push({ name: 'Trivia Familiar', icon: '🎲', href: 'trivia-familiar.html', key: 'zs_trivia_' + key, schedId: 'trivia' });
+    apps.push({ name: 'Oído y Ritmo', icon: '👂', href: 'oido-ritmo.html', key: 'zs_oido_' + key, schedId: 'oido' });
 
     // Only apps this kid can see: by age, and what a parent has hidden.
     apps = apps.filter(function(app) {
@@ -902,7 +904,7 @@
       // Learn-by-doing apps: one star count each, from the shared rule
       // in auth.js, so the card and the Explorer Rank always agree.
       ['circuit', 'engineer', 'negocio', 'euclid', 'cocina',
-       'marinero', 'naturaleza', 'secretos', 'clock', 'dictado', 'calculo', 'lector', 'arbol', 'codelab', 'linea', 'examen', 'logica', 'mapa', 'typing', 'escritura', 'huerto', 'taller', 'trivia'].forEach(function(id) {
+       'marinero', 'naturaleza', 'secretos', 'clock', 'dictado', 'calculo', 'lector', 'arbol', 'codelab', 'linea', 'examen', 'logica', 'mapa', 'typing', 'escritura', 'huerto', 'taller', 'trivia', 'oido'].forEach(function(id) {
         try {
           var el = document.getElementById('stats-' + id);
           if (!el || typeof getAppStars !== 'function') return;

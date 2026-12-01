@@ -55,6 +55,7 @@ var AppSchedule = (function() {
   ALL_APPS.push({ id: 'huerto', card: '.card-huerto' });
   ALL_APPS.push({ id: 'taller', card: '.card-taller' });
   ALL_APPS.push({ id: 'trivia', card: '.card-trivia' });
+  ALL_APPS.push({ id: 'oido', card: '.card-oido' });
 
   var SMART_SCHEDULE = {
     0: ['piano', 'math', 'art', 'world', 'atlas', 'guess',
@@ -111,6 +112,8 @@ var AppSchedule = (function() {
   Object.keys(SMART_SCHEDULE).forEach(function(d) { SMART_SCHEDULE[d].push('huerto'); });
   // Trivia Familiar (family game night) on Friday and Saturday evenings.
   [5, 6].forEach(function(d) { SMART_SCHEDULE[d].push('trivia'); });
+  // Oído y Ritmo (ear training and rhythm, a short daily session) next to the piano: Monday to Friday.
+  [1, 2, 3, 4, 5].forEach(function(d) { SMART_SCHEDULE[d].push('oido'); });
 
   var OVERRIDE_KEY  = 'zs_schedule_override';
   var MODE_KEY      = 'zs_schedule_mode';

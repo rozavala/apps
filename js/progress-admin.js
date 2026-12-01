@@ -363,6 +363,22 @@ var ProgressAdmin = (function() {
   });
   // A reset stamps r (the time), so sync drops the older games instead of
   // merging them back in (see _mergeTrivia in sync.js).
+  // Oído y Ritmo keeps the best stars (0–3) of a round of each game (g);
+  // the daily-session streak is left alone.
+  APPS.push({
+    id: 'oido', label: 'Oído y Ritmo', icon: '👂', href: 'oido-ritmo.html',
+    prefix: 'zs_oido_', catalog: 'oido', mode: 'sequence', noun: 'game',
+    done: function(data, u) { return ((data.g || {})[u.i] | 0) > 0; },
+    apply: function(data, units, count) {
+      data.g = data.g && typeof data.g === 'object' ? data.g : {};
+      units.forEach(function(u, idx) {
+        if (idx < count) { if (!((data.g[u.i] | 0) > 0)) data.g[u.i] = 3; }
+        else delete data.g[u.i];
+      });
+      data.v = 1;
+      return data;
+    }
+  });
   APPS.push({ id: 'trivia', label: 'Trivia Familiar', icon: '🎲', href: 'trivia-familiar.html', prefix: 'zs_trivia_', mode: 'reset',
     clear: function() { return { v: 1, r: Date.now() }; } });
 

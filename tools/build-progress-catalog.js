@@ -175,6 +175,11 @@ const BUILDERS = {
     return ch.concat(cr);
   },
 
+  // Oído y Ritmo: its games, easiest first, as on the app's home screen.
+  oido() {
+    return arr('js/oido-data.js', 'GAMES').map(g => unit(g.id, g.t[1] + ' · ' + g.t[0], 'Games'));
+  },
+
   // Escritura keeps a ladder of letter sets for each handwriting style.
   // A set is done when each of its letters has 2+ stars; the unit carries
   // its letters in `k` (see _escrituraApp in progress-admin.js).

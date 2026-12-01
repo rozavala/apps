@@ -6,7 +6,7 @@ const { injectMockProfile } = require('../helpers/utils');
 // matches nothing silently never hides its app (Descubre Chile shipped
 // that way once), and an app missing from every day is never offered.
 const LEARN_BY_DOING = ['circuit', 'engineer', 'negocio', 'euclid', 'cocina',
-  'marinero', 'naturaleza', 'secretos', 'clock', 'calculo', 'linea', 'examen', 'logica', 'mapa', 'typing', 'taller', 'trivia'];
+  'marinero', 'naturaleza', 'secretos', 'clock', 'calculo', 'linea', 'examen', 'logica', 'mapa', 'typing', 'taller', 'trivia', 'oido'];
 
 test.describe('Smart Schedule', () => {
 
@@ -114,7 +114,7 @@ test.describe('Weekly schedule editor (Parents Corner)', () => {
       const older = S.getScheduleForDay(2);
       // An older plain list knew only the apps from before Examen y Virtudes,
       // so the roadmap apps scheduled on Tuesday join it too.
-      const roadmap = S.SMART_SCHEDULE[2].filter(id => ['examen', 'logica', 'mapa', 'typing', 'escritura', 'huerto', 'taller', 'trivia', 'newapp'].includes(id));
+      const roadmap = S.SMART_SCHEDULE[2].filter(id => ['examen', 'logica', 'mapa', 'typing', 'escritura', 'huerto', 'taller', 'trivia', 'oido', 'newapp'].includes(id));
       return { legacy, saved, older, roadmap };
     });
     expect(out.legacy.mode).toBe('manual');
