@@ -2,6 +2,7 @@
 name: handoff
 description: End-of-session handoff for the Zavala Serra Apps suite (rozavala/apps). Saves durable learnings to memory, then prepares a concise copy-paste prompt for a fresh session (open PRs and their merge order, unpushed work in scratchpad clones, running previews, sync server and site state, questions waiting on the parent, next steps), so you can /clear and continue without losing context. Use when wrapping up a session, before /clear, or when the user asks for a handoff.
 argument-hint: "[optional: a focus note, e.g. 'emphasize the Árbol PR stack']"
+disable-model-invocation: true
 ---
 
 # Session Handoff Skill — Zavala Serra Apps

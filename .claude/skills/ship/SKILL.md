@@ -2,6 +2,7 @@
 name: ship
 description: End-to-end issue resolution AND PR review for the Zavala Serra Apps suite (rozavala/apps) in one pass. Inventories open issues and PRs, validates each issue on main, fixes it at the root cause in a separate clone (never in the live /opt/zavala-sync checkout), runs this repo's chores (cache-busting, new-app checklist, restricted-word grep, content rules, family-data privacy), adversarially reviews every diff with a fresh-context agent, runs ONE batch Playwright suite on the merge result, then presents a merge plan and waits for the parent's approval before merging. Use when the user asks to ship, tackle or fix open issues, finish a new app, or review/merge PRs.
 argument-hint: "[optional: an issue or PR number, a label such as new-app / existing-app / system / household, or \"review\" to only review open PRs]"
+disable-model-invocation: true
 ---
 
 # Ship Skill — Zavala Serra Apps
@@ -30,7 +31,7 @@ Every agent brief says where to send the complete final report (in a team: SendM
 
 ## Operating Constraints
 
-- **`/opt/zavala-sync` is production, not a workspace.** It is the live, sparse checkout the sync server runs from (`zavala-sync.service`), and its untracked `data/` is the family's real data: every kid's progress, profiles, household files. Never edit, build, test, `npm ci` or run git writes there, and do not read its `data/`. Read code from your clone (or `git show origin/main:<path>` inside it). Each deploy runs `git reset --hard origin/main` in it.
+- **`/opt/zavala-sync` is production, not a workspace.** It is the live, sparse checkout the sync server runs from (`zavala-sync.service`), and its untracked `data/` is the family's real data: every kid's progress, profiles, household files. Never edit, build, test, `npm ci` or run git writes there, and do not read its `data/`. Read code from a fresh clone (or `git show origin/main:<path>` inside it after `git fetch`), never from `/opt/zavala-sync`, whose refs may be stale. Each deploy runs `git reset --hard origin/main` in it.
 - **Work in clones in the session scratchpad.** One clone per agent: `git clone https://github.com/rozavala/apps.git <scratchpad>/<slug>`, branch from `origin/main`, `npm ci`. Never run anything inside another agent's clone while it works (a mid-mutation tree is deliberately wrong); `git -C <clone> status --porcelain` is the only safe probe. Scratchpad clones vanish on reboot, so push before the session ends.
 - **Critical set** (fable/xhigh review, a regression test that fails on `main`, and the batch suite always): `js/sync.js`, `vps/**`, `js/auth.js` (profiles, stars), `sw.js`, and any change to how saved progress is read, written, keyed or migrated (`localStorage` keys, `KEY_MAP`, a `_v`/schema field, a load-time migration).
 - **`vps/**` merged to `main` deploys itself.** `.github/workflows/deploy-vps.yml` runs on every push to `main` that touches `vps/**`: it resets `/opt/zavala-sync` to `origin/main`, runs `npm ci --omit=dev` and restarts `zavala-sync.service`. A broken `vps/` merge takes every device's sync down until the next merge. Every other merge only republishes Pages (`pages-build-deployment`, a minute or two).

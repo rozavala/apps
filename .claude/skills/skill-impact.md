@@ -8,7 +8,9 @@ This folder holds the project's Claude Code skills. Run them as slash commands i
 | `/ship` | after `/triage` | Validates open issues, fixes them in scratchpad clones (never in `/opt/zavala-sync`), runs this repo's chores (cache-busting, the new-app checklist, the restricted-word grep, content and privacy rules), gets a fresh-context review of every diff, runs one batch Playwright suite, and merges only after the parent approves the merge plan. |
 | `/handoff` | end of a session | Saves durable learnings to memory (`~/.claude/projects/-opt-zavala-sync/memory/`) and writes a copy-paste prompt for a fresh session to `~/.cache/zavala-apps/last-handoff.md`. |
 
-They were adapted on 2026-12-01 from the same three skills in the parent's other repos on this machine. Sessions here usually start in `/opt/zavala-sync`, the sparse production checkout, so the skills load there only once `.claude/` is part of its sparse checkout (`git -C /opt/zavala-sync sparse-checkout add .claude`, run by the parent if they want the skills there). GitHub Pages does not publish this folder (Jekyll skips dot-folders), and nothing in it is secret.
+`/ship` and `/handoff` run only when typed (`disable-model-invocation: true`); `/triage` is read-only, so Claude may also start it when asked to check what is broken.
+
+They were adapted on 2026-12-01 from the same three skills in the parent's other repos on this machine. Sessions here usually start in `/opt/zavala-sync`, the sparse production checkout, so the skills load there only once `.claude/` is part of its sparse checkout (`git -C /opt/zavala-sync sparse-checkout add .claude`, run by the parent if they want the skills there; it puts `.claude/` into the production checkout, and every deploy's `git reset --hard` re-applies it, so the parent should confirm the sparse mode first). GitHub Pages does not publish this folder (Jekyll skips dot-folders), and nothing in it is secret.
 
 ## Ledger
 
