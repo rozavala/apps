@@ -76,6 +76,7 @@ var HubPlan = (function() {
     { id: 'piano',      href: 'little-maestro.html',     group: 'arts',    minAge: 4,  beginner: true, names: ['little maestro'] },
     { id: 'art',        href: 'art-studio.html',         group: 'arts',    minAge: 4,  beginner: true, names: ['art studio'] },
     { id: 'guitar',     href: 'guitar-jam.html',         group: 'arts',    minAge: 6,  names: ['guitar jam'] },
+    { id: 'oido',       href: 'oido-ritmo.html',         group: 'arts',    minAge: 4,  names: ['oido y ritmo'] },
     { id: 'bank',       href: 'banco.html',              group: 'money',   minAge: 5,  names: ['banco familia'], list: false },
     { id: 'money',      href: 'money-master.html',       group: 'money',   minAge: 6,  names: ['money master'] },
     { id: 'negocio',    href: 'mi-negocio.html',         group: 'money',   minAge: 8,  names: ['mi negocio'] },

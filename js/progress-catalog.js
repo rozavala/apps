@@ -296,6 +296,16 @@ window.ZSProgressCatalog = {
     {"i":"es6","l":"Level 6 · f · g","g":"Español","k":"sounds,syll,build,read"}
   ],
 
+  oido: [
+    {"i":"rhythm","l":"Rhythm echo · Eco de ritmo","g":"Games"},
+    {"i":"highlow","l":"High or low? · ¿Agudo o grave?","g":"Games"},
+    {"i":"same","l":"Same or different? · ¿Igual o distinto?","g":"Games"},
+    {"i":"direction","l":"Up or down? · ¿Sube o baja?","g":"Games"},
+    {"i":"echo","l":"Melody echo · Eco de melodía","g":"Games"},
+    {"i":"interval","l":"Intervals · Intervalos","g":"Games"},
+    {"i":"chord","l":"Major or minor · Mayor o menor","g":"Games"}
+  ],
+
   piano: [
     {"i":100,"l":"Twinkle, Twinkle (Primer)","g":"Primer · World 1"},
     {"i":101,"l":"Two Little Blackbirds","g":"Primer · World 1"},

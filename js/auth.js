@@ -678,6 +678,18 @@ var APP_STAR_CONFIGS = [
       });
       return n + 2 * Object.keys(seen).length;
     } },
+  // Oído y Ritmo: the best round (0 to 3 stars) of each ear and rhythm
+  // game (g: { rhythm: 2, … }), plus one star for each day with a finished
+  // daily session (daily.n), up to 30. (The same rule as OidoEngine.stars;
+  // a test checks they agree.)
+  { id: 'oido', prefix: 'zs_oido_', stars: function(d) {
+      var n = 0, g = d.g && typeof d.g === 'object' ? d.g : {};
+      ['rhythm', 'highlow', 'same', 'direction', 'echo', 'interval', 'chord'].forEach(function(id) {
+        n += Math.min(3, Math.max(0, g[id] | 0));
+      });
+      var dd = d.daily && typeof d.daily === 'object' ? d.daily : {};
+      return n + Math.min(30, Math.max(0, dd.n | 0));
+    } },
   // Sibling challenges: one star for each challenge solved, to the kid who
   // set it and the kid who solved it. The record is { stars: { id: 'YYYY-MM-DD' } }
   // (a cache of the household log, see challenge-engine.js); at most 3 a

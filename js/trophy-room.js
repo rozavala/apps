@@ -53,6 +53,7 @@ var TrophyRoom = (function() {
     { id: 'huerto', name: 'Huerto', emoji: '🌱', color: '#4D7C0F', threshold: 1, href: 'huerto.html' },
     { id: 'codelab', name: 'Code Lab', emoji: '🐢', color: '#177A40', threshold: 1, href: 'code-lab.html' },
     { id: 'logica', name: 'Lógica', emoji: '🧩', color: '#5B3FA8', threshold: 1, href: 'logica.html' },
+    { id: 'oido', name: 'Oído y Ritmo', emoji: '👂', color: '#E8664A', threshold: 1, href: 'oido-ritmo.html', tiers: [10, 30] },
     { id: 'trivia', name: 'Trivia Familiar', emoji: '🎲', color: '#6D28D9', threshold: 1, href: 'trivia-familiar.html' },
     { id: 'seguro', name: 'Seguro y Listo', emoji: '🛟', color: '#C0392B', threshold: 1, href: 'seguro.html', tiers: [10, 30] },
     { id: 'lector', name: 'Lector', emoji: '📖', color: '#0E8F86', threshold: 1, href: 'lector.html' },

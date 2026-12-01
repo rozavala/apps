@@ -35,6 +35,7 @@ const MAJOR_APPS = [
   'misiones-mapa.html',
   'taller-maquinas.html',
   'seguro.html',
+  'oido-ritmo.html',
   'arbol-familiar.html',
   'code-lab.html',
   'escritura.html',
