@@ -45,6 +45,7 @@ var HubPlan = (function() {
     { id: 'lab',        href: 'lab-explorer.html',       group: 'science', minAge: 4,  beginner: true, names: ['lab explorer'] },
     { id: 'naturaleza', href: 'naturaleza.html',         group: 'science', minAge: 4,  beginner: true, names: ['naturaleza', 'explorador de naturaleza'] },
     { id: 'huerto',     href: 'huerto.html',             group: 'science', minAge: 4,  names: ['huerto'] },
+    { id: 'sky',        href: 'sky-explorer.html',       group: 'science', minAge: 4,  names: ['sky explorer', 'explorador del cielo'] },
     { id: 'cocina',     href: 'cocina-lab.html',         group: 'science', minAge: 6,  names: ['cocina lab'] },
     { id: 'circuit',    href: 'circuit-lab.html',        group: 'science', minAge: 7,  names: ['circuit lab'] },
     { id: 'engineer',   href: 'little-engineer.html',    group: 'science', minAge: 7,  names: ['little engineer'] },

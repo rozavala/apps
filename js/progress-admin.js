@@ -459,6 +459,8 @@ var ProgressAdmin = (function() {
   APPS.push({ id: 'examen', label: 'Examen y Virtudes', icon: '🙏', href: 'examen.html', prefix: 'zs_examen_', mode: 'reset' });
   // Árbol familiar has no ladder to set: its quiz stars, pages seen and map can only be cleared.
   APPS.push({ id: 'huerto', label: 'Huerto', icon: '🌱', href: 'huerto.html', prefix: 'zs_huerto_', mode: 'reset' });
+  // Sky Explorer keeps sightings a parent confirmed, constellations found and quiz bests: no ladder, only a reset.
+  APPS.push({ id: 'sky', label: 'Sky Explorer', icon: '🔭', href: 'sky-explorer.html', prefix: 'zs_sky_', mode: 'reset' });
   APPS.push({ id: 'arbol', label: 'Árbol familiar', icon: '🌳', href: 'arbol-familiar.html', prefix: 'zs_arbol_', mode: 'reset' });
 
   var _byId = {};
