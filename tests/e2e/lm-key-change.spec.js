@@ -160,7 +160,8 @@ test.describe('Little Maestro — Change the key', () => {
     for (const midi of [62, 64, 66, 67, 69]) {
       const before = await page.evaluate(() => LessonEngine._state().noteIndex);
       await page.evaluate((m) => window.__pianoKey(m), midi);
-      await expect.poll(() => page.evaluate(() => LessonEngine._state().noteIndex)).toBe(before + 1);
+      // the last note moves straight on to Play Along (which starts again at 0)
+      await expect.poll(() => page.evaluate((b) => { const s = LessonEngine._state(); return s.noteIndex > b || s.phase === 4; }, before)).toBe(true);
     }
     await expect.poll(async () => (await state(page)).phase).toBe(4);
     // Play along: restart the pass, and play D4 as it reaches the line
