@@ -95,6 +95,21 @@ var HubPlan = (function() {
   var MINAGE_KEY = 'zs_hub_minage';
   var DAY = 86400000;
 
+  // Seasonal apps: on the hub (and in Today's 3) only around their event,
+  // from LEAD days before it starts to TAIL days after it ends. The page
+  // itself always works by direct link, and its stars and badges still
+  // count. A parent can show them all year (Parents Corner).
+  // Add the next tournament here when its dates are announced.
+  var SEASONS = {
+    worldcup: [                                   // the men's FIFA World Cup
+      { from: '2026-06-11', to: '2026-07-19' },   // Canada, Mexico, United States
+      { from: '2030-06-13', to: '2030-07-21' }    // Morocco, Portugal, Spain
+      // 2034 (Saudi Arabia): add { from, to } once the dates are set.
+    ]
+  };
+  var SEASON_LEAD = 42, SEASON_TAIL = 14;
+  var SEASONAL_KEY = 'zs_hub_seasonal';           // { always: true } shows them all year
+
   function _byId(id) {
     for (var i = 0; i < APPS.length; i++) if (APPS[i].id === id) return APPS[i];
     return null;
@@ -132,6 +147,39 @@ var HubPlan = (function() {
     } catch (e) {}
   }
 
+  function _ymd(str) { var m = String(str).split('-'); return new Date(+m[0], +m[1] - 1, +m[2]); }
+  function isSeasonal(id) { return !!SEASONS[id]; }
+  // Is a seasonal app's window open on this day? (Non-seasonal apps: always.)
+  function inSeason(id, now) {
+    var list = SEASONS[id];
+    if (!list) return true;
+    var t = new Date(now || new Date()); t.setHours(12, 0, 0, 0);
+    return list.some(function(s) {
+      var a = _ymd(s.from), b = _ymd(s.to);
+      a.setDate(a.getDate() - SEASON_LEAD); a.setHours(0, 0, 0, 0);
+      b.setDate(b.getDate() + SEASON_TAIL); b.setHours(23, 59, 59, 999);
+      return t >= a && t <= b;
+    });
+  }
+  // The next (or current) event of a seasonal app, for Parents Corner.
+  function nextSeason(id, now) {
+    var t = new Date(now || new Date()); t.setHours(0, 0, 0, 0);
+    return (SEASONS[id] || []).filter(function(s) { return _ymd(s.to) >= t; })[0] || null;
+  }
+  function seasonalAlways() {
+    try { var o = JSON.parse(localStorage.getItem(SEASONAL_KEY)); return !!(o && o.always); } catch (e) { return false; }
+  }
+  function setSeasonalAlways(on) {
+    try {
+      localStorage.setItem(SEASONAL_KEY, JSON.stringify({ always: !!on, _syncedAt: Date.now() }));
+      if (typeof CloudSync !== 'undefined' && CloudSync.online) CloudSync.push(SEASONAL_KEY);
+    } catch (e) {}
+  }
+  // Out of season and not shown all year: off the hub for everyone.
+  function seasonHidden(id, now) {
+    return isSeasonal(id) && !seasonalAlways() && !inSeason(id, now);
+  }
+
   function _profile(user) {
     if (!user) return null;
     var list = typeof getProfiles === 'function' ? getProfiles() : [];
@@ -151,7 +199,8 @@ var HubPlan = (function() {
   }
 
   // Can this kid see this app at all? (Not the Smart Schedule; that is on top.)
-  function allowed(user, app) {
+  function allowed(user, app, now) {
+    if (seasonHidden(app.id, now)) return false;
     if (hiddenIds(user).indexOf(app.id) >= 0) return false;
     var age = Number(user && user.age);
     if (age && age < minAge(app.id)) return false;
@@ -475,6 +524,8 @@ var HubPlan = (function() {
 
   return {
     GROUPS: GROUPS, APPS: APPS, huertoDue: huertoDue, huertoHas: huertoHas, memorizaDue: memorizaDue,
+    SEASONS: SEASONS, isSeasonal: isSeasonal, inSeason: inSeason, nextSeason: nextSeason,
+    seasonalAlways: seasonalAlways, setSeasonalAlways: setSeasonalAlways, seasonHidden: seasonHidden,
     minAge: minAge, setMinAge: setMinAge, allowed: allowed, hiddenIds: hiddenIds, moreLocked: moreLocked,
     isLittle: isLittle, pickToday: pickToday, todays3: todays3, render: render,
     appForLogName: _appForLogName, appForHref: _byHref, nameOf: nameOf

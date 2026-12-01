@@ -134,6 +134,7 @@
   window.updateKidHubApp = function(idx, id, val) { updateKidHubApp(idx, id, val); };
   window.updateKidMoreLock = function(idx, val) { updateKidMoreLock(idx, val); };
   window.updateHubMinAge = function(id, val) { updateHubMinAge(id, val); };
+  window.updateSeasonalAlways = function(on) { HubPlan.setSeasonalAlways(on); _refreshHub(); };
   window.updateKidRoutinesEnabled = function(idx, val) { updateKidRoutinesEnabled(idx, val); };
   window.addRoutineItem = function(idx, which) { addRoutineItem(idx, which); };
   window.updateRoutineItem = function(idx, which, j, val) { updateRoutineItem(idx, which, j, val); };
@@ -2152,7 +2153,30 @@
             'onchange="updateHubMinAge(\'' + a.id + '\', this.value)" style="width:52px; padding:2px 6px; border-radius:6px;" aria-label="Minimum age for ' + escHtml(HubPlan.nameOf(a)) + '"> ' +
           '<a href="' + a.href + '" style="color:inherit; font-weight:700;">' + escHtml(HubPlan.nameOf(a)) + '</a></label>';
       }).join('') +
-      '</div></details>';
+      '</div>' + _renderSeasonalToggle() + '</details>';
+  }
+
+  // Seasonal apps (the World Cup) leave the hub between tournaments; a
+  // parent can keep them all year.
+  function _renderSeasonalToggle() {
+    if (!HubPlan.SEASONS) return '';
+    var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    var d = function(s) { var m = s.split('-'); return MON[+m[1] - 1] + ' ' + (+m[2]) + ', ' + m[0]; };
+    var lines = Object.keys(HubPlan.SEASONS).map(function(id) {
+      var a = HubPlan.APPS.filter(function(x) { return x.id === id; })[0];
+      if (!a) return '';
+      var next = HubPlan.nextSeason(id);
+      var on = HubPlan.inSeason(id);
+      return '<li><b>' + escHtml(HubPlan.nameOf(a)) + '</b>: ' + (on ? 'on the hub now' : 'off the hub now') +
+        (next ? ' · next ' + d(next.from) + ' – ' + d(next.to) : '') + '</li>';
+    }).join('');
+    return '<div class="pk-seasonal" style="margin-top:14px; padding-top:12px; border-top:1px solid rgba(255,255,255,0.06);">' +
+      '<label class="pk-toggle" style="font-size:0.85rem; display:flex; gap:6px; align-items:center;">' +
+        '<input type="checkbox" id="pk-seasonal-always" ' + (HubPlan.seasonalAlways() ? 'checked' : '') + ' onchange="updateSeasonalAlways(this.checked)"> ' +
+        '🗓️ Always show seasonal apps</label>' +
+      '<p style="font-size:0.75rem; color:var(--text-muted); margin:6px 0 0;">Seasonal apps show on the hub from 6 weeks before their event to 2 weeks after it. Their stars and badges always count, and you can open them from the list above.</p>' +
+      '<ul style="font-size:0.75rem; color:var(--text-muted); margin:6px 0 0 18px;">' + lines + '</ul>' +
+    '</div>';
   }
 
   function _refreshHub() {
