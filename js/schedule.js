@@ -58,6 +58,7 @@ var AppSchedule = (function() {
   ALL_APPS.push({ id: 'seguro', card: '.card-seguro' });
   ALL_APPS.push({ id: 'oido', card: '.card-oido' });
   ALL_APPS.push({ id: 'memoriza', card: '.card-memoriza' });
+  ALL_APPS.push({ id: 'sky', card: '.card-sky' });
 
   var SMART_SCHEDULE = {
     0: ['piano', 'math', 'art', 'world', 'atlas', 'guess',
@@ -120,6 +121,8 @@ var AppSchedule = (function() {
   [1, 2, 3, 4, 5].forEach(function(d) { SMART_SCHEDULE[d].push('oido'); });
   // Memoriza (learning by heart) every day: spaced repetition needs a little each day.
   Object.keys(SMART_SCHEDULE).forEach(function(d) { SMART_SCHEDULE[d].push('memoriza'); });
+  // Sky Explorer (astronomy) on Wednesday, Friday and Saturday: nights a family can stay out to look.
+  [3, 5, 6].forEach(function(d) { SMART_SCHEDULE[d].push('sky'); });
 
   var OVERRIDE_KEY  = 'zs_schedule_override';
   var MODE_KEY      = 'zs_schedule_mode';

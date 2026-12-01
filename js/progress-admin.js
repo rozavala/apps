@@ -496,6 +496,8 @@ var ProgressAdmin = (function() {
   // learned but keeps the texts a parent added (custom) and the language filter.
   APPS.push({ id: 'memoriza', label: 'Memoriza', icon: '🧠', href: 'memoriza.html', prefix: 'zs_memoriza_', mode: 'reset',
     clear: function(d) { var out = { v: 1, it: {} }; if (d && Array.isArray(d.custom)) out.custom = d.custom; if (d && d.lf) out.lf = d.lf; return out; } });
+  // Sky Explorer keeps sightings a parent confirmed, constellations found and quiz bests: no ladder, only a reset.
+  APPS.push({ id: 'sky', label: 'Sky Explorer', icon: '🔭', href: 'sky-explorer.html', prefix: 'zs_sky_', mode: 'reset' });
   APPS.push({ id: 'arbol', label: 'Árbol familiar', icon: '🌳', href: 'arbol-familiar.html', prefix: 'zs_arbol_', mode: 'reset' });
 
   var _byId = {};

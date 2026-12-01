@@ -703,6 +703,18 @@ var APP_STAR_CONFIGS = [
       }
       return n;
     } },
+  // Sky Explorer: 2 for each thing seen in the real sky that a parent
+  // confirmed with the PIN (spotted: { id: { ok: 1 } }), 1 for each
+  // constellation found on the map, 1 for each night the brightest star
+  // or planet was found (up to 10), and the best 0-3 of each quiz.
+  { id: 'sky', prefix: 'zs_sky_', stars: function(d) {
+      var n = 0, k, sp = d.spotted || {}, q = d.quiz || {};
+      for (k in sp) if (sp[k] && sp[k].ok) n += 2;
+      for (k in (d.found || {})) if (d.found[k]) n += 1;
+      n += Math.min(10, Object.keys(d.bright || {}).length);
+      for (k in q) n += Math.min(3, Math.max(0, q[k] | 0));
+      return n;
+    } },
   // Sibling challenges: one star for each challenge solved, to the kid who
   // set it and the kid who solved it. The record is { stars: { id: 'YYYY-MM-DD' } }
   // (a cache of the household log, see challenge-engine.js); at most 3 a
