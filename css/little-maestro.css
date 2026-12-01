@@ -7061,3 +7061,34 @@ body .rr-fab {
 }
 .key-link[hidden] { display: none; }
 .parent-review-key { text-align: center; font-size: 12px; font-weight: 700; color: #92400e; background: #fff7e6; border-radius: 10px; padding: 6px 10px; }
+
+/* ── Duet: a partner plays the other hand ── */
+.input-mode-duet[hidden] { display: none; }
+.input-mode-duet-hint { font-size: 11px; line-height: 1.35; color: var(--color-text-muted); margin-top: 8px; }
+/* The partner's keys: outlined, so the student's glowing keys stand out */
+.pk-white.pk-next.pk-next--partner {
+  background: #F3EEFF;
+  box-shadow: inset 0 0 0 3px #8B5CF6;
+  animation: none;
+}
+.pk-black.pk-next.pk-next--partner {
+  background: linear-gradient(to bottom, #3B2A63 0%, #5B4396 100%);
+  box-shadow: 2px 3px 6px rgba(0,0,0,0.5), inset 0 0 0 2px #C4B5FD;
+  animation: none;
+}
+.note-instruction-partner {
+  padding: 1px 8px; border-radius: 999px; border: 1.5px dashed #8B5CF6;
+  font-size: 11px; font-weight: 700; color: #5B21B6;
+}
+
+/* ── My Book: songs from home ── */
+.qm-family-card {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  width: min(560px, 100%); margin: 12px auto 0; padding: 12px 14px;
+  background: linear-gradient(135deg, #faf5ff, #fff7ed); border: 1.5px solid rgba(124,58,237,0.2); border-radius: 16px;
+}
+.qm-family-art { width: 52px; height: 52px; flex: 0 0 52px; }
+.qm-family-text { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; }
+.qm-family-text b { font-family: var(--font-heading); font-size: 15px; color: var(--color-text); }
+.qm-family-text span { font-size: 12px; line-height: 1.4; color: var(--color-text-muted); }
+.qm-family-btn { flex: 0 0 auto; margin-left: auto; }
