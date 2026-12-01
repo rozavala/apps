@@ -58,6 +58,9 @@ var AppSchedule = (function() {
   ALL_APPS.push({ id: 'oido', card: '.card-oido' });
   ALL_APPS.push({ id: 'memoriza', card: '.card-memoriza' });
   ALL_APPS.push({ id: 'sky', card: '.card-sky' });
+  // Sports Arena stays on the hub every day (like Move Quest); its days
+  // below are when Today's 3 favours it.
+  ALL_APPS.push({ id: 'sports', card: '.card-sports', alwaysVisible: true });
 
   var SMART_SCHEDULE = {
     0: ['piano', 'math', 'art', 'world', 'atlas', 'guess',
@@ -122,6 +125,12 @@ var AppSchedule = (function() {
   Object.keys(SMART_SCHEDULE).forEach(function(d) { SMART_SCHEDULE[d].push('memoriza'); });
   // Sky Explorer (astronomy) on Wednesday, Friday and Saturday: nights a family can stay out to look.
   [3, 5, 6].forEach(function(d) { SMART_SCHEDULE[d].push('sky'); });
+  // Moving: Move Quest (indoor workouts and 2-minute breaks) on Tuesday and
+  // Thursday, the lightest school days; Sports Arena (outdoor play and
+  // today's outdoor challenge) on the weekend. Both cards show every day;
+  // a scheduled day is when Today's 3 favours them.
+  [2, 4].forEach(function(d) { SMART_SCHEDULE[d].push('move'); });
+  [0, 6].forEach(function(d) { SMART_SCHEDULE[d].push('sports'); });
 
   var OVERRIDE_KEY  = 'zs_schedule_override';
   var MODE_KEY      = 'zs_schedule_mode';
