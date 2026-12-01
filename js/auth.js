@@ -661,6 +661,19 @@ var APP_STAR_CONFIGS = [
   { id: 'trivia', prefix: 'zs_trivia_', stars: function(d) {
       return Math.min(40, Math.max(0, d.games | 0));
     } },
+  // Memoriza: per text, at most 3 stars: learned by heart (it is in a
+  // Leitner box), kept to box 4 (remembered after 1, 2 and 4 days), and
+  // recited to a parent who confirmed it with the PIN (ver). Kept in
+  // { it: { id: { box, ver, ... } } } (js/memoriza-engine.js).
+  { id: 'memoriza', prefix: 'zs_memoriza_', stars: function(d) {
+      var n = 0, it = d.it && typeof d.it === 'object' ? d.it : {};
+      for (var k in it) {
+        var r = it[k];
+        if (!r || typeof r !== 'object') continue;
+        n += ((r.box | 0) > 0 ? 1 : 0) + ((r.box | 0) >= 4 ? 1 : 0) + (r.ver ? 1 : 0);
+      }
+      return n;
+    } },
   // Sibling challenges: one star for each challenge solved, to the kid who
   // set it and the kid who solved it. The record is { stars: { id: 'YYYY-MM-DD' } }
   // (a cache of the household log, see challenge-engine.js); at most 3 a

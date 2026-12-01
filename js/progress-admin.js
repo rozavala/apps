@@ -459,6 +459,10 @@ var ProgressAdmin = (function() {
   APPS.push({ id: 'examen', label: 'Examen y Virtudes', icon: '🙏', href: 'examen.html', prefix: 'zs_examen_', mode: 'reset' });
   // Árbol familiar has no ladder to set: its quiz stars, pages seen and map can only be cleared.
   APPS.push({ id: 'huerto', label: 'Huerto', icon: '🌱', href: 'huerto.html', prefix: 'zs_huerto_', mode: 'reset' });
+  // Memoriza keeps the Leitner box of every text; a reset clears what was
+  // learned but keeps the texts a parent added (custom) and the language filter.
+  APPS.push({ id: 'memoriza', label: 'Memoriza', icon: '🧠', href: 'memoriza.html', prefix: 'zs_memoriza_', mode: 'reset',
+    clear: function(d) { var out = { v: 1, it: {} }; if (d && Array.isArray(d.custom)) out.custom = d.custom; if (d && d.lf) out.lf = d.lf; return out; } });
   APPS.push({ id: 'arbol', label: 'Árbol familiar', icon: '🌳', href: 'arbol-familiar.html', prefix: 'zs_arbol_', mode: 'reset' });
 
   var _byId = {};
