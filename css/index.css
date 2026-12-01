@@ -614,6 +614,7 @@
     .card-logica { --card-accent: #8B5CF6; --card-glow: rgba(139, 92, 246, 0.30); --card-icon-bg: linear-gradient(135deg, #4C1D95, #A78BFA); --card-tag-bg: rgba(139, 92, 246, 0.15); }
     .card-typing { --card-accent: #3B82F6; --card-glow: rgba(59, 130, 246, 0.30); --card-icon-bg: linear-gradient(135deg, #1E3A8A, #93C5FD); --card-tag-bg: rgba(59, 130, 246, 0.15); }
     .card-oido { --card-accent: #F2785C; --card-glow: rgba(232, 102, 74, 0.30); --card-icon-bg: linear-gradient(135deg, #B9442F, #F59E7B); --card-tag-bg: rgba(232, 102, 74, 0.15); }
+    .card-memoriza { --card-accent: #2F5DA8; --card-glow: rgba(47, 93, 168, 0.30); --card-icon-bg: linear-gradient(135deg, #1F417A, #F5B82E); --card-tag-bg: rgba(47, 93, 168, 0.15); }
     .card-trivia { --card-accent: #A855F7; --card-glow: rgba(168, 85, 247, 0.30); --card-icon-bg: linear-gradient(135deg, #6D28D9, #EC4899); --card-tag-bg: rgba(168, 85, 247, 0.15); }
     .card-codelab { --card-accent: #22C55E; --card-glow: rgba(34, 197, 94, 0.30); --card-icon-bg: linear-gradient(135deg, #15803D, #86EFAC); --card-tag-bg: rgba(34, 197, 94, 0.15); }
     .card-marinero { --card-accent: #38BDF8; --card-glow: rgba(56, 189, 248, 0.30); --card-icon-bg: linear-gradient(135deg, #1E3A8A, #38BDF8); --card-tag-bg: rgba(56, 189, 248, 0.15); }

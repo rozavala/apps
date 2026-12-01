@@ -57,6 +57,7 @@ var AppSchedule = (function() {
   ALL_APPS.push({ id: 'trivia', card: '.card-trivia' });
   ALL_APPS.push({ id: 'seguro', card: '.card-seguro' });
   ALL_APPS.push({ id: 'oido', card: '.card-oido' });
+  ALL_APPS.push({ id: 'memoriza', card: '.card-memoriza' });
 
   var SMART_SCHEDULE = {
     0: ['piano', 'math', 'art', 'world', 'atlas', 'guess',
@@ -117,6 +118,8 @@ var AppSchedule = (function() {
   [3, 6].forEach(function(d) { SMART_SCHEDULE[d].push('seguro'); });
   // Oído y Ritmo (ear training and rhythm, a short daily session) next to the piano: Monday to Friday.
   [1, 2, 3, 4, 5].forEach(function(d) { SMART_SCHEDULE[d].push('oido'); });
+  // Memoriza (learning by heart) every day: spaced repetition needs a little each day.
+  Object.keys(SMART_SCHEDULE).forEach(function(d) { SMART_SCHEDULE[d].push('memoriza'); });
 
   var OVERRIDE_KEY  = 'zs_schedule_override';
   var MODE_KEY      = 'zs_schedule_mode';

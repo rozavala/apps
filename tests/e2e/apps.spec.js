@@ -43,7 +43,8 @@ const MAJOR_APPS = [
   'examen.html',
   'type-quest.html',
   'huerto.html',
-  'trivia-familiar.html'
+  'trivia-familiar.html',
+  'memoriza.html'
 ];
 
 test.describe('Major Apps Critical Path', () => {

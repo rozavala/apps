@@ -76,7 +76,7 @@ const FeManager = (() => {
         'vuelve a nosotros esos tus ojos misericordiosos;',
         'y después de este destierro,',
         'muéstranos a Jesús, fruto bendito de tu vientre.',
-        '¡Oh clemente, oh piadosa, oh dulce Virgen María!',
+        '¡Oh clementísima, oh piadosa, oh dulce Virgen María!',
         'Amén.'
       ]
     },

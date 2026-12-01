@@ -94,6 +94,7 @@ var CloudSync = (function() {
     'zs_trivia_': 'trivia',
     'zs_seguro_': 'seguro',
     'zs_oido_': 'oido',
+    'zs_memoriza_': 'memoriza',
     'zs_calculo_': 'calculo',
     'zs_arbol_': 'arbol',
     'zs_challenge_': 'challenge',
