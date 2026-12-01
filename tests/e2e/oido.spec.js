@@ -57,7 +57,7 @@ async function answerRight(page, wrong = false) {
   if (it.choices) {
     const c = wrong ? it.choices.find(x => x !== it.answer) : it.answer;
     await page.click(`.or-opt[data-choice="${c}"]`);
-  } else if (it.game === 'rhythm') {
+  } else if (it.game === 'rhythm' || it.game === 'strum') {
     await page.evaluate((w) => { const t = /** @type {any} */ (window).Oido._t(); t.finish(w ? [0] : t.pattern.onsets.map(x => x + 0.05)); }, wrong);
   } else if (it.game === 'echo') {
     for (const m of it.notes) await page.locator(`.or-key[data-m="${wrong ? m + 1 : m}"]`).dispatchEvent('pointerdown');
@@ -73,7 +73,7 @@ test.describe('Oído y Ritmo', () => {
     await open(page);
     await expect(page.locator('.or-daily')).toContainText('Today’s practice');
     await expect(page.locator('#or-streak')).toContainText('Start a streak');
-    await expect(page.locator('.or-game')).toHaveCount(6);
+    await expect(page.locator('.or-game')).toHaveCount(8);       // 6 ear and rhythm games + the 2 guitar games
     await expect(page.locator('.or-game[data-game="interval"]')).toBeVisible();
     await expect(page.locator('.or-game[data-game="highlow"]')).toHaveCount(0);
     expect((await state(page)).tier).toBe('advanced');
@@ -274,5 +274,112 @@ test.describe('Oído y Ritmo', () => {
     await expect(page.locator('.or-opt.right')).toHaveCount(0);
     await page.click(`.or-opt[data-choice="${it.answer}"]`);
     await expect(page.locator('.or-opt.right')).toHaveCount(1);
+  });
+
+  // ── Guitar Jam folded in (Dec 2026) ──
+  test('strumming: the arrows of a strum pattern, a guitar to strum, and a round saved like any game', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await open(page, { age: 10 });
+    await expect(page.locator('.or-game[data-game="strum"]')).toContainText('Strumming');
+    await page.click('.or-game[data-game="strum"]');
+    const it = await item(page);
+    expect(it.game).toBe('strum');
+    await expect(page.locator('#or-strum-info')).toContainText('Chord:');
+    // one arrow per strum, pointing the right way, always on screen
+    await expect(page.locator('#or-notation .or-sstep[data-dir]')).toHaveCount(it.pattern.onsets.length);
+    await expect(page.locator('#or-notation .or-sstep[data-dir="U"]')).toHaveCount(it.pattern.dirs.filter(d => d === 'U').length);
+    await expect(page.locator('#or-pad.or-pad-guitar svg .or-gstr')).toHaveCount(6);
+    await expect(page.locator('#or-peek')).toHaveCount(0);
+    await expect(page.locator('#or-beats .or-beat')).toHaveCount(it.pattern.bpb);
+    // a miss marks the missing strums, then a right try
+    await page.evaluate(() => /** @type {any} */ (window).Oido._t().finish([0.02]));
+    await expect(page.locator('#or-msg')).toContainText('Some strums were missing');
+    await expect(page.locator('#or-notation .or-sstep.miss')).toHaveCount(it.pattern.onsets.length - 1);
+    await answerRight(page);
+    await expect(page.locator('#or-msg')).toHaveClass(/good/);
+    await page.click('#or-next');
+    for (let i = 1; i < 5; i++) { await answerRight(page); await page.click('#or-next'); }
+    await expect(page.locator('#or-done')).toBeVisible();
+    const d = await saved(page);
+    expect(d.g.strum).toBe(3);                 // 4.5 of 5
+    await expect(page.locator('#or-total')).toHaveText('★ 3');
+    expect(errors).toEqual([]);
+  });
+
+  test('strumming for real: taps on the guitar during the count-in are recorded, each with its strum direction', async ({ page }) => {
+    test.setTimeout(45000);
+    await open(page, { age: 11, game: 'strum', seed: 11 });
+    await expect(page.locator('#or-go')).toBeEnabled({ timeout: 20000 });     // after the pattern has been played
+    await page.click('#or-go');
+    await expect(page.locator('#or-count')).toHaveText('Now!', { timeout: 8000 });
+    await page.locator('#or-pad').dispatchEvent('pointerdown');
+    await page.keyboard.press('Space');
+    const st = await page.evaluate(() => /** @type {any} */ (window).Oido._t().state());
+    expect(st.phase).toBe('record');
+    expect(st.taps.length).toBe(2);
+    await expect(page.locator('#or-pad')).toHaveAttribute('data-dir', /^[DU]$/);
+    await expect(page.locator('#or-msg')).not.toBeEmpty({ timeout: 15000 });
+  });
+
+  test('chord changes: a 7-year-old hears same or changed; a 10-year-old picks the chord from chord boxes and sees its notes on the piano', async ({ page }) => {
+    await open(page, { age: 7, game: 'gchange' });
+    let it = await item(page);
+    expect(it.choices).toEqual(['same', 'diff']);
+    await expect(page.locator('#or-q')).toContainText('two guitar chords');
+    await answerRight(page);
+    await expect(page.locator('#or-explain .or-gchord-box svg').first()).toBeVisible();
+    await expect(page.locator('#or-explain .or-gchord-keys svg circle').first()).toBeVisible();
+
+    await page.evaluate(() => {
+      const p = { name: 'Test', color: 'blue', age: 10, avatar: '🦊', lang: 'es' };
+      localStorage.setItem('zs_profiles', JSON.stringify([p]));
+      localStorage.setItem('zs_active_user', JSON.stringify(p));
+    });
+    await page.reload();
+    await page.waitForSelector('.or-opt');
+    it = await item(page);
+    expect(it.choices.length).toBeGreaterThanOrEqual(3);
+    await expect(page.locator('#or-q')).toContainText('Empieza en');
+    await expect(page.locator('.or-opt .or-opt-pic svg.gj-chordbox')).toHaveCount(it.choices.length);
+    await answerRight(page, true);
+    await expect(page.locator('#or-msg')).toContainText('Era:');
+    await expect(page.locator('#or-explain .or-why')).toContainText('En el piano son las mismas notas');
+    await expect(page.locator('#or-explain .or-gchord')).toHaveCount(2);
+    // the chord's notes are marked on the keyboard: 3 or 4 of them
+    const marks = await page.locator('#or-explain .or-gchord-keys svg').first().locator('circle').count();
+    expect(marks).toBeGreaterThanOrEqual(3);
+  });
+
+  test('Guitar Jam is one tap away from the home screen and leads back here; a 5-year-old does not see it', async ({ page }) => {
+    await open(page, { age: 9 });
+    await expect(page.locator('#or-guitar-link')).toContainText('Guitar');
+    await page.click('#or-guitar-link');
+    await expect(page).toHaveURL(/guitar-jam\.html$/);
+    await expect(page.locator('#gj-oido-link')).toBeVisible();
+    await page.click('#gj-oido-link');
+    await expect(page).toHaveURL(/oido-ritmo\.html$/);
+    await page.waitForSelector('.or-game');
+    await page.evaluate(() => {
+      const p = { name: 'Test', color: 'blue', age: 5, avatar: '🦊', lang: 'en' };
+      localStorage.setItem('zs_profiles', JSON.stringify([p]));
+      localStorage.setItem('zs_active_user', JSON.stringify(p));
+    });
+    await page.reload();
+    await page.waitForSelector('.or-game');
+    await expect(page.locator('#or-guitar-link')).toHaveCount(0);
+    await expect(page.locator('.or-game[data-game="strum"]')).toHaveCount(0);
+  });
+
+  test('phone: the strum pattern and the chord boxes fit at 390px', async ({ page }) => {
+    await open(page, { age: 12, w: 390, game: 'strum' });
+    const wide = () => page.evaluate(() => document.documentElement.scrollWidth);
+    expect(await wide()).toBeLessThanOrEqual(390);
+    const box = await page.locator('#or-pad').boundingBox();
+    expect(box && box.width).toBeGreaterThanOrEqual(150);
+    await page.click('.or-back');
+    await page.click('.or-game[data-game="gchange"]');
+    await answerRight(page, true);
+    expect(await wide()).toBeLessThanOrEqual(390);
   });
 });

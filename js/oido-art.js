@@ -158,8 +158,87 @@ var OidoArt = (function () {
           '<circle cx="50" cy="52" r="8" fill="#ffd54a"/><path d="M46 53 q4 4 8 0" stroke="' + INK + '" stroke-width="1.6" fill="none" stroke-linecap="round"/>' +
           '<circle cx="47.3" cy="50" r="1" fill="' + INK + '"/><circle cx="52.7" cy="50" r="1" fill="' + INK + '"/>';
         break;
+      case 'strum':
+        b = '<g transform="translate(-6 2) scale(.27)">' + guitarBody(U('gw')) + '</g>' +
+          '<path d="M46 10 v18 M40 22 l6 6 6 -6" stroke="' + CORAL + '" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>' +
+          '<path d="M56 54 v-18 M50 42 l6 -6 6 6" stroke="' + TEAL + '" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
+        break;
+      case 'gchange':
+        b = miniBox(3, 12, [3, 2, 0, 0, 0, 3], TEAL) + miniBox(37, 12, [-1, 3, 2, 0, 1, 0], CORAL) +
+          '<path d="M27 6 q5 -4 10 0" stroke="' + INK + '" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M34 3 l3 3 -4 1.5" stroke="' + INK + '" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
+        break;
     }
     return svg('0 0 64 64', size, size, b);
+  }
+  // A tiny chord box (frets: low E to high E) for the game picture.
+  function miniBox(x, y, frets, color) {
+    var w = 24, rh = 9, s = '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + (rh * 4) + '" rx="2" fill="#fffdf6" stroke="#c9b48a" stroke-width="1"/>' +
+      '<rect x="' + x + '" y="' + (y - 1.5) + '" width="' + w + '" height="3" fill="' + INK + '"/>';
+    for (var r = 1; r < 4; r++) s += '<line x1="' + x + '" y1="' + (y + r * rh) + '" x2="' + (x + w) + '" y2="' + (y + r * rh) + '" stroke="#9aa3b5" stroke-width=".8"/>';
+    for (var i = 0; i < 6; i++) s += '<line x1="' + (x + i * w / 5) + '" y1="' + y + '" x2="' + (x + i * w / 5) + '" y2="' + (y + rh * 4) + '" stroke="#8a6a3c" stroke-width=".9"/>';
+    frets.forEach(function (f, i) { if (f > 0) s += '<circle cx="' + (x + i * w / 5) + '" cy="' + (y + (f - 0.5) * rh) + '" r="3" fill="' + color + '"/>'; });
+    return s;
+  }
+
+  // ── The guitar (the strum pad) ───────────────────────────────────
+  // A steel-string acoustic seen from the front: spruce top with a
+  // binding, rosette and sound hole, pickguard, bridge, and six strings
+  // (bronze-wound basses, plain trebles) over the sound hole.
+  function guitarBody(gid, withStrings) {
+    var s = '<defs>' + lin(gid, 0, 0, 1, 1, [[0, '#f6dca6'], [0.6, '#e2b46b'], [1, '#b97a35']]) + '</defs>' +
+      // neck and fretboard
+      '<rect x="84" y="0" width="32" height="80" rx="3" fill="#7a4a2a"/>' +
+      '<rect x="87" y="0" width="26" height="80" fill="#3a2418"/>' +
+      [16, 34, 50, 64].map(function (y) { return '<rect x="87" y="' + y + '" width="26" height="1.6" fill="#c9ced6"/>'; }).join('') +
+      '<circle cx="100" cy="42" r="2.2" fill="#efe9dc"/>' +
+      // body: binding (dark), then the top
+      '<ellipse cx="100" cy="112" rx="61" ry="52" fill="#5a321a"/><ellipse cx="100" cy="182" rx="79" ry="58" fill="#5a321a"/>' +
+      '<ellipse cx="100" cy="112" rx="57" ry="48" fill="url(#' + gid + ')"/><ellipse cx="100" cy="182" rx="75" ry="54" fill="url(#' + gid + ')"/>' +
+      // rosette and sound hole
+      '<circle cx="100" cy="128" r="31" fill="none" stroke="#c98b4b" stroke-width="1.6"/>' +
+      '<circle cx="100" cy="128" r="27.5" fill="none" stroke="#6b3d1e" stroke-width="3"/>' +
+      '<circle cx="100" cy="128" r="23" fill="#24150d"/>' +
+      // pickguard
+      '<path d="M118 146 c14 0 24 10 22 22 c-2 10 -14 14 -22 8 c-6 -4 -4 -12 -2 -18 z" fill="#3a2418" opacity=".85"/>' +
+      // bridge and saddle
+      '<rect x="68" y="196" width="64" height="12" rx="4" fill="#3b2416"/>' +
+      '<rect x="78" y="199" width="44" height="2.4" rx="1" fill="#efe6d2"/>' +
+      [0, 1, 2, 3, 4, 5].map(function (i) { return '<circle cx="' + (85 + i * 6) + '" cy="204" r="1.6" fill="#efe6d2"/>'; }).join('');
+    if (withStrings !== false) {
+      for (var i = 0; i < 6; i++) {
+        var w = (2.2 - i * 0.3).toFixed(2), col = i < 4 ? '#b48a4c' : '#c9ced6';
+        s += '<line class="or-gstr" x1="' + (90 + i * 4) + '" y1="0" x2="' + (85 + i * 6) + '" y2="200" stroke="' + col + '" stroke-width="' + w + '"/>';
+      }
+    }
+    return s;
+  }
+  function guitar(size, opts) {
+    opts = opts || {};
+    var h = Math.round(size * 250 / 200);
+    return svg('0 0 200 250', size, h, guitarBody(U('gb'), opts.strings), opts.label);
+  }
+
+  // ── A piano keyboard with notes marked (two octaves from C4) ─────
+  // notes: MIDI numbers to mark. Used to show a guitar chord's notes
+  // on the piano.
+  function keys(notes, opts) {
+    opts = opts || {};
+    var lo = 60, whites = [], kw = 16, H = 64, s = '';
+    for (var m = lo; m < lo + 24; m++) if ([0, 2, 4, 5, 7, 9, 11].indexOf(m % 12) >= 0) whites.push(m);
+    var W = whites.length * kw;
+    var on = {};
+    (notes || []).forEach(function (m) { on[m] = 1; });
+    whites.forEach(function (m, i) {
+      s += '<rect x="' + (i * kw + 0.5) + '" y="0.5" width="' + (kw - 1) + '" height="' + (H - 1) + '" rx="2" fill="#fff" stroke="' + INK + '" stroke-width="1"/>';
+      if (on[m]) s += '<circle cx="' + (i * kw + kw / 2) + '" cy="' + (H - 12) + '" r="5.4" fill="' + CORAL + '"/>';
+    });
+    whites.forEach(function (m, i) {
+      if ([0, 2, 5, 7, 9].indexOf(m % 12) < 0) return;
+      var b = m + 1, x = (i + 1) * kw - kw * 0.32;
+      s += '<rect x="' + x + '" y="0.5" width="' + (kw * 0.64) + '" height="' + (H * 0.6) + '" rx="1.6" fill="' + INK + '"/>';
+      if (on[b]) s += '<circle cx="' + (x + kw * 0.32) + '" cy="' + (H * 0.6 - 7) + '" r="4.4" fill="' + CORAL + '"/>';
+    });
+    return svg('0 0 ' + W + ' ' + H, null, null, s, opts.label);
   }
   // bodies reused inside the small game picture
   function birdBody() {
@@ -387,7 +466,7 @@ var OidoArt = (function () {
   }
 
   return {
-    bird: bird, elephant: elephant, drum: drum, game: game, choice: choice, star: star, flame: flame,
+    bird: bird, elephant: elephant, drum: drum, game: game, choice: choice, star: star, flame: flame, guitar: guitar, keys: keys,
     rhythm: rhythm, staff: staff, noteGlyph: noteGlyph, COLORS: { INK: INK, CORAL: CORAL, TEAL: TEAL, GOLD: GOLD, OK: OK, NEAR: NEAR, BAD: BAD }
   };
 })();

@@ -4,6 +4,12 @@
    high from low, same from different, up from down, play a short tune
    back on the keyboard (or a real piano over USB MIDI), and, for the
    older kids, name intervals and hear major from minor.
+   Since Dec 2026 it is also the home of Guitar Jam's ear and rhythm
+   parts: strum patterns played back on a guitar (Rasgueo) and chord
+   changes (Cambios de acorde), on Guitar Jam's guitar synth
+   (js/guitar-jam-audio.js) and chord boxes (js/guitar-jam-art.js). The
+   whole Guitar Jam page (chords on the neck, songs, tuner) is linked
+   from the home screen.
 
    Every sound is synthesised (js/oido-audio.js); the questions and the
    scoring are in js/oido-engine.js and unit-tested.
@@ -77,6 +83,33 @@ var Oido = (function () {
     return lang() === 'es' ? es : lang() === 'en' ? en : es + ' (' + en + ')';
   }
   function nnShort(m) { return lang() === 'en' ? E.noteName(m, 'en') : E.noteName(m, 'es'); }
+
+  // ── The guitar (Guitar Jam's synth and chord boxes) ──
+  function GA() { return typeof GJAudio !== 'undefined' ? GJAudio : null; }
+  function gUnlock() { var g = GA(); if (g) { try { g.unlock(); } catch (e) {} } }
+  function gReady() { var g = GA(); return !!(g && g.ctx && g.ctx.state === 'running'); }
+  // Strum a chord now, or `inSecs` seconds after OidoAudio's clock time `at`.
+  function gStrum(name, dir, at) {
+    var g = GA(), fr = E.chordFrets(name);
+    if (!g || !fr) return;
+    var when = 0;
+    if (at != null) { try { when = g.now() + Math.max(0, at - A.now()); } catch (e) { when = 0; } }
+    try { g.strum(fr, { dir: dir === 'U' || dir === 'up' ? 'up' : 'down', when: when }); } catch (e) {}
+  }
+  function gStop() { var g = GA(); if (g) { try { g.mute(); g.cancelScheduled(); } catch (e) {} } }
+  // A chord's name for the kid: G, or «Sol (G)» in Spanish.
+  function chordName(n) {
+    var tones = E.chordTones(n);
+    if (!tones || lang() === 'en') return n;
+    var minor = /m7?$/.test(n), sev = /7$/.test(n);
+    var es = E.noteName(tones[0], 'es') + (minor ? ' menor' : sev ? '' : ' mayor') + (sev ? (minor ? ' 7' : '7') : '');
+    return lang() === 'es' ? es + ' (' + n + ')' : n + ' (' + es + ')';
+  }
+  function chordBoxSvg(n, opts) {
+    var fr = E.chordFrets(n);
+    if (!fr || typeof GJArt === 'undefined') return '';
+    try { return GJArt.chordBox({ name: n, frets: fr }, Object.assign({ fingers: false }, opts || {})); } catch (e) { return ''; }
+  }
 
   function h(tag, attrs, kids) {
     var el = document.createElement(tag), k;
@@ -156,6 +189,7 @@ var Oido = (function () {
     token++;
     run = null; cur = null;
     try { A.stop(); } catch (e) {}
+    gStop();
     stopSpeak();
   }
 
@@ -203,6 +237,17 @@ var Oido = (function () {
     root.appendChild(h('p', { class: 'or-foot' }, [
       h('a', { href: 'little-maestro.html', text: T('¿Tocas piano? Practica tus canciones en Little Maestro.', 'Learning the piano? Practise your songs in Little Maestro.') })
     ]));
+    // Guitar Jam lives on here: chords on the neck, songs to strum, the tuner.
+    if (E.tierIdx(tier) >= 1) {
+      root.appendChild(h('a', { class: 'or-guitar-link', id: 'or-guitar-link', href: 'guitar-jam.html' }, [
+        h('span', { class: 'or-guitar-ico', html: Art.guitar(46) }),
+        h('span', { class: 'or-guitar-txt' }, [
+          h('span', { class: 'or-guitar-t', text: T('Guitarra', 'Guitar') }),
+          h('span', { class: 'or-guitar-d', text: T('Acordes en el mástil, canciones para rasguear y el afinador.', 'Chords on the neck, songs to strum and the tuner.') })
+        ]),
+        h('span', { class: 'or-guitar-go', 'aria-hidden': 'true', text: '›' })
+      ]));
+    }
     scanSpeak();
   }
 
@@ -212,6 +257,7 @@ var Oido = (function () {
   function startRun(mode, game) {
     leave();
     A.unlock();
+    gUnlock();
     if (mode === 'daily') {
       var plan = E.dailyPlan(today(), tier);
       run = { mode: 'daily', items: plan.map(function (p) { return E.makeItem(p.game, tier, p.seed); }), i: 0, marks: [], points: 0 };
@@ -235,6 +281,7 @@ var Oido = (function () {
   function showItem() {
     token++;
     try { A.stop(); } catch (e) {}
+    gStop();
     stopSpeak();
     view = 'play';
     var item = run.items[run.i], g = gameInfo(item.game);
@@ -247,7 +294,7 @@ var Oido = (function () {
     var card = h('section', { class: 'or-card or-card-' + item.game, id: 'or-card' });
     root.appendChild(card);
     cur.card = card;
-    if (item.game === 'rhythm') playRhythm(card);
+    if (item.game === 'rhythm' || item.game === 'strum') playRhythm(card);
     else if (item.game === 'echo') playEcho(card);
     else playChoice(card);
     scanSpeak();
@@ -285,6 +332,8 @@ var Oido = (function () {
   };
   function choiceText(item, c) {
     if (item.game === 'interval') return D.INTERVALS[c].n;
+    if (item.game === 'gchange' && c !== 'same' && c !== 'diff') return [chordName(c), chordName(c)];
+    if (item.game === 'gchange') return c === 'same' ? ['El mismo', 'The same'] : ['Cambió', 'It changed'];
     if (item.game === 'chord' && tier === 'intermediate') return c === 'major' ? ['Alegre', 'Happy'] : ['Triste', 'Sad'];
     return CHOICE_TXT[c] || [c, c];
   }
@@ -299,6 +348,9 @@ var Oido = (function () {
                                             : ['Escucha dos notas. ¿Qué intervalo es?', 'Listen to two notes. Which interval is it?'];
       case 'chord': return tier === 'intermediate' ? ['Escucha el acorde. ¿Suena alegre o triste?', 'Listen to the chord. Does it sound happy or sad?']
                                                    : ['Escucha el acorde. ¿Es mayor o menor?', 'Listen to the chord. Is it major or minor?'];
+      case 'gchange': return item.choices[0] === 'same'
+        ? ['Escucha dos acordes de guitarra. ¿Cambió el acorde o fue el mismo?', 'Listen to two guitar chords. Did the chord change, or was it the same one?']
+        : ['Empieza en ' + chordName(item.a) + '. ¿A qué acorde va?', 'It starts on ' + chordName(item.a) + '. Which chord does it go to?'];
     }
     return ['', ''];
   }
@@ -323,6 +375,14 @@ var Oido = (function () {
           return item.notes.length * 0.42 + 1.9;
         }
         A.chord(item.notes, { dur: 1.8 }); return 2;
+      case 'gchange': {
+        var t0 = A.now() + A.LEAD;
+        gStrum(item.a, 'D', t0);
+        gStrum(item.a, 'D', t0 + 0.7);
+        gStrum(item.b, 'D', t0 + 1.6);
+        gStrum(item.b, 'D', t0 + 2.3);
+        return 3.6;
+      }
     }
     return 1;
   }
@@ -330,12 +390,14 @@ var Oido = (function () {
   function playChoice(card) {
     var item = cur.item, pr = promptFor(item);
     card.appendChild(sayP('or-q', pr[0], pr[1], 'or-q'));
-    var listen = h('button', { type: 'button', class: 'or-btn or-listen', id: 'or-listen', onclick: function () { A.unlock(); hear(); } },
+    var listen = h('button', { type: 'button', class: 'or-btn or-listen', id: 'or-listen', onclick: function () { A.unlock(); if (item.game === 'gchange') gUnlock(); hear(); } },
       [h('span', { class: 'or-ico-speaker', 'aria-hidden': 'true' }), T('Escuchar', 'Listen')]);
     card.appendChild(h('div', { class: 'or-listen-row' }, [listen]));
     var opts = h('div', { class: 'or-opts or-opts-' + item.choices.length, role: 'group', 'aria-label': P(pr) });
     item.choices.forEach(function (c) {
-      var pic = item.game === 'interval' ? intervalPic(+c) : Art.choice(c, item.game === 'highlow' ? 92 : 84);
+      var pic = item.game === 'interval' ? intervalPic(+c)
+        : item.game === 'gchange' && c !== 'same' && c !== 'diff' ? chordBoxSvg(c, { title: false, names: false })
+        : Art.choice(c, item.game === 'highlow' ? 92 : 84);
       opts.appendChild(h('button', { type: 'button', class: 'or-opt', 'data-choice': c, onclick: function () { answer(c); } }, [
         h('span', { class: 'or-opt-pic', html: pic }),
         h('span', { class: 'or-opt-t', text: P(choiceText(item, c)) })
@@ -354,7 +416,7 @@ var Oido = (function () {
       later(secs * 1000, function () { playing = false; listen.classList.remove('playing'); });
     }
     cur.hear = hear;
-    speakThen(pr, function () { later(250, function () { if (A.ready()) hear(); }); });
+    speakThen(pr, function () { later(250, function () { if (item.game === 'gchange' ? gReady() : A.ready()) hear(); }); });
   }
   function intervalPic(n) {
     // the interval written from C, on a small staff
@@ -377,7 +439,7 @@ var Oido = (function () {
     feedback(ok ? 'good' : 'bad', ok ? pickPraise() : T('Era: ', 'It was: ') + right + '.');
     explain(item);
     var acts = document.getElementById('or-actions');
-    acts.appendChild(h('button', { type: 'button', class: 'or-btn', id: 'or-again', onclick: function () { A.stop(); sound(item); } }, [T('Escuchar otra vez', 'Hear it again')]));
+    acts.appendChild(h('button', { type: 'button', class: 'or-btn', id: 'or-again', onclick: function () { A.stop(); gStop(); sound(item); } }, [T('Escuchar otra vez', 'Hear it again')]));
     acts.appendChild(nextButton());
     scanSpeak();
   }
@@ -429,42 +491,110 @@ var Oido = (function () {
           en = item.answer === 'major' ? 'Major: it sounds bright. The middle note is 4 half steps above the bottom one.' : 'Minor: it sounds darker. The middle note is only 3 half steps above the bottom one.';
         }
         break;
+      case 'gchange': {
+        // The two chords, their notes, and the same notes on the piano.
+        var na = tonesTxt(item.a), nb = tonesTxt(item.b);
+        if (item.a === item.b) {
+          es = 'Fue el mismo acorde dos veces: ' + chordName(item.a) + ', con las notas ' + na[0] + '.';
+          en = 'It was the same chord twice: ' + chordName(item.a) + ', with the notes ' + na[1] + '.';
+        } else {
+          es = chordName(item.a) + ' → ' + chordName(item.b) + '. ' + item.a + ' tiene las notas ' + na[0] + '; ' + item.b + ': ' + nb[0] + '. En el piano son las mismas notas.';
+          en = chordName(item.a) + ' → ' + chordName(item.b) + '. ' + item.a + ' has the notes ' + na[1] + '; ' + item.b + ': ' + nb[1] + '. On the piano they are the same notes.';
+        }
+        box.appendChild(sayP('or-why', es, en));
+        var row = h('div', { class: 'or-gchords' });
+        (item.a === item.b ? [item.a] : [item.a, item.b]).forEach(function (n) {
+          row.appendChild(h('div', { class: 'or-gchord' }, [
+            h('div', { class: 'or-gchord-box', html: chordBoxSvg(n) }),
+            h('div', { class: 'or-gchord-keys', html: Art.keys(E.chordTones(n), { label: T('Las notas de ', 'The notes of ') + n + T(' en el piano', ' on the piano') }) })
+          ]));
+        });
+        box.appendChild(row);
+        return;
+      }
     }
     if (es) box.appendChild(sayP('or-why', es, en));
     if (pic) box.appendChild(h('div', { class: 'or-staff', html: pic }));
+  }
+  function tonesTxt(n) {
+    var t = E.chordTones(n) || [];
+    return [t.map(function (m) { return E.noteName(m, 'es'); }).join('-'), t.map(function (m) { return E.noteName(m, 'en'); }).join('-')];
   }
 
   // ---------------------------------------------------------------
   // Rhythm echo
   // ---------------------------------------------------------------
+  // A strum pattern: an arrow for each strum (↓ down, ↑ up), the count
+  // under it (1 & 2 &, or 1 · · 2 · · in 6/8), one group per bar.
+  // o.now: the strum sounding now; o.marks: how each strum went.
+  function strumHTML(p, o) {
+    o = o || {};
+    var ico = function (d) { return typeof GJArt !== 'undefined' ? GJArt.icon(d === 'D' ? 'down' : 'up', 22) : (d === 'D' ? '↓' : '↑'); };
+    var per = p.strum.length, k = 0, out = '';
+    for (var b = 0; b < p.bars; b++) {
+      out += '<span class="or-sbar">';
+      for (var i = 0; i < per; i++) {
+        var c = p.steps[b * per + i], beat = i % p.sub === 0;
+        var lbl = beat ? String(i / p.sub + 1) : (p.sub === 2 ? '&' : '·');
+        var cls = 'or-sstep' + (beat ? ' beat' : '');
+        if (c === 'D' || c === 'U') {
+          if (o.now === k) cls += ' now';
+          if (o.marks && o.marks[k]) cls += ' ' + o.marks[k];
+          out += '<span class="' + cls + '" data-dir="' + c + '"><span class="or-sarrow">' + ico(c) + '</span><small>' + lbl + '</small></span>';
+          k++;
+        } else {
+          out += '<span class="' + cls + ' off"><span class="or-sarrow"><i></i></span><small>' + lbl + '</small></span>';
+        }
+      }
+      out += '</span>';
+    }
+    return '<div class="or-strum" role="img" aria-label="' + T('Rasgueo: ', 'Strum: ') + p.strum.replace(/-/g, '·') + '">' + out + '</div>';
+  }
+
   function playRhythm(card) {
     var item = cur.item, p = item.pattern, cfg = E.rhythmCfg(tier);
+    var strum = item.game === 'strum', nb = strum ? p.bpb : 4, bpm = strum ? item.bpm : cfg.bpm;
     var hidden = E.tierIdx(tier) <= 1 ? true : 'blank';
-    var R = cur.r = { phase: 'idle', taps: [], t0: 0, perfT0: 0, beat: 60 / cfg.bpm, raf: 0, shown: false, result: null, now: -1 };
+    var R = cur.r = { phase: 'idle', taps: [], t0: 0, perfT0: 0, beat: 60 / bpm, raf: 0, shown: false, result: null, now: -1 };
 
-    card.appendChild(sayP('or-q', 'Escucha el ritmo. Después repítelo en el tambor.', 'Listen to the rhythm. Then tap it back on the drum.', 'or-q'));
-    card.appendChild(h('p', { class: 'or-sub zs-extra', text: T('También sirve la barra espaciadora o cualquier tecla del piano.', 'The space bar or any piano key works too.') }));
-    var notation = h('div', { class: 'or-notation', id: 'or-notation' });
+    if (strum) {
+      card.appendChild(sayP('or-q', 'Escucha el rasgueo. Después tócalo en la guitarra: un toque por cada flecha.', 'Listen to the strum. Then play it on the guitar: one tap for each arrow.', 'or-q'));
+      var meter = p.sub === 3 ? '6/8' : p.bpb + '/4';
+      card.appendChild(h('p', { class: 'or-sub', id: 'or-strum-info', text: (item.song ? T('El rasgueo de ', 'The strum of ') + P(item.song) + ' · ' : '') +
+        T('Acorde: ', 'Chord: ') + chordName(item.chord) + ' · ' + meter }));
+      card.appendChild(h('p', { class: 'or-sub zs-extra', text: T('↓ hacia abajo, ↑ hacia arriba: la guitarra elige la dirección por ti. También sirve la barra espaciadora.', '↓ down, ↑ up: the guitar picks the direction for you. The space bar works too.') }));
+    } else {
+      card.appendChild(sayP('or-q', 'Escucha el ritmo. Después repítelo en el tambor.', 'Listen to the rhythm. Then tap it back on the drum.', 'or-q'));
+      card.appendChild(h('p', { class: 'or-sub zs-extra', text: T('También sirve la barra espaciadora o cualquier tecla del piano.', 'The space bar or any piano key works too.') }));
+    }
+    var notation = h('div', { class: 'or-notation' + (strum ? ' or-notation-strum' : ''), id: 'or-notation' });
     card.appendChild(notation);
     var lights = h('div', { class: 'or-beats', id: 'or-beats', 'aria-hidden': 'true' });
-    for (var i = 0; i < 4; i++) lights.appendChild(h('span', { class: 'or-beat' }));
+    for (var i = 0; i < nb; i++) lights.appendChild(h('span', { class: 'or-beat' }));
     var count = h('span', { class: 'or-count', id: 'or-count', 'aria-live': 'polite' });
 
-    var bListen = h('button', { type: 'button', class: 'or-btn or-listen', id: 'or-listen', onclick: function () { A.unlock(); listen(); } },
+    var bListen = h('button', { type: 'button', class: 'or-btn or-listen', id: 'or-listen', onclick: function () { A.unlock(); if (strum) gUnlock(); listen(); } },
       [h('span', { class: 'or-ico-speaker', 'aria-hidden': 'true' }), T('Escuchar', 'Listen')]);
-    var bGo = h('button', { type: 'button', class: 'or-btn or-primary', id: 'or-go', onclick: function () { A.unlock(); attempt(); } }, [T('¡Ahora tú!', 'Your turn!')]);
+    var bGo = h('button', { type: 'button', class: 'or-btn or-primary', id: 'or-go', onclick: function () { A.unlock(); if (strum) gUnlock(); attempt(); } }, [T('¡Ahora tú!', 'Your turn!')]);
     var bPeek = h('button', { type: 'button', class: 'or-btn or-small', id: 'or-peek', onclick: function () { cur.peek = true; R.shown = true; bPeek.disabled = true; draw(); } }, [T('Ver las notas', 'Show the notes')]);
     card.appendChild(h('p', { class: 'or-msg', id: 'or-msg', role: 'status', 'aria-live': 'polite' }));
-    card.appendChild(h('div', { class: 'or-actions or-rh-actions' }, [bListen, bGo, bPeek]));
+    // The strum pattern is always on screen (reading it is the point), so no peeking.
+    card.appendChild(h('div', { class: 'or-actions or-rh-actions' }, strum ? [bListen, bGo] : [bListen, bGo, bPeek]));
     card.appendChild(h('div', { class: 'or-actions', id: 'or-actions' }));
     card.appendChild(h('div', { class: 'or-beat-row' }, [lights, count]));
 
-    var pad = h('button', { type: 'button', class: 'or-pad', id: 'or-pad', 'aria-label': T('Tambor: toca aquí', 'Drum: tap here'), html: Art.drum(200) });
+    var pad = strum
+      ? h('button', { type: 'button', class: 'or-pad or-pad-guitar', id: 'or-pad', 'aria-label': T('Guitarra: rasguea aquí', 'Guitar: strum here'), html: Art.guitar(220, { strings: true }) })
+      : h('button', { type: 'button', class: 'or-pad', id: 'or-pad', 'aria-label': T('Tambor: toca aquí', 'Drum: tap here'), html: Art.drum(200) });
     pad.addEventListener('pointerdown', function (e) { e.preventDefault(); tap(e.timeStamp, false); });
     pad.addEventListener('click', function (e) { e.preventDefault(); });
     card.appendChild(h('div', { class: 'or-pad-wrap' }, [pad]));
 
     function draw() {
+      if (strum) {
+        notation.innerHTML = strumHTML(p, { now: R.now, marks: R.result ? R.result.notes.map(function (n) { return n.status; }) : null });
+        return;
+      }
       var o = { syl: R.shown || !!R.result, now: R.now };
       // two bars on a phone: one bar per line
       if (p.beats > 4 && (notation.clientWidth || 999) < 520) o.rowBeats = 4;
@@ -499,15 +629,15 @@ var Oido = (function () {
         var b = (now - sched.start) / sched.beat;
         var countBeats = opts.count;
         if (b < 0) setBeat(-1);
-        else if (b < countBeats) { setBeat(Math.floor(b) % 4, true); count.textContent = String(Math.floor(b) + 1); }
+        else if (b < countBeats) { setBeat(Math.floor(b) % nb, true); count.textContent = String(Math.floor(b) + 1); }
         else {
           var rb = b - countBeats;
-          setBeat(rb < p.beats ? Math.floor(rb) % 4 : -1, false);
+          setBeat(rb < p.beats ? Math.floor(rb) % nb : -1, false);
           if (opts.record) count.textContent = rb < p.beats + 0.6 ? T('¡Ahora!', 'Now!') : '';
           else count.textContent = '';
           if (!opts.record) {
             var ni = -1;
-            p.onsets.forEach(function (at, i) { if (rb >= at - 0.05 && rb < at + 0.45) ni = i; });
+            p.onsets.forEach(function (at, i) { if (rb >= at - 0.05 && rb < at + (strum ? 0.3 : 0.45)) ni = i; });
             if (ni !== R.now) { R.now = ni; draw(); }
           }
         }
@@ -519,30 +649,36 @@ var Oido = (function () {
 
     function listen() {
       if (R.phase !== 'idle' && R.phase !== 'result') return;
-      A.stop();
+      A.stop(); gStop();
       R.phase = 'listen'; busy(true);
-      var sched = A.rhythm({ bpm: cfg.bpm, count: 4, onsets: p.onsets, beats: p.beats });
-      animate({ start: sched.start, beat: sched.beat }, { count: 4, record: false, done: function () { R.phase = cur.done ? 'result' : 'idle'; busy(false); } });
+      var sched = A.rhythm({ bpm: bpm, count: nb, onsets: strum ? [] : p.onsets, beats: p.beats });
+      if (strum) p.onsets.forEach(function (at, i) { gStrum(item.chord, p.dirs[i], sched.t0 + at * sched.beat); });
+      animate({ start: sched.start, beat: sched.beat }, { count: nb, record: false, done: function () { R.phase = cur.done ? 'result' : 'idle'; busy(false); } });
     }
     function attempt() {
       if (cur.done || (R.phase !== 'idle' && R.phase !== 'result')) return;
-      A.stop();
+      A.stop(); gStop();
       R.phase = 'record'; R.taps = []; R.result = null; busy(true);
       feedback('', '');
       // nothing keeps the focus, so the space bar taps instead of pressing a button
       try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {}
       draw();
-      var sched = A.rhythm({ bpm: cfg.bpm, count: 4, onsets: [], beats: p.beats, pulse: E.tierIdx(tier) <= 1 });
+      var sched = A.rhythm({ bpm: bpm, count: nb, onsets: [], beats: p.beats, pulse: E.tierIdx(tier) <= 1 });
       R.t0 = sched.t0;
       R.perfT0 = A.perfAt(sched.t0) + A.latency() * 1000;
-      animate({ start: sched.start, beat: sched.beat }, { count: 4, record: true, done: function () { if (R.phase === 'record') finish(R.taps); } });
+      animate({ start: sched.start, beat: sched.beat }, { count: nb, record: true, done: function () { if (R.phase === 'record') finish(R.taps); } });
     }
     // A tap: from the drum (t = the event's time), the space bar or a MIDI key.
     function tap(t, fromMidi) {
-      if (!fromMidi) A.drum(0, 0.9);
+      var bt = ((typeof t === 'number' && t > 0 ? t : performance.now()) - R.perfT0) / 1000 / R.beat;
+      if (strum) {
+        // the strum's direction: the arrow nearest this moment of the pattern
+        var dir = R.phase === 'record' ? E.strumDirAt(p, bt) : 'D';
+        if (!fromMidi) gStrum(item.chord, dir);
+        pad.setAttribute('data-dir', dir);
+      } else if (!fromMidi) A.drum(0, 0.9);
       pad.classList.remove('hit'); void pad.offsetWidth; pad.classList.add('hit');
       if (R.phase !== 'record') return;
-      var bt = ((typeof t === 'number' && t > 0 ? t : performance.now()) - R.perfT0) / 1000 / R.beat;
       if (bt < -1.2) return;                                    // still in the count-in
       R.taps.push(bt);
     }
@@ -570,12 +706,12 @@ var Oido = (function () {
           // early or late, red missed), so the second try can use them
           R.shown = true; bPeek.disabled = true;
           draw();
-          feedback('bad', why + ' ' + T('Mira las notas, escucha otra vez y vuelve a intentarlo.', 'Look at the notes, listen again and have another go.'));
+          feedback('bad', why + ' ' + (strum ? T('Mira las flechas, escucha otra vez y vuelve a intentarlo.', 'Look at the arrows, listen again and have another go.') : T('Mira las notas, escucha otra vez y vuelve a intentarlo.', 'Look at the notes, listen again and have another go.')));
         } else {
           settle(0);
           R.shown = true;
           draw();
-          feedback('bad', why + ' ' + T('Mira las notas y escúchalo una vez más.', 'Look at the notes and hear it once more.'));
+          feedback('bad', why + ' ' + (strum ? T('Mira las flechas y escúchalo una vez más.', 'Look at the arrows and hear it once more.') : T('Mira las notas y escúchalo una vez más.', 'Look at the notes and hear it once more.')));
           bGo.disabled = true; bPeek.disabled = true;
           acts.appendChild(nextButton());
         }
@@ -590,16 +726,17 @@ var Oido = (function () {
     function rhythmWhy(res, taps) {
       if (!taps.length) return T('No escuché ningún toque.', 'I didn’t hear any taps.');
       var miss = res.misses, extra = res.extra.length, n = p.onsets.length;
-      if (taps.length < n && miss) return T('Faltaron notas: el ritmo tiene ' + n + ' y tocaste ' + taps.length + '.', 'Some notes were missing: the rhythm has ' + n + ' and you tapped ' + taps.length + '.');
-      if (taps.length > n) return T('Sobraron toques: el ritmo tiene ' + n + ' notas y tocaste ' + taps.length + '.', 'Too many taps: the rhythm has ' + n + ' notes and you tapped ' + taps.length + '.');
-      if (miss || extra) return T('Las notas no calzaron con el ritmo.', 'The notes didn’t line up with the rhythm.');
+      var wEs = strum ? 'rasgueos' : 'notas', wEn = strum ? 'strums' : 'notes';
+      if (taps.length < n && miss) return T('Faltaron ' + wEs + ': el ritmo tiene ' + n + ' y tocaste ' + taps.length + '.', 'Some ' + wEn + ' were missing: the rhythm has ' + n + ' and you tapped ' + taps.length + '.');
+      if (taps.length > n) return T('Sobraron toques: el ritmo tiene ' + n + ' ' + wEs + ' y tocaste ' + taps.length + '.', 'Too many taps: the rhythm has ' + n + ' ' + wEn + ' and you tapped ' + taps.length + '.');
+      if (miss || extra) return T('Los ' + wEs + ' no calzaron con el ritmo.', 'The ' + wEn + ' didn’t line up with the rhythm.');
       return T('Casi.', 'Almost.');
     }
 
     cur.tap = tap;
     cur._t = { pattern: p, finish: function (taps) { R.phase = 'record'; finish(taps); }, state: function () { return { phase: R.phase, taps: R.taps.slice(), tries: cur.tries, result: R.result }; } };
     draw();
-    speakThen(['Escucha el ritmo.', 'Listen to the rhythm.'], function () { later(300, function () { if (A.ready()) listen(); }); });
+    speakThen(strum ? ['Escucha el rasgueo.', 'Listen to the strum.'] : ['Escucha el ritmo.', 'Listen to the rhythm.'], function () { later(300, function () { if (A.ready() && (!strum || gReady())) listen(); }); });
   }
 
   // ---------------------------------------------------------------
@@ -765,13 +902,13 @@ var Oido = (function () {
   // Keys and the piano
   // ---------------------------------------------------------------
   function onKeyUp(e) {
-    if (cur && cur.item.game === 'rhythm' && (e.code === 'Space' || e.key === ' ')) e.preventDefault();
+    if (cur && (cur.item.game === 'rhythm' || cur.item.game === 'strum') && (e.code === 'Space' || e.key === ' ')) e.preventDefault();
   }
   function onKeyDown(e) {
     if (!cur || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     var tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-    if (cur.item.game === 'rhythm' && (e.code === 'Space' || e.key === ' ')) {
+    if ((cur.item.game === 'rhythm' || cur.item.game === 'strum') && (e.code === 'Space' || e.key === ' ')) {
       e.preventDefault();
       if (cur.tap) cur.tap(e.timeStamp, false);
       return;
@@ -783,7 +920,7 @@ var Oido = (function () {
   }
   function onMidi(ev) {
     if (!cur) return;
-    if (cur.item.game === 'rhythm' && cur.tap) cur.tap(ev.t, true);
+    if ((cur.item.game === 'rhythm' || cur.item.game === 'strum') && cur.tap) cur.tap(ev.t, true);
     else if (cur.item.game === 'echo' && cur.press) cur.press(ev.note, true);
   }
 

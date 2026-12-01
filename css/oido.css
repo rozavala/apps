@@ -214,3 +214,40 @@
 /* bigger for little-kid mode (read-aloud Auto) */
 html.zs-little .or-q { font-size: 1.45rem; }
 html.zs-little .or-opt { min-height: 140px; }
+
+/* ---------- guitar (from Guitar Jam): strumming and chord changes ---------- */
+.or-notation-strum { padding: 10px 6px; }
+.or-strum { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; }
+.or-sbar { display: flex; gap: 2px; padding: 4px 6px; border-left: 2px solid #d8cfb8; }
+.or-sbar:first-child { border-left-color: transparent; }
+.or-sstep { display: flex; flex-direction: column; align-items: center; width: 30px; color: var(--or-ink); }
+.or-sstep small { font-family: var(--or-head); font-weight: 800; font-size: .85rem; color: var(--or-muted); }
+.or-sstep.beat small { color: var(--or-ink); }
+.or-sarrow { width: 28px; height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 9px; }
+.or-sstep[data-dir="D"] .or-sarrow { color: var(--or-coral-d); }
+.or-sstep[data-dir="U"] .or-sarrow { color: var(--or-teal); }
+.or-sstep.off .or-sarrow i { width: 6px; height: 6px; border-radius: 50%; background: #d4d8e2; }
+.or-sstep.now .or-sarrow { background: #ffe9a8; transform: scale(1.12); }
+.or-sstep.ok .or-sarrow { background: #dcf7e3; }
+.or-sstep.early .or-sarrow, .or-sstep.late .or-sarrow { background: #ffe8cc; }
+.or-sstep.miss .or-sarrow { background: #fde0e0; }
+@media (max-width: 440px) { .or-sstep { width: 24px; } .or-sarrow { width: 22px; } }
+.or-pad.or-pad-guitar { width: min(56vw, 220px); height: auto; aspect-ratio: 200 / 250; border-radius: 40% 40% 46% 46%; }
+.or-pad-guitar.hit .or-gstr { animation: or-str .22s ease-out; }
+@keyframes or-str { 0% { transform: translateX(1.2px); } 50% { transform: translateX(-1px); } 100% { transform: none; } }
+.or-card-strum #or-actions { justify-content: center; }
+.or-card-gchange .or-opt-pic svg { width: 96px; }
+.or-gchords { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+.or-gchord { display: flex; flex-direction: column; align-items: center; gap: 6px; background: #fffdf7; border: 1px solid #efe6cf; border-radius: 14px; padding: 8px; }
+.or-gchord-box svg { width: 104px; height: auto; }
+.or-gchord-keys svg { width: 190px; max-width: 100%; height: auto; }
+.or-guitar-link {
+  display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 12px 14px; border-radius: 18px; text-decoration: none;
+  background: #fff8ee; border: 2px solid #f0dcc0; color: var(--or-ink);
+}
+.or-guitar-link:hover { border-color: var(--or-coral); }
+.or-guitar-ico { flex: none; width: 56px; height: 64px; display: flex; align-items: center; justify-content: center; }
+.or-guitar-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.or-guitar-t { font-family: var(--or-head); font-weight: 800; font-size: 1.12rem; }
+.or-guitar-d { font-size: .9rem; color: var(--or-muted); line-height: 1.3; }
+.or-guitar-go { font-size: 1.8rem; font-weight: 800; color: var(--or-coral-d); }

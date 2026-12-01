@@ -376,6 +376,8 @@ var APP_STAR_CONFIGS = [
       return _sumField('stars')(d.progress || {});
     } },
   { id: 'faith',  prefix: 'zs_fe_' },
+  // Guitar Jam (opened from Oído y Ritmo since Dec 2026, no hub card):
+  // its saved totalStars keep counting.
   { id: 'guitar', prefix: 'zs_guitar_' },
   { id: 'art',    prefix: 'zs_art_' },
   { id: 'sports', prefix: 'zs_sports_' },
@@ -681,10 +683,11 @@ var APP_STAR_CONFIGS = [
   // Oído y Ritmo: the best round (0 to 3 stars) of each ear and rhythm
   // game (g: { rhythm: 2, … }), plus one star for each day with a finished
   // daily session (daily.n), up to 30. (The same rule as OidoEngine.stars;
-  // a test checks they agree.)
+  // a test checks they agree.) strum and gchange came from Guitar Jam in
+  // Dec 2026; Guitar Jam's own stars still count under 'guitar' above.
   { id: 'oido', prefix: 'zs_oido_', stars: function(d) {
       var n = 0, g = d.g && typeof d.g === 'object' ? d.g : {};
-      ['rhythm', 'highlow', 'same', 'direction', 'echo', 'interval', 'chord'].forEach(function(id) {
+      ['rhythm', 'highlow', 'same', 'direction', 'echo', 'interval', 'chord', 'strum', 'gchange'].forEach(function(id) {
         n += Math.min(3, Math.max(0, g[id] | 0));
       });
       var dd = d.daily && typeof d.daily === 'object' ? d.daily : {};

@@ -77,8 +77,9 @@ var HubPlan = (function() {
     { id: 'examen',     href: 'examen.html',             group: 'faith',   minAge: 4,  names: ['examen y virtudes'] },
     { id: 'piano',      href: 'little-maestro.html',     group: 'arts',    minAge: 4,  beginner: true, names: ['little maestro'] },
     { id: 'art',        href: 'art-studio.html',         group: 'arts',    minAge: 4,  beginner: true, names: ['art studio'] },
-    { id: 'guitar',     href: 'guitar-jam.html',         group: 'arts',    minAge: 6,  names: ['guitar jam'] },
-    { id: 'oido',       href: 'oido-ritmo.html',         group: 'arts',    minAge: 4,  names: ['oido y ritmo'] },
+    // Guitar Jam is part of Oído y Ritmo since Dec 2026 (no hub card; its
+    // page is opened from there), so playing it counts as Oído y Ritmo.
+    { id: 'oido',       href: 'oido-ritmo.html',         group: 'arts',    minAge: 4,  names: ['oido y ritmo', 'guitar jam'] },
     // Money Master and Invest Quest live under Banco Familia > Learn · Aprende.
     { id: 'bank',       href: 'banco.html',              group: 'money',   minAge: 5,  names: ['banco familia', 'money master', 'invest quest'], list: false },
     { id: 'negocio',    href: 'mi-negocio.html',         group: 'money',   minAge: 8,  names: ['mi negocio'] },
@@ -96,7 +97,8 @@ var HubPlan = (function() {
   // Parent Dashboard and the subject balance still count their stars.
   var FOLDED = [
     { id: 'money',  href: 'money-master.html', into: 'bank', group: 'money', name: 'Money Master', icon: '🪙' },
-    { id: 'invest', href: 'invest-quest.html', into: 'bank', group: 'money', name: 'Invest Quest', icon: '📈' }
+    { id: 'invest', href: 'invest-quest.html', into: 'bank', group: 'money', name: 'Invest Quest', icon: '📈' },
+    { id: 'guitar', href: 'guitar-jam.html',   into: 'oido', group: 'arts',  name: 'Guitar Jam',   icon: '🎸' }
   ];
 
   var MINAGE_KEY = 'zs_hub_minage';

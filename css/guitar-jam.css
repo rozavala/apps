@@ -410,3 +410,10 @@
   .gj-count-in { font-size: 3.2rem; }
 }
 .gj-round:disabled { opacity: 0.4; cursor: default; }
+
+/* Back to Oído y Ritmo, Guitar Jam's home since Dec 2026 */
+.gj-oido-link {
+  display: inline-flex; align-items: center; gap: 6px; margin: -6px 0 12px; padding: 8px 14px; border-radius: 999px;
+  background: #fff8ee; border: 2px solid #f0dcc0; color: #9a3d1e; font-weight: 800; font-size: 0.95rem; text-decoration: none;
+}
+.gj-oido-link:hover { border-color: #e8664a; }

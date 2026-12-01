@@ -233,6 +233,55 @@ test.describe('per-app star rules', () => {
     expect(stats.apps).toBe(6);
   });
 
+  // Guitar Jam lost its hub card and its games moved into Oído y Ritmo
+  // (Dec 2026). A kid's total must not go down: Guitar Jam's saved stars
+  // keep counting, and an Oído y Ritmo save from before scores the same.
+  test('folding Guitar Jam into Oído y Ritmo keeps every star a kid had', async ({ page }) => {
+    // Invented saves, in each app's own shape, as they were before the fold.
+    const saves = {
+      zs_guitar_: { chordsLearned: ['Em', 'Am', 'C', 'G', 'D', 'E', 'A', 'Dm', 'F', 'Bm'], totalStars: 5,
+        songsCompleted: [{ songId: 'twinkle', bestStars: 3 }, { songId: 'jingle', bestStars: 3 }, { songId: 'ode', bestStars: 2 }],
+        earStars: 3, earBestStreak: 6, chordsBuilt: ['Em', 'G'], songBest: { twinkle: { acc: 92, tempo: 100 } },
+        earModes: { chord: { best: 9, stars: 3 } }, tempoPct: 90 },
+      zs_oido_: { v: 1, g: { rhythm: 3, echo: 2, interval: 1 }, n: { rhythm: 4, echo: 1, interval: 1 },
+        daily: { last: '2026-11-30', streak: 3, best: 3, n: 4 }, last: '2026-11-30' },
+      zs_mathgalaxy_: { cadet: { bestStars: 3 } }
+    };
+    // The rules as they were before the fold (main, Nov 2026).
+    const before = {
+      zs_guitar_: d => d.totalStars || 0,
+      zs_oido_: d => ['rhythm', 'highlow', 'same', 'direction', 'echo', 'interval', 'chord']
+        .reduce((n, id) => n + Math.min(3, Math.max(0, d.g[id] | 0)), 0) + Math.min(30, d.daily.n | 0),
+      zs_mathgalaxy_: d => d.cadet.bestStars
+    };
+    const totalBefore = Object.keys(saves).reduce((n, k) => n + before[k](saves[k]), 0);
+    expect(totalBefore).toBe(5 + (3 + 2 + 1 + 4) + 3);
+
+    const after = await page.evaluate(({ saves, key }) => {
+      for (const k in saves) localStorage.setItem(k + key, JSON.stringify(saves[k]));
+      // @ts-ignore
+      const s = window.getPlayerStats('Test');
+      // @ts-ignore
+      return { total: s.totalStars, guitar: window.getAppStars('guitar', s.appStats.guitar), oido: window.getAppStars('oido', s.appStats.oido),
+        // @ts-ignore
+        configs: APP_STAR_CONFIGS.map(c => c.id) };
+    }, { saves, key: KEY });
+    expect(after.total).toBe(totalBefore);
+    expect(after.guitar).toBe(5);
+    expect(after.oido).toBe(10);
+    expect(after.configs).toContain('guitar');
+
+    // Playing the new guitar games in Oído y Ritmo only ever adds.
+    const more = await page.evaluate((key) => {
+      const k = 'zs_oido_' + key, d = JSON.parse(localStorage.getItem(k));
+      d.g.strum = 2; d.g.gchange = 1;
+      localStorage.setItem(k, JSON.stringify(d));
+      // @ts-ignore
+      return window.getPlayerStats('Test').totalStars;
+    }, KEY);
+    expect(more).toBe(totalBefore + 3);
+  });
+
   test('an unknown app id falls back to totalStars and never throws', async ({ page }) => {
     const out = await page.evaluate(() => ({
       // @ts-ignore
