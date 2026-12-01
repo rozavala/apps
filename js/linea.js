@@ -6,7 +6,9 @@
 
    Per-kid progress at zs_linea_<kid> (one JSON blob, fields only added):
      { v:1, seen:{ eventId:1 }, g:{ 'order3':stars, 'same':stars, 'ba':stars,
-       't_all':stars, 't_<era>':stars }, last:'YYYY-MM-DD' }
+       't_all':stars, 't_<era>':stars }, anc: 0|1, last:'YYYY-MM-DD' }
+   anc: 0 hides the "My ancestors" lane (shown by default when the family
+   tree is on this device and the kid is linked to it; see js/arbol-roots.js).
    Stars: one for every 10 events opened (up to 15) and the best round
    of each game (up to 3). Content: linea-data.js · maths and games:
    linea-engine.js · pictures: linea-art.js
@@ -290,6 +292,7 @@ var Linea = (function () {
         '<button type="button" class="ln-tbtn" id="ln-in" aria-label="' + esc(tx('Acercar', 'Zoom in')) + '"><svg viewBox="0 0 24 24" width="22" height="22"><circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M7 10h6M10 7v6M15 15l5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>' +
         '<button type="button" class="ln-tbtn ln-tbtn-t" id="ln-all">' + esc(tx('Todo', 'All')) + '</button>' +
         '<button type="button" class="ln-tbtn ln-tbtn-t" id="ln-today">' + esc(tx('Hoy', 'Today')) + '</button>' +
+        ancToggleHtml() +
       '</div>' +
       '<div class="ln-range" id="ln-range" aria-live="polite"></div>' +
       '<div class="ln-stage" id="ln-stage" tabindex="0" role="group" aria-label="' + esc(tx('Línea del tiempo: arrastra para moverte, pellizca para acercar', 'Timeline: drag to move, pinch to zoom')) + '"></div>' +
@@ -329,8 +332,10 @@ var Linea = (function () {
     });
     TL.minPpy = W / 7800; TL.maxPpy = W / 24;
     setView(1000, W / 3000, 0);
+    buildAnc();
     wireStage();
     wireToolbar();
+    wireAncToggle();
     var onResize = function () { TL.W = stage.clientWidth || TL.W; draw(); };
     window.addEventListener('resize', onResize);
     onLeave(function () { window.removeEventListener('resize', onResize); if (TL && TL.anim) cancelAnimationFrame(TL.anim); TL = null; });
@@ -440,6 +445,7 @@ var Linea = (function () {
     var z = $('#ln-zoom');
     if (z) z.value = String(Math.round(1000 * Math.log(ppy / TL.minPpy) / Math.log(TL.maxPpy / TL.minPpy)));
     $all('.ln-era-seg', TL.stage).forEach(function (b) { b.onclick = function (e) { if (TL.suppress) return; _sound('click'); zoomToEra(b.getAttribute('data-era')); }; });
+    drawAnc();
   }
 
   function zoomToEra(id) {
@@ -518,6 +524,270 @@ var Linea = (function () {
       else if (e.key === '+' || e.key === '=') { setView(TL.cx, TL.ppy * 1.4, 0); e.preventDefault(); }
       else if (e.key === '-') { setView(TL.cx, TL.ppy / 1.4, 0); e.preventDefault(); }
     });
+  }
+
+  // ---------------------------------------------------------------
+  // My ancestors: the household family tree, when this kid is linked to it
+  // (js/arbol-roots.js reads it; nothing here when there is no tree)
+  // ---------------------------------------------------------------
+  var ANC = { roots: null, stack: [], g0: 1, pack: null, key: null, nodes: {}, el: null };
+  var ANC_TOP = 46, ANC_ROW = 36, ANC_COL = '#3f8f5a';
+  var GEN_TINT = ['#3f8f5a', '#2f7a8a', '#7a6a9a', '#a8763a', '#8a5a3a', '#4a6a9a', '#6b8a3a', '#9a5a6a'];
+
+  function ancShown() { return !!(ANC.roots && ANC.roots.n && data && data.anc !== 0); }
+  function ancMaxRows() { return tier === 'beginner' ? 6 : tier === 'intermediate' ? 9 : 12; }
+  var SUM_ROW = 24;
+  // every generation as one band (from its early births to its late deaths), for the ones not drawn
+  // one by one: how far back the family goes, at a glance; a tap shows that generation
+  function genBands() {
+    if (ANC.bands) return ANC.bands;
+    var by = {}, out = [], yr = now();
+    ANC.roots.list.forEach(function (r) { (by[r.g] = by[r.g] || []).push(r); });
+    Object.keys(by).forEach(function (g) {
+      var L = by[g], b = L.map(function (r) { return r.by; }).sort(function (x, y) { return x - y; }),
+        d = L.map(function (r) { return r.dy != null ? r.dy : yr; }).sort(function (x, y) { return x - y; });
+      var q = function (a, f) { return a[Math.min(a.length - 1, Math.floor(a.length * f))]; };
+      out.push({ g: +g, n: L.length, from: q(b, 0.1), to: Math.max(q(b, 0.1) + 20, q(d, 0.9)) });
+    });
+    ANC.bands = out.sort(function (x, y) { return x.g - y.g; });
+    return ANC.bands;
+  }
+  function laneTopAnc() { return HEAD + D.LANES.length * LANE_H; }
+  function ancById(id) { return ANC.roots ? ANC.roots.list.filter(function (r) { return r.id === id; })[0] : null; }
+  function ancWord(r) {
+    if (typeof ArbolKin === 'undefined') return '';
+    return ArbolKin.phrase({ kind: 'blood', key: 'anc', n: r.g }, isEs() ? 'es' : 'en', r.z, { you: true });
+  }
+  function ancYears(r, short) {
+    var es = isEs(), c = 'c. ';
+    if (r.lv) return (es ? 'n. ' : 'b. ') + r.by;
+    var a = (r.bq === 'est' ? c : '') + r.by, b = r.dq === 'est' ? '?' : String(r.dy);
+    return short && r.bq === 'est' && r.dq === 'est' ? c + r.by : a + '–' + b;
+  }
+  function ancLabelW(r) { return Math.round(String(r.first).length * 6.6 + 16); }
+  // the whole span of the shown generations, to zoom to it
+  function ancSpan() {
+    var lo = Infinity, hi = -Infinity, P = ANC.pack;
+    ANC.roots.list.forEach(function (r) {
+      if (P && (r.g < P.g0 || r.g > P.g1)) return;
+      lo = Math.min(lo, r.by); hi = Math.max(hi, r.dy != null ? r.dy : now());
+    });
+    return lo === Infinity ? [1900, now()] : [lo, Math.max(hi, now())];
+  }
+
+  function ancToggleHtml() {
+    if (!ANC.roots || !ANC.roots.n) return '';
+    var on = ancShown();
+    return '<button type="button" class="ln-tbtn ln-anc-tg' + (on ? ' on' : '') + '" id="ln-anc" aria-pressed="' + on + '" aria-label="' + esc(tx('Mis antepasados', 'My ancestors')) + '" title="' + esc(tx('Mis antepasados', 'My ancestors')) + '">' +
+      '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 21v-7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="8.5" r="5.5" fill="currentColor" opacity=".85"/><circle cx="7" cy="11.5" r="3.6" fill="currentColor" opacity=".6"/><circle cx="17" cy="11.5" r="3.6" fill="currentColor" opacity=".6"/></svg></button>';
+  }
+  function wireAncToggle() {
+    var b = $('#ln-anc');
+    if (!b) return;
+    b.addEventListener('click', function () {
+      _sound('click');
+      data.anc = ancShown() ? 0 : 1; _save();
+      b.classList.toggle('on', ancShown()); b.setAttribute('aria-pressed', String(ancShown()));
+      buildAnc(); draw();
+      if (ancShown()) zoomToAnc();
+    });
+  }
+  // the roots arrived after the timeline was drawn: add the button and the lane
+  function ancArrived() {
+    if (!TL || current.view !== 'line') return;
+    var tb = $('.ln-toolbar');
+    if (tb && !$('#ln-anc') && ANC.roots && ANC.roots.n) { tb.insertAdjacentHTML('beforeend', ancToggleHtml()); wireAncToggle(); }
+    buildAnc(); draw();
+  }
+
+  function zoomToAnc() {
+    if (!TL || !ancShown()) return;
+    var sp = ancSpan(), a = E.astro(sp[0]) - 8, b = E.astro(sp[1]) + 4;
+    setView((a + b) / 2, TL.W / (b - a), 450);
+    try { ANC.el.lane.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' }); } catch (e) {}
+  }
+
+  // The lane's frame (tag, the older / nearer buttons); the bars are made by ancLayout()
+  function buildAnc() {
+    if (!TL) return;
+    var stage = TL.stage;
+    $all('.ln-anc', stage).forEach(function (n) { n.parentNode.removeChild(n); });
+    ANC.el = null; ANC.nodes = {}; ANC.key = null; ANC.pack = null; ANC.bnodes = {};
+    var top = laneTopAnc();
+    if (!ancShown()) { stage.style.height = top + 'px'; return; }
+    var h = '<div class="ln-lane ln-anc ln-anc-lane" style="top:' + top + 'px;--c:' + ANC_COL + '"></div>' +
+      '<div class="ln-anc ln-anc-head" style="top:' + (top + 6) + 'px">' +
+        '<button type="button" class="ln-anc-tag" id="ln-anc-zoom" style="--c:' + ANC_COL + '">' + esc(tx('Mis antepasados', 'My ancestors')) + '</button>' +
+        '<span class="ln-anc-gen" id="ln-anc-gen"></span>' +
+        '<button type="button" class="ln-anc-nav" id="ln-anc-near" aria-label="' + esc(tx('Generaciones más cercanas', 'Nearer generations')) + '">‹</button>' +
+        '<button type="button" class="ln-anc-nav" id="ln-anc-old" aria-label="' + esc(tx('Generaciones más antiguas', 'Older generations')) + '">›</button>' +
+      '</div><div class="ln-anc ln-anc-bars" id="ln-anc-bars"></div>';
+    stage.insertAdjacentHTML('beforeend', h);
+    ANC.el = { lane: $('.ln-anc-lane', stage), bars: $('#ln-anc-bars', stage), gen: $('#ln-anc-gen', stage), near: $('#ln-anc-near', stage), old: $('#ln-anc-old', stage) };
+    [['#ln-anc-zoom', function () { zoomToAnc(); }],
+     ['#ln-anc-near', function () { if (ANC.stack.length) ancGo(ANC.stack.pop()); }],
+     ['#ln-anc-old', function () { if (ANC.pack && ANC.pack.g1 < ANC.pack.maxG) { ANC.stack.push(ANC.g0); ancGo(ANC.pack.g1 + 1); } }]
+    ].forEach(function (x) {
+      var b = $(x[0], stage);
+      b.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+      b.addEventListener('click', function (e) { e.stopPropagation(); _sound('click'); x[1](); });
+    });
+  }
+
+  // show the generations from g, and move the timeline to them
+  function ancGo(g) {
+    ANC.g0 = g; ANC.key = null;
+    ancLayout();
+    zoomToAnc();
+  }
+
+  // Pack the bars for this zoom (in steps, so a small zoom does not reshuffle the rows)
+  function ancLayout() {
+    var step = Math.round(Math.log(TL.ppy) / Math.log(1.35)), ppy = Math.pow(1.35, step);
+    var key = ANC.g0 + ':' + step + ':' + tier;
+    if (ANC.key === key) return ANC.pack;
+    ANC.key = key;
+    var list = ANC.roots.list.map(function (r) { return { id: r.id, g: r.g, by: r.by, dy: r.dy, lw: ancLabelW(r) }; });
+    ANC.pack = E.packLives(list, ANC.g0, ancMaxRows(), ppy, now(), 8);
+    var P = ANC.pack, small = tier === 'beginner', h = '';
+    ANC.nodes = {};
+    ANC.roots.list.forEach(function (r) {
+      if (P.place[r.id] === undefined) return;
+      var tint = GEN_TINT[(r.g - 1) % GEN_TINT.length];
+      h += '<button type="button" class="ln-life-bar' + (r.bq === 'est' ? ' est-b' : '') + (r.dq === 'est' ? ' est-d' : '') + (r.lv ? ' alive' : '') + (r.z === 'F' ? ' f' : r.z === 'M' ? ' m' : '') + '" data-anc="' + esc(r.id) + '" style="--c:' + tint + '" aria-label="' + esc(r.first + ', ' + ancWord(r) + ', ' + ancYears(r)) + '">' +
+        '<span class="ln-life-t">' + esc(r.first) + (small ? '' : '<small>' + esc(ancYears(r, true)) + '</small>') + '</span></button>';
+    });
+    ANC.el.bars.innerHTML = h;
+    $all('.ln-life-bar', ANC.el.bars).forEach(function (b) {
+      ANC.nodes[b.getAttribute('data-anc')] = b;
+      b.addEventListener('click', function (e) {
+        if (TL.suppress) { e.preventDefault(); return; }
+        _sound('click'); openAncCard(b.getAttribute('data-anc'), b);
+      });
+    });
+    // the other generations, as bands under the bars
+    var bh = '', others = genBands().filter(function (x) { return x.g < P.g0 || x.g > P.g1; });
+    others.forEach(function (x) {
+      bh += '<button type="button" class="ln-gen-band" data-gen="' + x.g + '" style="--c:' + GEN_TINT[(x.g - 1) % GEN_TINT.length] + '" aria-label="' +
+        esc(tx('Generación ' + x.g + ': ' + x.n + ' personas', 'Generation ' + x.g + ': ' + x.n + ' people')) + '"><span>' + x.g + '</span></button>';
+    });
+    ANC.el.bars.insertAdjacentHTML('beforeend', bh);
+    ANC.bnodes = {};
+    $all('.ln-gen-band', ANC.el.bars).forEach(function (b) {
+      ANC.bnodes[b.getAttribute('data-gen')] = b;
+      b.addEventListener('click', function (e) {
+        if (TL.suppress) { e.preventDefault(); return; }
+        _sound('click');
+        var g = +b.getAttribute('data-gen');
+        if (g < ANC.g0) { while (ANC.stack.length && ANC.stack[ANC.stack.length - 1] >= g) ANC.stack.pop(); }
+        else ANC.stack.push(ANC.g0);
+        ancGo(g);
+      });
+    });
+    ANC.sumRows = others.length ? 2 : 0;
+    var top = laneTopAnc(), hgt = ANC_TOP + Math.max(1, P.rows) * ANC_ROW + (ANC.sumRows ? 8 + ANC.sumRows * SUM_ROW : 0) + 10;
+    ANC.el.lane.style.height = hgt + 'px';
+    TL.stage.style.height = (top + hgt) + 'px';
+    var gtxt = P.g0 === P.g1 ? tx('Generación ' + P.g0, 'Generation ' + P.g0) : tx('Generaciones ' + P.g0 + '–' + P.g1, 'Generations ' + P.g0 + '–' + P.g1);
+    if (P.hidden) gtxt += ' · ' + tx('y ' + P.hidden + ' más', 'and ' + P.hidden + ' more');
+    ANC.el.gen.textContent = gtxt;
+    ANC.el.near.disabled = !ANC.stack.length;
+    ANC.el.old.disabled = P.g1 >= P.maxG;
+    return P;
+  }
+
+  function drawAnc() {
+    if (!ANC.el || !ancShown()) return;
+    var P = ancLayout(), W = TL.W, cx = TL.cx, ppy = TL.ppy, top = laneTopAnc() + ANC_TOP, yr = now();
+    ANC.roots.list.forEach(function (r) {
+      var b = ANC.nodes[r.id];
+      if (!b) return;
+      var x1 = (E.astro(r.by) - cx) * ppy + W / 2, x2 = (E.astro(r.dy != null ? r.dy : yr) - cx) * ppy + W / 2;
+      if (x2 < -20 || x1 > W + 20) { if (b.style.display !== 'none') b.style.display = 'none'; return; }
+      var w = Math.max(8, x2 - x1);
+      b.style.display = '';
+      b.style.width = w.toFixed(1) + 'px';
+      b.style.transform = 'translate(' + x1.toFixed(1) + 'px,' + (top + P.place[r.id] * ANC_ROW) + 'px)';
+      b.classList.toggle('narrow', w < ancLabelW(r));
+      // a bar that starts off the left edge keeps its name in sight
+      var off = x1 < 0 ? Math.max(0, Math.min(-x1, w - ancLabelW(r))) : 0;
+      b.firstChild.style.transform = off ? 'translateX(' + off.toFixed(1) + 'px)' : '';
+    });
+    var sumTop = top + Math.max(1, P.rows) * ANC_ROW + 8;
+    genBands().forEach(function (x) {
+      var b = ANC.bnodes[x.g];
+      if (!b) return;
+      var x1 = (E.astro(x.from) - cx) * ppy + W / 2, x2 = (E.astro(x.to) - cx) * ppy + W / 2;
+      if (x2 < -20 || x1 > W + 20) { b.style.display = 'none'; return; }
+      b.style.display = '';
+      b.style.width = Math.max(14, x2 - x1).toFixed(1) + 'px';
+      b.style.transform = 'translate(' + x1.toFixed(1) + 'px,' + (sumTop + (x.g % 2) * SUM_ROW) + 'px)';
+    });
+  }
+
+  function ancCardHtml(r) {
+    var es = isEs(), small = tier === 'beginner', word = ancWord(r);
+    var during = small ? [] : shownEvents().filter(function (e) {
+      if (e.person) return false;
+      var y = E.astro(e.y);
+      return y >= E.astro(r.by) && y <= E.astro(r.dy != null ? r.dy : now());
+    }).sort(function (a, b) { return (a.lane === 'chile' ? 0 : 1) - (b.lane === 'chile' ? 0 : 1) || a.tier - b.tier || E.astro(a.y) - E.astro(b.y); }).slice(0, 3)
+      .sort(function (a, b) { return E.astro(a.y) - E.astro(b.y); });
+    var lifeTxt = r.lv ? tx('Nació en ' + r.by, 'Born in ' + r.by)
+      : (r.bq === 'est' ? tx('Nació hacia ' + r.by, 'Born about ' + r.by) : tx('Nació en ' + r.by, 'Born in ' + r.by)) +
+        (r.dq === 'est' ? '' : tx(' y murió en ' + r.dy, ' and died in ' + r.dy)) + '.';
+    var speak = r.first + ', ' + word + '. ' + lifeTxt;
+    var h = '<div class="ln-sheet" id="ln-sheet"><div class="ln-scrim" data-close></div>' +
+      '<section class="ln-card ln-anc-card" role="dialog" aria-modal="true" aria-labelledby="ln-card-t">' +
+      '<button type="button" class="ln-x" data-close aria-label="' + esc(tx('Cerrar', 'Close')) + '">×</button>' +
+      '<div class="ln-anc-top" style="--c:' + GEN_TINT[(r.g - 1) % GEN_TINT.length] + '">' + ancPortrait(r) + '</div><div class="ln-card-body">' +
+      '<div class="ln-card-meta"><span class="ln-chip" style="--c:' + ANC_COL + '">' + bi('Mis antepasados', 'My ancestors') + '</span>' +
+      '<span class="ln-era">' + esc(tx('Generación ' + r.g, 'Generation ' + r.g)) + '</span></div>' +
+      '<h2 class="ln-card-t" id="ln-card-t">' + esc(r.name) + '</h2>' +
+      '<p class="ln-anc-word">' + esc(word.charAt(0).toUpperCase() + word.slice(1)) + '</p>' +
+      '<p class="ln-date" data-speak="' + esc(speak) + '"><b>' + esc(ancYears(r)) + '</b>' + (r.bq === 'est' || r.dq === 'est' ? ' · <span class="ln-ago">' + esc(tx('fechas aproximadas', 'approximate dates')) + '</span>' : '') + '</p>' +
+      '<p class="ln-desc">' + esc(lifeTxt) + (r.place ? ' ' + esc(tx('Lugar de nacimiento: ', 'Birthplace: ') + r.place) : '') + '</p>';
+    if (during.length) {
+      h += '<div class="ln-same"><h3 class="ln-h3">' + bi('Mientras vivía', 'While they lived') + '</h3><div class="ln-same-list">' +
+        during.map(function (e) { return '<button type="button" class="ln-chip-btn" data-open="' + e.id + '" style="--c:' + laneOf(e.lane).color + '"><b>' + esc(dateOf(e)) + '</b> ' + esc(one(e.t)) + '</button>'; }).join('') + '</div></div>';
+    }
+    h += '<div class="ln-links"><a class="ln-link" href="arbol-familiar.html?person=' + encodeURIComponent(r.id) + '"><span>' + esc(tx('Ver en el Árbol familiar', 'See in the Family tree')) + '</span></a></div>' +
+      '</div></section></div>';
+    return h;
+  }
+  // a small hand-drawn bust in the generation's colour
+  function ancPortrait(r) {
+    var hair = r.z === 'F' ? '<path d="M38 40c0-16 10-24 22-24s22 8 22 24c0 10-3 18-5 22H43c-2-4-5-12-5-22z" fill="#5b3f1a"/>' : '<path d="M41 34c2-12 10-17 19-17s17 5 19 17c-5-5-12-7-19-7s-14 2-19 7z" fill="#5b3f1a"/>';
+    return '<svg viewBox="0 0 120 90" width="120" height="90" role="img" aria-label="' + esc(r.first) + '">' +
+      '<circle cx="60" cy="45" r="42" fill="#fff" opacity=".9"/>' +
+      '<path d="M26 88c3-17 17-26 34-26s31 9 34 26z" fill="var(--c)"/>' + hair +
+      '<circle cx="60" cy="40" r="15" fill="#f1d3b1"/>' + (r.z === 'F' ? '' : '<path d="M45 36c3-8 9-11 15-11s12 3 15 11c-4-4-9-5-15-5s-11 1-15 5z" fill="#5b3f1a"/>') + '</svg>';
+  }
+  function openAncCard(id, fromEl) {
+    var r = ancById(id);
+    if (!r) return;
+    var keep = cardEl ? null : (fromEl || document.activeElement);
+    closeCard(true);
+    cardReturn = keep || cardReturn;
+    var wrap = document.createElement('div');
+    wrap.innerHTML = ancCardHtml(r);
+    cardEl = wrap.firstChild;
+    document.body.appendChild(cardEl);
+    document.body.classList.add('ln-noscroll');
+    $all('[data-close]', cardEl).forEach(function (b) { b.addEventListener('click', function () { _sound('click'); closeCard(); }); });
+    $all('[data-open]', cardEl).forEach(function (b) { b.addEventListener('click', function () { var t = b.getAttribute('data-open'); if (t) { _sound('click'); openCard(t); } }); });
+    var x = $('.ln-x', cardEl);
+    if (x) { try { x.focus(); } catch (e) {} }
+    if (typeof ZsSpeak !== 'undefined' && ZsSpeak.scan) { try { ZsSpeak.scan(); } catch (e) {} }
+    current.card = 'anc:' + id;
+  }
+
+  function loadAncestors() {
+    if (typeof ArbolRoots === 'undefined' || !user) return;
+    ArbolRoots.load().then(function (r) {
+      ANC.roots = r && r.n ? r : null; ANC.bands = null;
+      if (ANC.roots) ancArrived();
+    }, function () {});
   }
 
   // ---------------------------------------------------------------
@@ -876,6 +1146,7 @@ var Linea = (function () {
     age = user && user.age ? Number(user.age) : 0;
     tier = typeof getAgeTier === 'function' ? getAgeTier(age || undefined) : 'intermediate';
     data = _load();
+    loadAncestors();
     try {
       if (typeof ZsSpeak !== 'undefined' && ZsSpeak.watch) ZsSpeak.watch({ prompt: '.ln-q', group: '.ln-opts', choice: '.ln-opt', lang: speakLang() });
     } catch (e) {}
@@ -891,6 +1162,8 @@ var Linea = (function () {
       same: SM && SM.q ? SM.q : null,
       ba: BA && BA.q ? BA.q : null,
       trivia: TV && TV.qs[TV.i] ? { kind: TV.qs[TV.i].kind, answer: TV.qs[TV.i].answer, i: TV.i, n: TV.qs.length } : null,
+      anc: ANC.roots ? { on: ancShown(), n: ANC.roots.n, gens: ANC.roots.gens, pack: ANC.pack ? { g0: ANC.pack.g0, g1: ANC.pack.g1, rows: ANC.pack.rows, hidden: ANC.pack.hidden, maxG: ANC.pack.maxG } : null,
+        visible: Object.keys(ANC.nodes).filter(function (k) { return ANC.nodes[k].style.display !== 'none'; }) } : null,
       data: data
     };
   }

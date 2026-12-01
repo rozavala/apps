@@ -226,6 +226,32 @@ test.describe('Árbol familiar', () => {
     expect(d.rel).toBe(2);
   });
 
+  test('"How are we related?" through marriages: in-law words, a chain for two people who are not the kid, and rings on the path for each marriage', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await open(page);
+    await page.click('[data-to=related]');
+    await page.fill('#ar-q', 'victor');
+    await page.locator('.ar-pchip', { hasText: 'Víctor' }).click();
+    await expect(page.locator('.ar-big-sentence')).toContainText('Víctor is your uncle by marriage.');
+    // Lucía, her father, her grandfather, her aunt Teresa, and Teresa's husband Víctor
+    await expect(page.locator('.ar-step')).toHaveCount(5);
+    await expect(page.locator('.ar-rings')).toHaveCount(2);         // one on the path, one in the legend
+    await expect(page.locator('.ar-legend')).toContainText('married');
+    // any two people: Hugo's daughter married Giuseppe's grandson
+    await page.click('[data-act=pick][data-who=a]');
+    await page.fill('#ar-q', 'hugo');
+    await page.locator('.ar-pchip', { hasText: 'Hugo' }).click();
+    await page.click('[data-act=pick][data-who=b]');
+    await page.fill('#ar-q', 'giuseppe');
+    await page.locator('.ar-pchip', { hasText: 'Giuseppe' }).click();
+    await expect(page.locator('.ar-big-sentence')).toContainText('Giuseppe is Hugo’s daughter’s husband’s grandfather.');
+    await expect(page.locator('.ar-sentence2')).toContainText('Hugo is Giuseppe’s grandson’s wife’s father.');
+    await expect(page.locator('.ar-path .ar-rings')).toHaveCount(1);
+    await expect(page.locator('.ar-path .ar-step')).toHaveCount(5);
+    expect(errors).toEqual([]);
+  });
+
   test('Spanish: the words and the article', async ({ page }) => {
     await page.addInitScript(() => {
       const p = { name: 'Lucia', color: 'blue', age: 9, avatar: '🦊', lang: 'es' };
@@ -236,7 +262,15 @@ test.describe('Árbol familiar', () => {
     await page.fill('#ar-q', 'clara');
     await page.locator('.ar-pchip', { hasText: 'Clara' }).click();
     await expect(page.locator('.ar-big-sentence')).toContainText('Clara es tu tía abuela.');
-    await expect(page.locator('.ar-sentence2')).toContainText('Tú eres la sobrina nieta de Clara.');
+    await expect(page.locator('.ar-sentence2')).toContainText('Tú eres la sobrina nieta de Clara.');    // a chain, with its articles: "el abuelo del esposo de la hija de Hugo"
+    await page.click('[data-act=pick][data-who=a]');
+    await page.fill('#ar-q', 'hugo');
+    await page.locator('.ar-pchip', { hasText: 'Hugo' }).click();
+    await page.click('[data-act=pick][data-who=b]');
+    await page.fill('#ar-q', 'giuseppe');
+    await page.locator('.ar-pchip', { hasText: 'Giuseppe' }).click();
+    await expect(page.locator('.ar-big-sentence')).toContainText('Giuseppe es el abuelo del esposo de la hija de Hugo.');
+    await expect(page.locator('.ar-sentence2')).toContainText('Hugo es el padre de la esposa del nieto de Giuseppe.');
   });
 
   test('the family map counts relatives by country and lists them', async ({ page }) => {

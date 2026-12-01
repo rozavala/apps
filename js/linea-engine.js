@@ -256,8 +256,39 @@ var LineaEngine = (function (D) {
     return out;
   }
 
+  // The "My ancestors" lane: lifespans packed into rows, nearest generations first.
+  // list: [{ id, g (generations up), by, dy (null: still living), lw (label width, px) }].
+  // Whole generations from g0 are added while they fit in maxRows; the first one may be
+  // cut short (the people left out are counted in hidden). ppy: pixels per year.
+  function packLives(list, g0, maxRows, ppy, nowY, gapPx) {
+    var byGen = {}, maxG = 0, g, rows = [], place = {}, g1 = g0 - 1, hidden = 0;
+    gapPx = gapPx == null ? 6 : gapPx;
+    list.forEach(function (r) {
+      if (r.g > maxG) maxG = r.g;
+      if (r.g < g0 || r.by == null) return;
+      (byGen[r.g] = byGen[r.g] || []).push(r);
+    });
+    // a row is a list of [start, end]; a life goes in the first row where it overlaps nothing,
+    // so an older generation can use the room to the left of a newer one
+    function fits(row, s, e) { for (var i = 0; i < row.length; i++) if (s < row[i][1] && row[i][0] < e) return false; return true; }
+    for (g = g0; g <= maxG; g++) {
+      var ppl = (byGen[g] || []).slice().sort(function (a, b) { return a.by - b.by; });
+      var trial = rows.map(function (row) { return row.slice(); }), tp = {}, over = 0;
+      ppl.forEach(function (r) {
+        var s = astro(r.by), e = Math.max(astro(r.dy != null ? r.dy : nowY), s + (r.lw || 40) / ppy) + gapPx / ppy, i;
+        for (i = 0; i < trial.length; i++) if (fits(trial[i], s, e)) break;
+        if (i === trial.length) { if (trial.length >= maxRows) { over++; return; } trial.push([]); }
+        trial[i].push([s, e]); tp[r.id] = i;
+      });
+      if (over && g > g0) break;
+      rows = trial; for (var k in tp) place[k] = tp[k]; g1 = g; hidden += over;
+      if (over) break;
+    }
+    return { g0: g0, g1: Math.max(g1, g0), rows: rows.length, place: place, hidden: hidden, maxG: maxG };
+  }
+
   return {
-    TIERS: TIERS, astro: astro, fromAstro: fromAstro, fmtNum: fmtNum, yearLabel: yearLabel, dateText: dateText,
+    TIERS: TIERS, astro: astro, packLives: packLives, fromAstro: fromAstro, fmtNum: fmtNum, yearLabel: yearLabel, dateText: dateText,
     eraOf: eraOf, agoYears: agoYears, rng: rng, shuffle: shuffle, pool: pool, maxTier: maxTier,
     overlap: overlap, gapBetween: gapBetween, genOrder: genOrder, genSame: genSame, genBA: genBA, genTrivia: genTrivia,
     starsFor: starsFor, layout: layout, ticks: ticks, GAP: GAP, ORDER_N: ORDER_N, KINDS: KINDS

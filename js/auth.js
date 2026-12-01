@@ -661,6 +661,23 @@ var APP_STAR_CONFIGS = [
   { id: 'trivia', prefix: 'zs_trivia_', stars: function(d) {
       return Math.min(40, Math.max(0, d.games | 0));
     } },
+  // Seguro y Listo (same rule as SeguroEngine.stars): the best 0–3 of each
+  // lesson (les) and practice game (prac), one star for every 4 kit things
+  // found at home (at most 3), and 2 for each parent-checked drill, counting
+  // at most one earthquake and one fire drill a month (drills: [{ k, d }]).
+  { id: 'seguro', prefix: 'zs_seguro_', stars: function(d) {
+      var n = 0, k, les = d.les || {}, prac = d.prac || {}, kit = d.kit || {}, seen = {}, found = 0;
+      var L = ['when911', 'lost', 'rules', 'quake', 'fire', 'firstaid', 'kit'], P = ['addr', 'phone', 'call'];
+      var K = ['water', 'food', 'opener', 'flashlight', 'batteries', 'radio', 'firstaid', 'whistle', 'meds', 'charger', 'blanket', 'shoes'];
+      for (k = 0; k < L.length; k++) n += Math.min(3, Math.max(0, les[L[k]] | 0));
+      for (k = 0; k < P.length; k++) n += Math.min(3, Math.max(0, prac[P[k]] | 0));
+      for (k = 0; k < K.length; k++) if (kit[K[k]]) found++;
+      n += Math.min(3, Math.floor(found / 4));
+      (Array.isArray(d.drills) ? d.drills : []).forEach(function(x) {
+        if (x && (x.k === 'quake' || x.k === 'fire') && /^\d{4}-\d\d-\d\d$/.test(String(x.d))) seen[x.k + ':' + String(x.d).slice(0, 7)] = 1;
+      });
+      return n + 2 * Object.keys(seen).length;
+    } },
   // Oído y Ritmo: the best round (0 to 3 stars) of each ear and rhythm
   // game (g: { rhythm: 2, … }), plus one star for each day with a finished
   // daily session (daily.n), up to 30. (The same rule as OidoEngine.stars;
