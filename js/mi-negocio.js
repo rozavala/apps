@@ -243,6 +243,10 @@ var MiNegocio = (function() {
           '<button type="button" class="mn-card mn-card-learn" onclick="MiNegocio.learn()">' +
             '<span class="mn-card-icon">📒</span><span class="mn-card-name">Business ideas</span>' +
             '<span class="mn-card-desc">Revenue, profit, costs, supply & demand — plus a quiz.</span></button>' +
+          // Money Master (coins and change) lives under Banco Familia now.
+          '<a class="mn-card mn-card-change" href="money-master.html?mode=change&amp;from=negocio">' +
+            '<span class="mn-card-icon">🪙</span><span class="mn-card-name">Practise giving change</span>' +
+            '<span class="mn-card-desc">Run the shop till with pesos and dollars. More money games in Banco Familia · Aprende.</span></a>' +
         '</div>' +
         (bestRows ? '<div class="mn-panel mn-best"><div class="mn-panel-title">🏆 Best season profit</div>' + bestRows + '</div>' : '') +
       '</div>';

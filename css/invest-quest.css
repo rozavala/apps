@@ -861,3 +861,10 @@
   .iq-final-grid { grid-template-columns: repeat(2, 1fr); }
   .iq-asset-val { min-width: 84px; }
 }
+
+/* The way back to Banco Familia (Invest Quest lives under Learn · Aprende) */
+.iq-home-link {
+  display: inline-flex; align-items: center; min-height: 40px; margin: 2px 0 6px; padding: 8px 14px; border-radius: 99px;
+  border: 1.5px solid #d1fae5; background: #fff; color: #047857; font-weight: 800; font-size: .86rem; text-decoration: none;
+}
+.iq-home-link:hover { border-color: #10b981; }
