@@ -459,6 +459,23 @@ var ProgressAdmin = (function() {
   APPS.push({ id: 'examen', label: 'Examen y Virtudes', icon: '🙏', href: 'examen.html', prefix: 'zs_examen_', mode: 'reset' });
   // Árbol familiar has no ladder to set: its quiz stars, pages seen and map can only be cleared.
   APPS.push({ id: 'huerto', label: 'Huerto', icon: '🌱', href: 'huerto.html', prefix: 'zs_huerto_', mode: 'reset' });
+  // Seguro y Listo: the lessons are a ladder (zs_seguro_<kid>: les:{ id: 0..3 }).
+  // Setting a position marks the lessons before it done; the practice games,
+  // the kit check and the parent-checked drills are left alone.
+  APPS.push({
+    id: 'seguro', label: 'Seguro y Listo', icon: '🛟', href: 'seguro.html',
+    prefix: 'zs_seguro_', catalog: 'seguro', mode: 'sequence', noun: 'topic',
+    done: function(data, u) { return ((data.les || {})[u.i] | 0) > 0; },
+    apply: function(data, units, count) {
+      data.les = data.les && typeof data.les === 'object' ? data.les : {};
+      units.forEach(function(u, idx) {
+        if (idx < count) { if (!((data.les[u.i] | 0) > 0)) data.les[u.i] = 3; }
+        else delete data.les[u.i];
+      });
+      data.v = 1;
+      return data;
+    }
+  });
   APPS.push({ id: 'arbol', label: 'Árbol familiar', icon: '🌳', href: 'arbol-familiar.html', prefix: 'zs_arbol_', mode: 'reset' });
 
   var _byId = {};

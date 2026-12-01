@@ -92,6 +92,7 @@ var CloudSync = (function() {
     'zs_typing_': 'typing',
     'zs_huerto_': 'huerto',
     'zs_trivia_': 'trivia',
+    'zs_seguro_': 'seguro',
     'zs_calculo_': 'calculo',
     'zs_arbol_': 'arbol',
     'zs_challenge_': 'challenge',
@@ -119,7 +120,10 @@ var CloudSync = (function() {
     'zs_off_hours':             'off_hours',
     'zs_bank':                  'bank',
     'zs_challenges':            'challenges',
-    'zs_hub_minage':            'hub_minage'
+    'zs_hub_minage':            'hub_minage',
+    // Seguro y Listo: the address, parents' phones and fire meeting place a
+    // parent typed behind the PIN, for the kids' practice games.
+    'zs_safety_home':           'safety_home'
     // The family tree (Árbol familiar) is household data too, but too big for this
     // path: js/arbol-db.js keeps it in IndexedDB and syncs it in compressed pieces.
   };
