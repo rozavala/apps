@@ -60,6 +60,7 @@ test.describe('Memoriza texts', () => {
   test('poems: a named author and a year before 1929 (public domain)', () => {
     for (const p of D.POEMS) {
       expect(p.by, p.id).toBeTruthy();
+      if (p.era) { expect(p.year, p.id).toBeUndefined(); continue; }   // undated (Santa Teresa, 16th century)
       expect(p.year, p.id).toBeGreaterThan(1500);
       expect(p.year, p.id).toBeLessThan(1929);
     }

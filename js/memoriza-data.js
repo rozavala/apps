@@ -3,13 +3,13 @@
 
    Every text here is in the public domain:
    - Poems: authors who wrote before 1929, each with author and the year it
-     was first published (Santa Teresa's: her death, when it was found in
-     her breviary), checked word for word against
-     Wikisource scans (Stevenson 1885, Tennyson 1851, Longfellow 1845,
-     Kilmer 1913, Jane Taylor 1806; Martí 1891, Darío 1890 and 1910,
-     Machado 1912, Santa Teresa). Rossetti (Sing-Song, 1872) has the
-     modern spelling "through" for "thro'". "Los pollitos" (Ismael
-     Parraguez, Poesías infantiles, 1907) is in the words it is sung with.
+     was first published, checked word for word against first editions
+     and scans (Stevenson 1885, Rossetti 1872, Tennyson 1851, Longfellow
+     1845, Kilmer 1913, Jane Taylor 1806; Martí 1891 — «en julio», «oruga»
+     as in the first edition; Darío 1888 and 1908, Machado 1912; Santa
+     Teresa, 16th century, undated; "Los pollitos" from its first printing,
+     Ismael Parraguez, Poesías infantiles, 1907, with «y» for the old «i»).
+     Rossetti has the modern spelling "through" for "thro'".
    - Prayers: the traditional wording. The Spanish ones are word for
      word the texts in Fe Explorador (js/fe-explorador.js); a unit test
      keeps them the same.
@@ -82,7 +82,7 @@ var MemorizaData = (function () {
       text: 'Bless us, O Lord,\nand these thy gifts,\nwhich we are about to receive\nfrom thy bounty,\nthrough Christ our Lord.\nAmen.' },
 
     { id: 'pr-salve-es', pair: 'salve', lang: 'es', tier: 2, title: 'Salve',
-      text: 'Dios te salve, Reina y Madre de misericordia,\nvida, dulzura y esperanza nuestra;\nDios te salve.\nA ti llamamos los desterrados hijos de Eva;\na ti suspiramos, gimiendo y llorando,\nen este valle de lágrimas.\nEa, pues, Señora, abogada nuestra,\nvuelve a nosotros esos tus ojos misericordiosos;\ny después de este destierro,\nmuéstranos a Jesús, fruto bendito de tu vientre.\n¡Oh clemente, oh piadosa, oh dulce Virgen María!\nAmén.' },
+      text: 'Dios te salve, Reina y Madre de misericordia,\nvida, dulzura y esperanza nuestra;\nDios te salve.\nA ti llamamos los desterrados hijos de Eva;\na ti suspiramos, gimiendo y llorando,\nen este valle de lágrimas.\nEa, pues, Señora, abogada nuestra,\nvuelve a nosotros esos tus ojos misericordiosos;\ny después de este destierro,\nmuéstranos a Jesús, fruto bendito de tu vientre.\n¡Oh clementísima, oh piadosa, oh dulce Virgen María!\nAmén.' },
     { id: 'pr-salve-en', pair: 'salve', lang: 'en', tier: 2, title: 'Hail, Holy Queen',
       text: 'Hail, holy Queen, Mother of mercy,\nour life, our sweetness and our hope.\nTo thee do we cry,\npoor banished children of Eve;\nto thee do we send up our sighs,\nmourning and weeping in this valley of tears.\nTurn then, most gracious advocate,\nthine eyes of mercy toward us;\nand after this our exile,\nshow unto us the blessed fruit of thy womb, Jesus.\nO clement, O loving, O sweet Virgin Mary.\nAmen.' },
 
@@ -116,20 +116,20 @@ var MemorizaData = (function () {
 
     // Español
     { id: 'po-pollitos', lang: 'es', tier: 0, title: 'Los pollitos', by: 'Ismael Parraguez (Chile)', year: 1907,
-      text: 'Los pollitos dicen\npío, pío, pío,\ncuando tienen hambre,\ncuando tienen frío.\n\nLa gallina busca\nel maíz y el trigo,\nles da la comida\ny les presta abrigo.\n\nBajo sus dos alas,\nacurrucaditos,\nduermen los pollitos\nhasta el otro día.' },
+      text: 'Los pollitos dicen\npío, pío, pío,\ncuando tienen hambre,\ncuando sienten frío.\n\nLa gallina busca\nel maíz o el trigo,\nles da la comida\ny les presta abrigo.\n\nBajo sus dos alas,\nacurrucaditos,\nhasta el otro día\nduermen los pollitos.' },
     { id: 'po-monte', lang: 'es', tier: 0, title: 'Si ves un monte de espumas', by: 'José Martí', year: 1891,
       text: 'Si ves un monte de espumas,\nes mi verso lo que ves:\nmi verso es un monte, y es\nun abanico de plumas.' },
-    { id: 'po-nada', lang: 'es', tier: 1, title: 'Nada te turbe', by: 'Santa Teresa de Jesús', year: 1582,
+    { id: 'po-nada', lang: 'es', tier: 1, title: 'Nada te turbe', by: 'Santa Teresa de Jesús', era: ['s. XVI', '16th c.'],
       text: 'Nada te turbe,\nnada te espante,\ntodo se pasa,\nDios no se muda;\nla paciencia\ntodo lo alcanza;\nquien a Dios tiene\nnada le falta:\nsolo Dios basta.' },
     { id: 'po-rosa', lang: 'es', tier: 1, title: 'Cultivo una rosa blanca', by: 'José Martí', year: 1891,
-      text: 'Cultivo una rosa blanca\nen julio como en enero,\npara el amigo sincero\nque me da su mano franca.\n\nY para el cruel que me arranca\nel corazón con que vivo,\ncardo ni ortiga cultivo:\ncultivo la rosa blanca.' },
+      text: 'Cultivo una rosa blanca\nen julio como en enero,\npara el amigo sincero\nque me da su mano franca.\n\nY para el cruel que me arranca\nel corazón con que vivo,\ncardo ni oruga cultivo:\ncultivo la rosa blanca.' },
     { id: 'po-sincero', lang: 'es', tier: 1, title: 'Yo soy un hombre sincero', by: 'José Martí', year: 1891,
       text: 'Yo soy un hombre sincero\nde donde crece la palma,\ny antes de morirme quiero\nechar mis versos del alma.\n\nYo vengo de todas partes,\ny hacia todas partes voy:\narte soy entre las artes,\nen los montes, monte soy.' },
-    { id: 'po-margarita', lang: 'es', tier: 1, title: 'A Margarita Debayle (comienzo)', by: 'Rubén Darío', year: 1910,
+    { id: 'po-margarita', lang: 'es', tier: 1, title: 'A Margarita Debayle (comienzo)', by: 'Rubén Darío', year: 1908,
       text: 'Margarita, está linda la mar,\ny el viento\nlleva esencia sutil de azahar;\nyo siento\nen el alma una alondra cantar;\ntu acento.\nMargarita, te voy a contar\nun cuento.' },
     { id: 'po-caminante', lang: 'es', tier: 2, title: 'Caminante, no hay camino', by: 'Antonio Machado', year: 1912,
       text: 'Caminante, son tus huellas\nel camino, y nada más;\ncaminante, no hay camino:\nse hace camino al andar.\nAl andar se hace camino,\ny al volver la vista atrás\nse ve la senda que nunca\nse ha de volver a pisar.\nCaminante, no hay camino,\nsino estelas en la mar.' },
-    { id: 'po-caupolican', lang: 'es', tier: 3, title: 'Caupolicán', by: 'Rubén Darío', year: 1890,
+    { id: 'po-caupolican', lang: 'es', tier: 3, title: 'Caupolicán', by: 'Rubén Darío', year: 1888,
       text: 'Es algo formidable que vio la vieja raza:\nrobusto tronco de árbol al hombro de un campeón\nsalvaje y aguerrido, cuya fornida maza\nblandiera el brazo de Hércules, o el brazo de Sansón.\n\nPor casco sus cabellos, su pecho por coraza,\npudiera tal guerrero, de Arauco en la región,\nlancero de los bosques, Nemrod que todo caza,\ndesjarretar un toro, o estrangular un león.\n\nAnduvo, anduvo, anduvo. Le vio la luz del día,\nle vio la tarde pálida, le vio la noche fría,\ny siempre el tronco de árbol a cuestas del titán.\n\n«¡El Toqui, el Toqui!», clama la conmovida casta.\nAnduvo, anduvo, anduvo. La Aurora dijo: «Basta»,\ne irguióse la alta frente del gran Caupolicán.' }
   ];
 

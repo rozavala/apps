@@ -130,7 +130,7 @@ var Memoriza = (function () {
     if (it.pack === 'bible') return it.ref + ' · ' + (it.src === 'dr' ? 'Douay-Rheims' : 'Reina-Valera 1909');
     if (it.pack === 'tables') return T('10 multiplicaciones', '10 facts');
     if (it.pack === 'capitals') return linesOf(it).length + ' ' + T('países', 'countries');
-    var by = it.by ? it.by + (it.year ? ' (' + it.year + ')' : '') : '';
+    var by = it.by ? it.by + (it.year ? ' (' + it.year + ')' : it.era ? ' (' + P(it.era) + ')' : '') : '';
     return by || (it.custom ? T('Agregado por tus papás', 'Added by your parents') : (l === 'es' ? 'Español' : 'English'));
   }
   function statusText(st) {

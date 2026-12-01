@@ -175,7 +175,7 @@ var MemorizaEngine = (function (D) {
   function textItem(x, pack) {
     var cache = null;
     return {
-      id: x.id, pack: pack, lang: x.lang, tier: x.tier | 0, title: x.title, by: x.by || '', year: x.year || 0,
+      id: x.id, pack: pack, lang: x.lang, tier: x.tier | 0, title: x.title, by: x.by || '', year: x.year || 0, era: x.era || null,
       ref: x.ref || '', src: x.src || '', pair: x.pair || '', custom: !!x.custom, added: x.added || '',
       lines: function () { return cache || (cache = linesOf(x.text)); }
     };
