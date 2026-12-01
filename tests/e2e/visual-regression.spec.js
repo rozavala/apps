@@ -20,6 +20,11 @@ test.describe('Visual Regression Tests', () => {
 
   for (const app of VISUAL_APPS) {
     test(`Visual snapshot for ${app}`, async ({ page }) => {
+      // The hub shows the apps of the day and a greeting for the hour, so a
+      // snapshot taken on another day or at another hour would not match:
+      // pin the clock (a Wednesday morning, Pacific time) and show every app.
+      await page.clock.setFixedTime(new Date('2026-12-02T10:00:00-08:00'));
+      await page.addInitScript(() => { localStorage.setItem('zs_schedule_mode', 'all'); });
       await page.goto('/');
       await injectMockProfile(page);
       await page.goto(`/${app}`);

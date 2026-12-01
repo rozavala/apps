@@ -27,7 +27,7 @@ var Challenges = (function () {
   var E = typeof ChallengeEngine !== 'undefined' ? ChallengeEngine : null;
   var KEY = 'zs_challenges';
   var ICON = { q: '❓', spell: '🔤', map: '🗺️', chess: '♟️' };
-  var CATALOG_SRC = 'js/progress-catalog.js?v=3';   // the hub loads the same file
+  var CATALOG_SRC = 'js/progress-catalog.js?v=8';   // the hub loads the same file
   var _loaded = {};          // script files already added to the page
 
   function tr(es, en) { return typeof zsT === 'function' ? zsT(es, en) : en; }
