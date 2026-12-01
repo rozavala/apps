@@ -6,7 +6,7 @@ argument-hint: "[optional: an issue or PR number, a label such as new-app / exis
 
 # Ship Skill — Zavala Serra Apps
 
-One pass, typically after `/triage`: issues → validation → fixes → PRs → review → batch suite → the parent's merge gate → merge + cleanup. External PRs (the parent's branches, Jules/Dependabot, other agents) enter at review; issues enter at validation.
+One pass, typically after `/triage`: issues → validation → fixes → PRs → review → batch suite → the parent's merge gate → merge + cleanup. External PRs (the parent's branches, Jules, Dependabot if it opens any, other agents) enter at review; issues enter at validation.
 
 **Who this is for.** A family learning suite for kids aged 4 to 12, a static site on GitHub Pages (`https://rozavala.github.io/apps/`, built from `main`) plus a small sync server (`vps/`, port 3333) that holds every kid's saved progress. The parent is the only approver. Lost progress, a kid seeing something they should not, or family data in the public repo are the three failures that matter most; a slightly late feature is not.
 
@@ -30,7 +30,7 @@ Every agent brief says where to send the complete final report (in a team: SendM
 
 ## Operating Constraints
 
-- **`/opt/zavala-sync` is production, not a workspace.** It is the live, sparse checkout the sync server runs from (`zavala-sync.service`), and its untracked `data/` is the family's real data: every kid's progress, profiles, household files. Never edit, build, test, `npm ci` or run git writes there, and do not read its `data/`. Read code from a clone, or with `git show origin/main:<path>`. Each deploy runs `git reset --hard origin/main` in it.
+- **`/opt/zavala-sync` is production, not a workspace.** It is the live, sparse checkout the sync server runs from (`zavala-sync.service`), and its untracked `data/` is the family's real data: every kid's progress, profiles, household files. Never edit, build, test, `npm ci` or run git writes there, and do not read its `data/`. Read code from your clone (or `git show origin/main:<path>` inside it). Each deploy runs `git reset --hard origin/main` in it.
 - **Work in clones in the session scratchpad.** One clone per agent: `git clone https://github.com/rozavala/apps.git <scratchpad>/<slug>`, branch from `origin/main`, `npm ci`. Never run anything inside another agent's clone while it works (a mid-mutation tree is deliberately wrong); `git -C <clone> status --porcelain` is the only safe probe. Scratchpad clones vanish on reboot, so push before the session ends.
 - **Critical set** (fable/xhigh review, a regression test that fails on `main`, and the batch suite always): `js/sync.js`, `vps/**`, `js/auth.js` (profiles, stars), `sw.js`, and any change to how saved progress is read, written, keyed or migrated (`localStorage` keys, `KEY_MAP`, a `_v`/schema field, a load-time migration).
 - **`vps/**` merged to `main` deploys itself.** `.github/workflows/deploy-vps.yml` runs on every push to `main` that touches `vps/**`: it resets `/opt/zavala-sync` to `origin/main`, runs `npm ci --omit=dev` and restarts `zavala-sync.service`. A broken `vps/` merge takes every device's sync down until the next merge. Every other merge only republishes Pages (`pages-build-deployment`, a minute or two).
@@ -96,7 +96,7 @@ Proximate symptom → upstream cause → fix at the cause. Refuse a try/catch th
    done
    git diff origin/main...HEAD -- sw.js | grep CACHE_VERSION
    ```
-   A file whose branch versions equal main's, or that shows two different versions, is not done.
+   A file whose branch versions equal main's, or that shows two different versions, is not done. The loop only sees root `*.html` pages: also check files loaded from JS (`grep -rn "<file>" js/`) and `CORE_ASSETS` in `sw.js`, which are cached without `?v=` and refresh only through `CACHE_VERSION`.
 2. **New app checklist** (issue #601): `<app>.html`, `css/<app>.css`, `js/<app>.js`; hub card in `index.html` and its colour in `css/index.css`; `js/schedule.js` `ALL_APPS` plus at least one day; `APP_STAR_CONFIGS` in `js/auth.js`, tested in `tests/unit/app-stars.spec.js`; `KEY_MAP` in `js/sync.js`; Trophy Room badges; the progress catalog (update the extractor in `tools/build-progress-catalog.js`, run `npm run build:catalog`, then `npm run check:catalog`); README "Novedades / What's New". Shared-script order per CONTRIBUTING (`auth.js`, `sync.js`, `nav.js`, `sounds.js`, `timer.js`, `activity-log.js`, `learning-checks.js`, then the app). Age-adaptive via `getAgeTier()`, mobile first (390px) plus iPad and desktop, light theme (`css/zs-theme.css`), hand-built SVG/canvas art (not emoji as the main art), offline-first (no CDNs, no runtime external fetches), canvases through `js/zs-canvas.js`. Copy the structure and quality bar of a recent app (`logica.html`, `huerto.html`, `taller-maquinas.html` and their js/css/tests).
 3. **Restricted-word grep** on the lines this PR adds, with the pattern read from CONTRIBUTING so it never drifts (main already has old hits; judge only what you add, and read each hit in context):
    ```bash
@@ -193,7 +193,7 @@ Plus one line each for issues closed at validation, questions for the parent, sk
 On approval:
 
 - **Squash-merge** (`gh pr merge <n> --squash`), in the planned order. Right after a push, `gh pr merge` can report "not mergeable" while GitHub computes it: poll `gh pr view <n> --json mergeable` until it is `MERGEABLE`.
-- **Stacks:** the repo auto-deletes head branches on merge, and a PR whose base branch disappears can be closed and can no longer be retargeted. **Retarget each dependent to `main` before merging its base** (`gh pr edit <B> --base main`), and never pass `--delete-branch` on a stack. A squash-merged base leaves the dependent carrying the base's original commits, so it conflicts: rebuild it on a new branch from `origin/main` with `git cherry-pick <A-head>..<B-head>` (only B's own commits), resolve (usually `?v=` tags), grep for conflict markers, run the suite, and open a replacement PR that closes the old one with a pointer. Force-pushing PR branches is blocked, which is why the replacement PR is the route.
+- **Stacks:** the repo auto-deletes head branches on merge, and a PR whose base branch disappears can be closed and can no longer be retargeted. **Retarget each dependent to `main` before merging its base** (`gh pr edit <B> --base main`), and never pass `--delete-branch` on a stack. A squash-merged base leaves the dependent carrying the base's original commits, so it conflicts: rebuild it on a new branch from `origin/main` with `git cherry-pick <A-head>..<B-head>` (only B's own commits), resolve (usually `?v=` tags), grep for conflict markers, run the suite, and open a replacement PR that closes the old one with a pointer. Force-pushing PR branches has been blocked by the permission classifier, which is why the replacement PR is the route.
 - **`Closes #n` closes the issue even when the PR is only a first version.** If real work remains, reopen it with a comment saying what is left.
 - **After a `vps/**` merge**, watch the deploy and the server, read-only:
   ```bash

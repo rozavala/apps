@@ -41,7 +41,7 @@ Compose a **concise, self-contained** prompt the next session can act on at once
 gh pr list -R rozavala/apps --state open --json number,title,headRefName,baseRefName,mergeable
 gh pr list -R rozavala/apps --state merged --limit 10 --json number,title,mergedAt
 gh issue list -R rozavala/apps --state open --limit 30 --json number,title,labels
-for d in <scratchpad>/*/; do [ -d "$d/.git" ] && echo "$d: $(git -C "$d" branch --show-current) $(git -C "$d" status --porcelain | wc -l) dirty, $(git -C "$d" log --oneline @{u}.. 2>/dev/null | wc -l) unpushed"; done
+for d in <scratchpad>/*/; do [ -d "$d/.git" ] && echo "$d: $(git -C "$d" branch --show-current) $(git -C "$d" status --porcelain | wc -l) dirty, $(git -C "$d" rev-parse -q --verify @{u} >/dev/null && echo "$(git -C "$d" log --oneline @{u}.. | wc -l) unpushed" || echo "NO UPSTREAM, $(git -C "$d" log --oneline origin/main.. | wc -l) commits not on main")"; done
 ss -tlnp 2>/dev/null | grep -E '127\.0\.0\.1:(8[01][0-9]{2})' # previews / test servers this session left running
 tailscale serve status                                         # a mapping left by tools/preview.sh --tailnet
 systemctl show zavala-sync.service -p ActiveState,ActiveEnterTimestamp; curl -s -m 5 http://127.0.0.1:3333/api/ping
@@ -61,7 +61,7 @@ Include, where applicable:
 
 Keep it to a screenful, bulleted. If `$ARGUMENTS` is present, weight the handoff toward that focus. No family data and no secrets in the prompt.
 
-**Write the prompt to** `~/.cache/zavala-apps/last-handoff.md` (outside the repo and the production checkout; never write it under `/opt/zavala-sync`). Overwrite the previous one.
+**Write the prompt to** `~/.cache/zavala-apps/last-handoff.md` (outside the repo and the production checkout; never write it under `/opt/zavala-sync`; `mkdir -p ~/.cache/zavala-apps` first). Overwrite the previous one.
 
 ## Phase 3 — Hand back for /clear
 

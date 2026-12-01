@@ -13,12 +13,12 @@ Run **daily**, before `/ship`. Observe only: triage never edits code, restarts a
 ## Operating Constraints
 
 - **Read-only on `/opt/zavala-sync`.** It is the live, sparse production checkout of the sync server; its untracked `data/` holds the family's real data. Allowed there: `git --no-optional-locks -C /opt/zavala-sync rev-parse HEAD` and `git --no-optional-locks -C /opt/zavala-sync status --porcelain --untracked-files=no` (never list untracked files: the `data/` directory names are family members). Never fetch, pull, reset, `npm` anything, edit files or read under `data/`. Read code from a reference clone (`git clone https://github.com/rozavala/apps.git <scratchpad>/triage-main`) or with `git show origin/main:<path>`.
-- **Never restart, stop or reload** `zavala-sync.service` or `zs-diag-push.*`, and never call the server's write endpoints (`PUT /api/kids/...`, `PUT /api/profiles`, `POST /api/diag/flush`, `/api/media/*` writes, `/api/files/*`). The only HTTP calls are `GET /api/ping` and `GET /api/diag/health` on `127.0.0.1:3333`.
+- **Never restart, stop or reload** `zavala-sync.service` or `zs-diag-push.*`, and never call any other server endpoint: no `POST`/`PUT`/`DELETE` at all (kids' data, profiles, diag ingest and flush, media, photo reading, family files), and no `GET` besides the two below (the proxies `/api/ical`, `/api/wc-*` and `/api/market/spx` reach third parties, and `GET /api/kids/*`, `/api/profiles` and `/api/diag` return family data). The only HTTP calls are `GET /api/ping` and `GET /api/diag/health` on `127.0.0.1:3333`.
 - **Family data stays private.** Read only what a finding needs. Raw diag entries (`GET /api/diag`, `data/_diag/diag.jsonl`) carry kid names and IPs: use the scrubbed digest on the `diag` branch instead (kid names become `u-<hash>`). Never paste a kid's name, a profile, progress data or a family-tree detail into an issue, a report or a subagent brief.
 - **Secrets.** Never print `vps/.env` or any token. If a finding needs it, report key names and value lengths only (`awk -F= '/^[A-Z_]+=/{print $1, length($2)}'`), and only with the parent's say-so.
 - **Headless browsers** (if a finding needs one) run from the reference clone through the `/ship` wrapper, route-abort `*.tail57521e.ts.net`, block service workers, and bind `127.0.0.1`.
 - **Windows.** Anomaly scan: since the previous run (default 24h; `$ARGUMENTS` overrides). Context: the trailing 10 days of merges. The family is on Pacific time; read timestamps in `America/Los_Angeles` when deciding "today".
-- **Persistence.** The previous run's date, window and the issue numbers it verified live in `~/.cache/zavala-apps/triage-last-run.md` (outside both the repo and the production checkout; no family data). Read it at the start; overwrite it at the end.
+- **Persistence.** The previous run's date, window and the issue numbers it verified live in `~/.cache/zavala-apps/triage-last-run.md` (outside both the repo and the production checkout; no family data). Read it at the start; overwrite it at the end (`mkdir -p ~/.cache/zavala-apps` first).
 - **Delegation.** Mechanical sweeps (run lists, counts, digest parsing) can go to haiku subagents; classification stays in the main session.
 
 ## Step 0: Verify Recent Fixes
@@ -60,7 +60,7 @@ gh api repos/rozavala/apps/pages/builds/latest --jq '{status, commit, created_at
 gh api repos/rozavala/apps/commits/main --jq .sha
 ```
 
-Findings: any failed `pages-build-deployment` or `Deploy VPS` run; a Pages build whose `commit` is not `main`'s SHA more than ~15 minutes after the merge; a `Deploy VPS` run missing for a `vps/**` merge; Dependabot runs failing.
+Findings: any failed `pages-build-deployment` or `Deploy VPS` run; a Pages build whose `commit` is not `main`'s SHA more than ~15 minutes after the merge; a `Deploy VPS` run missing for a `vps/**` merge; a failing `Dependabot Updates` run, if any ran.
 
 **B. Live site serves current `main`.**
 
@@ -68,8 +68,8 @@ Findings: any failed `pages-build-deployment` or `Deploy VPS` run; a Pages build
 live=$(curl -s https://rozavala.github.io/apps/sw.js | grep -o "CACHE_VERSION = '[^']*'")
 want=$(git show origin/main:sw.js | grep -o "CACHE_VERSION = '[^']*'")
 echo "live: $live | main: $want"
-diff <(curl -s https://rozavala.github.io/apps/index.html | grep -o '[a-z/.-]*\.\(js\|css\)?v=[0-9A-Za-z.]*' | sort -u) \
-     <(git show origin/main:index.html | grep -o '[a-z/.-]*\.\(js\|css\)?v=[0-9A-Za-z.]*' | sort -u)
+diff <(curl -s https://rozavala.github.io/apps/index.html | grep -o '[A-Za-z0-9_/.-]*\.\(js\|css\)?v=[0-9A-Za-z.]*' | sort -u) \
+     <(git show origin/main:index.html | grep -o '[A-Za-z0-9_/.-]*\.\(js\|css\)?v=[0-9A-Za-z.]*' | sort -u)
 ```
 
 A mismatch after the Pages build finished is a finding (stale publish or CDN). Also look for shared files changed on `main` in the window without a `?v=` bump (devices keep the old file): for each `js/`/`css/` file in the timeline, its `?v=` on `origin/main` must differ from its value before the change, and all pages must agree.
@@ -98,7 +98,7 @@ Findings:
 - `zs-diag-push.service` `Result` not `success`, or the timer not scheduled. A disk at or above ~90%.
 - The tailnet mapping for port 3333 missing.
 
-**D. Client error reports.** The apps post errors to `POST /api/diag`; `zs-diag-push` scrubs them (names → `u-<hash>`, no IPs, no free text) and commits digests to the `diag` branch. Read only those:
+**D. Client error reports.** The apps post errors to `POST /api/diag`; `zs-diag-push` scrubs them (profile names → `u-<hash>`, no IPs, no breadcrumb data payloads) and commits digests to the `diag` branch. Read only those. The scrub is partial: `message`, `stack`, `page`, `ua` and breadcrumb labels are kept verbatim, and an error message can quote a kid's name or typed text. Check every excerpt before it goes into a report or an issue and replace any name with a role ("a kid"); a `u-<hash>` is only as private as `DIAG_SALT` (if the server runs on the public default salt, that is itself a finding for the parent, reported without the value).
 
 ```bash
 cd <scratchpad>/triage-main && git fetch -q origin diag
