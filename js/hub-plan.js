@@ -79,10 +79,9 @@ var HubPlan = (function() {
     { id: 'art',        href: 'art-studio.html',         group: 'arts',    minAge: 4,  beginner: true, names: ['art studio'] },
     { id: 'guitar',     href: 'guitar-jam.html',         group: 'arts',    minAge: 6,  names: ['guitar jam'] },
     { id: 'oido',       href: 'oido-ritmo.html',         group: 'arts',    minAge: 4,  names: ['oido y ritmo'] },
-    { id: 'bank',       href: 'banco.html',              group: 'money',   minAge: 5,  names: ['banco familia'], list: false },
-    { id: 'money',      href: 'money-master.html',       group: 'money',   minAge: 6,  names: ['money master'] },
+    // Money Master and Invest Quest live under Banco Familia > Learn · Aprende.
+    { id: 'bank',       href: 'banco.html',              group: 'money',   minAge: 5,  names: ['banco familia', 'money master', 'invest quest'], list: false },
     { id: 'negocio',    href: 'mi-negocio.html',         group: 'money',   minAge: 8,  names: ['mi negocio'] },
-    { id: 'invest',     href: 'invest-quest.html',       group: 'money',   minAge: 9,  names: ['invest quest'] },
     { id: 'move',       href: 'move-quest.html',         group: 'move',    minAge: 4,  beginner: true, names: ['move quest'] },
     { id: 'sports',     href: 'sports-arena.html',       group: 'move',    minAge: 5,  names: ['sports arena'] },
     { id: 'worldcup',   href: 'world-cup.html',          group: 'move',    minAge: 6,  names: ['world cup'] },
@@ -90,6 +89,14 @@ var HubPlan = (function() {
     { id: 'trophy',     href: 'trophy-room.html',        group: 'more',    minAge: 4,  names: [], list: false },
     { id: 'bmcheck',    href: 'book-movie-check.html',   group: 'more',    minAge: 8,  names: ['book & movie check'], list: false },
     { id: 'patron',     href: 'patron-lancha.html',      group: 'more',    minAge: 11, names: [], list: false }
+  ];
+
+  // Apps without a hub card of their own any more, folded into another
+  // app: their pages, saved data, stars and badges stay. Listed so the
+  // Parent Dashboard and the subject balance still count their stars.
+  var FOLDED = [
+    { id: 'money',  href: 'money-master.html', into: 'bank', group: 'money', name: 'Money Master', icon: '🪙' },
+    { id: 'invest', href: 'invest-quest.html', into: 'bank', group: 'money', name: 'Invest Quest', icon: '📈' }
   ];
 
   var MINAGE_KEY = 'zs_hub_minage';
@@ -248,7 +255,7 @@ var HubPlan = (function() {
   // 0 to 2: a bonus for the subjects the kid has the fewest stars in.
   function _weakness(stats) {
     var by = {};
-    APPS.forEach(function(app) {
+    APPS.concat(FOLDED).forEach(function(app) {
       if (app.group === 'more') return;
       var stars = 0;
       try {
@@ -523,7 +530,7 @@ var HubPlan = (function() {
   }
 
   return {
-    GROUPS: GROUPS, APPS: APPS, huertoDue: huertoDue, huertoHas: huertoHas, memorizaDue: memorizaDue,
+    GROUPS: GROUPS, APPS: APPS, FOLDED: FOLDED, huertoDue: huertoDue, huertoHas: huertoHas, memorizaDue: memorizaDue,
     SEASONS: SEASONS, isSeasonal: isSeasonal, inSeason: inSeason, nextSeason: nextSeason,
     seasonalAlways: seasonalAlways, setSeasonalAlways: setSeasonalAlways, seasonHidden: seasonHidden,
     minAge: minAge, setMinAge: setMinAge, allowed: allowed, hiddenIds: hiddenIds, moreLocked: moreLocked,

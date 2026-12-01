@@ -24,7 +24,9 @@ const progressAdmin = read('js/progress-admin.js');
 
 // HubPlan.APPS: one row per hub card. list: false marks pages that are not
 // activities (Trophy Room, Book & Movie Check, Banco Familia, Patrón).
-const APPS = [...hubPlan.matchAll(/\{ id: '(\w+)',\s+href: '([^']+)',[^\n]*/g)]
+// (Only the APPS list: FOLDED rows, apps folded into another, have no card.)
+const appsBlock = hubPlan.split('var APPS = [')[1].split('\n  ];')[0];
+const APPS = [...appsBlock.matchAll(/\{ id: '(\w+)',\s+href: '([^']+)',[^\n]*/g)]
   .map(m => ({ id: m[1], href: m[2], list: !/list: false/.test(m[0]) }));
 const STAR_PREFIX = {};
 for (const m of auth.matchAll(/\{ id: '(\w+)',\s*prefix: '([^']+)'/g)) STAR_PREFIX[m[1]] = m[2];
@@ -35,7 +37,7 @@ const smartPart = schedule.split('var SMART_SCHEDULE')[1] || '';
 // Checks an app can skip, and why. Keep this short: new apps go everywhere.
 const EXCEPTIONS = {
   // Always on the hub, not rotated by the weekly schedule.
-  schedule: ['code', 'vocab', 'civics', 'faith', 'bible', 'invest', 'sports', 'worldcup', 'review'],
+  schedule: ['code', 'vocab', 'civics', 'faith', 'bible', 'sports', 'worldcup', 'review'],
   // Pages, not activities: no star rule of their own.
   starRule: ['code' /* stars under 'codecadet' */],
   // The Trophy Room lists these under other pages or not at all.
@@ -44,7 +46,7 @@ const EXCEPTIONS = {
   progressAdmin: ['review'],
   // "What to do next" on the hub has hand-written progress checks for these
   // older apps; they are left out of it on purpose.
-  nextChallenge: ['guess', 'vocab', 'quest', 'civics', 'bible', 'money', 'invest', 'worldcup', 'review', 'code'],
+  nextChallenge: ['guess', 'vocab', 'quest', 'civics', 'bible', 'worldcup', 'review', 'code'],
 };
 const skip = (check, id) => (EXCEPTIONS[check] || []).includes(id);
 

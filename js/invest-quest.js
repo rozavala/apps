@@ -207,7 +207,16 @@
 
   // ---- root --------------------------------------------------------
   function _root() { return document.getElementById('iq-wrap'); }
-  function open() { _renderHome(); }
+  // Invest Quest lives under Banco Familia (Learn · Aprende) now:
+  // ?go=play|learn|math opens that part straight away.
+  function open() {
+    var go = '';
+    try { go = new URLSearchParams(window.location.search).get('go') || ''; } catch (e) {}
+    if (go === 'play') setup();
+    else if (go === 'learn') learn();
+    else if (go === 'math') openMath();
+    else _renderHome();
+  }
 
   function _renderHome() {
     var data = _load();
@@ -219,6 +228,7 @@
       : '<div class="iq-home-stat">Your money is waiting to grow 🌱</div>';
 
     _root().innerHTML =
+      '<a class="iq-home-link" href="banco.html#aprende">← Banco Familia · Aprende</a>' +
       '<div class="iq-header">' +
         '<span class="icon">📈</span>' +
         '<h1>Invest Quest</h1>' +

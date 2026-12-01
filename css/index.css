@@ -593,12 +593,10 @@
     .card-repaso  { --card-accent: #0D9488; --card-glow: rgba(13, 148, 136, 0.35); --card-icon-bg: linear-gradient(135deg, #0F766E, #2DD4BF); --card-tag-bg: rgba(13, 148, 136, 0.15); }
     .card-trophy  { --card-accent: #FBBF24; --card-glow: rgba(251, 191, 36, 0.35); --card-icon-bg: linear-gradient(135deg, #B45309, #FBBF24); --card-tag-bg: rgba(251, 191, 36, 0.15); }
     .card-bank    { --card-accent: #10B981; --card-glow: rgba(16, 185, 129, 0.3); --card-icon-bg: linear-gradient(135deg, #047857, #34D399); --card-tag-bg: rgba(16, 185, 129, 0.15); }
-    .card-money   { --card-accent: #34D399; --card-glow: rgba(52, 211, 153, 0.30); --card-icon-bg: linear-gradient(135deg, #047857, #34D399); --card-tag-bg: rgba(52, 211, 153, 0.15); }
     .card-code    { --card-accent: #22D3EE; --card-glow: rgba(34, 211, 238, 0.30); --card-icon-bg: linear-gradient(135deg, #0891B2, #22D3EE); --card-tag-bg: rgba(34, 211, 238, 0.15); }
     .card-bible   { --card-accent: #818CF8; --card-glow: rgba(129, 140, 248, 0.30); --card-icon-bg: linear-gradient(135deg, #4338CA, #818CF8); --card-tag-bg: rgba(129, 140, 248, 0.15); }
     .card-vocab   { --card-accent: #F472B6; --card-glow: rgba(244, 114, 182, 0.30); --card-icon-bg: linear-gradient(135deg, #BE185D, #F472B6); --card-tag-bg: rgba(244, 114, 182, 0.15); }
     .card-civics  { --card-accent: #FBBF24; --card-glow: rgba(251, 191, 36, 0.30); --card-icon-bg: linear-gradient(135deg, #1E3A8A, #FBBF24); --card-tag-bg: rgba(251, 191, 36, 0.15); }
-    .card-invest  { --card-accent: #34D399; --card-glow: rgba(52, 211, 153, 0.30); --card-icon-bg: linear-gradient(135deg, #4338CA, #34D399); --card-tag-bg: rgba(52, 211, 153, 0.15); }
 
     /* Learn-by-doing apps */
     .card-circuit { --card-accent: #FBBF24; --card-glow: rgba(251, 191, 36, 0.30); --card-icon-bg: linear-gradient(135deg, #B45309, #FBBF24); --card-tag-bg: rgba(251, 191, 36, 0.15); }

@@ -1173,6 +1173,13 @@
       var ic = card && card.querySelector('.card-icon');
       rows.push({ name: HubPlan.nameOf(a), icon: ic ? ic.textContent.trim() : '⭐', stars: n });
     });
+    // Apps folded into another (Money Master and Invest Quest, under Banco
+    // Familia) have no hub card, but their stars still count.
+    (HubPlan.FOLDED || []).forEach(function(a) {
+      var n = 0;
+      try { n = getAppStars(a.id, appStats[a.id] || {}); } catch (e) {}
+      if (n > 0) rows.push({ name: a.name, icon: a.icon, stars: n });
+    });
     if (!rows.length) return '';
     rows.sort(function(x, y) { return y.stars - x.stars; });
     var max = rows[0].stars;
