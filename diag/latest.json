@@ -1,21 +1,7 @@
 {
-  "generatedAt": "2026-11-29T15:17:49.841Z",
+  "generatedAt": "2026-12-02T15:23:36.852Z",
   "windowHours": 72,
-  "totalGroups": 1,
-  "totalEvents": 1,
-  "topGroups": [
-    {
-      "app": "marinero",
-      "kind": "error",
-      "page": "marinero.html",
-      "message": "TypeError: null is not an object (evaluating '$('#mar-fv', r).innerHTML = A.flagSVG(q.f.L, { w: 260, label: 'Which flag is this?' })')",
-      "filename": "https://rozavala.github.io/apps/js/marinero.js?v=2",
-      "lineno": 1226,
-      "colno": 26,
-      "count": 1,
-      "firstTs": 1795964972443,
-      "lastTs": 1795964972443,
-      "users": 1
-    }
-  ]
+  "totalGroups": 0,
+  "totalEvents": 0,
+  "topGroups": []
 }
