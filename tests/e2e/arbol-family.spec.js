@@ -16,24 +16,38 @@ const ME = 'p0123456789ab';
 const OTHER = 'p00000000000a';
 const DEAD = 'I1';       // Giuseppe Ejemplo, who died long ago
 const GRANDMA = 'I12';   // Marta, living
+const COUSIN_MAIL = 'prima.ana@example.com';
 
 // 2026-10-20 is a Tuesday: 23:00 is a school night (the kids' quiet time)
 const SCHOOL_NIGHT = '2026-10-20T23:00:00-07:00';
 
 /**
  * @param {import('@playwright/test').Page} page
- * @param {{ admin?: boolean, linked?: boolean, otherFile?: boolean }} [o]
+ * @param {{ admin?: boolean, linked?: boolean, otherFile?: boolean, name?: string, named?: boolean, treeId?: string, links?: {email: string, treeId: string}[] }} [o]
  */
 async function open(page, o = {}) {
   await page.route(/tail57521e\.ts\.net/, r => r.abort());
-  const me = { id: ME, name: o.admin ? 'Abuela Carmen' : 'Tío Pedro', named: true, lang: 'es', isAdmin: !!o.admin };
-  const server = { files: {}, items: {}, deletes: [], puts: [] };
+  const me = { id: ME, name: o.name || (o.admin ? 'Abuela Carmen' : 'Tío Pedro'), named: o.named !== false, lang: 'es', isAdmin: !!o.admin };
+  if (o.treeId) me.treeId = o.treeId;
+  /** @type {{ files: any, items: any, deletes: string[], puts: string[], links: {email: string, treeId: string}[], linkPuts: any[] }} */
+  const server = { files: {}, items: {}, deletes: [], puts: [], links: (o.links || []).slice(), linkPuts: [] };
   await page.route('**/arbol-familiar.html*', (route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: FS.injectPage(PAGE, me) }));
   await page.route('**/api/**', async (route) => {
     const req = route.request(), u = new URL(req.url());
     const json = (status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (u.pathname === '/api/ping') return json(200, { status: 'ok' });
-    if (u.pathname === '/api/family/people') return json(200, { people: [{ id: ME, name: me.name }, { id: OTHER, name: 'Prima Ana' }] });
+    if (u.pathname === '/api/family/people') return json(200, { people: o.admin ? [{ id: ME, name: me.name, email: 'abuela@example.com' }, { id: OTHER, name: 'Prima Ana', email: COUSIN_MAIL }] : [{ id: ME, name: me.name }, { id: OTHER, name: 'Prima Ana' }] });
+    if (u.pathname === '/api/family/links') {
+      if (!o.admin) return json(403, { error: 'admins only' });
+      if (req.method() === 'PUT') {
+        const b = JSON.parse(req.postData() || '{}');
+        server.linkPuts.push(b);
+        server.links = server.links.filter(l => l.email !== b.email);
+        if (b.treeId) server.links.push({ email: b.email, treeId: b.treeId });
+        server.links.sort((x, y) => x.email.localeCompare(y.email));
+      }
+      return json(200, { links: server.links });
+    }
     let m = /^\/api\/files\/arbol\/([a-f0-9]{32})$/.exec(u.pathname);
     if (m) {
       const id = m[1];
@@ -151,5 +165,125 @@ test.describe('Árbol familiar on the family site', () => {
     // @ts-ignore
     expect(await page.evaluate((o) => Arbol.tree().cfg.map[o], OTHER)).toBe('I22');
     await expect(page.locator('[data-act=removetree]')).toBeVisible();
+  });
+
+  test('the search starts from the name on the family home, living people first, and nothing is linked until a tap', async ({ page }) => {
+    const server = await open(page, { name: 'Tomás' });
+    await expect(page.locator('#ar-meq')).toHaveValue('Tomás');
+    // two Tomás: one who died long ago (first in the file) and a living one (first here)
+    const picks = page.locator('[data-act=linkme]');
+    await expect(picks).toHaveCount(2);
+    await expect(picks.nth(0)).toHaveAttribute('data-id', 'I25');
+    await expect(picks.nth(1)).toHaveAttribute('data-id', 'I7');
+    // @ts-ignore
+    expect(await page.evaluate((me) => [Arbol.state().me, Arbol.tree().cfg.map[me] || null], ME)).toEqual([null, null]);
+    expect(server.puts).not.toContain('_household/family_tree');
+    await picks.nth(0).click();
+    await expect(page.locator('#ar-meq')).toHaveCount(0);
+    // @ts-ignore
+    expect(await page.evaluate((me) => Arbol.tree().cfg.map[me], ME)).toBe('I25');
+  });
+
+  test('a full name still finds a living person who shows by first name only', async ({ page }) => {
+    await open(page, { name: 'Tía Marta Soto' });
+    await expect(page.locator('#ar-meq')).toHaveValue('Tía Marta Soto');
+    // privacy is on: the living Marta is just "Marta", so no one has all three words;
+    // the longer words find her first, then the Sotos who have died
+    await expect(page.locator('[data-act=linkme]').first()).toHaveAttribute('data-id', GRANDMA);
+    await expect(page.locator('[data-act=linkme][data-id=I9]')).toHaveCount(1);
+    // a search with nobody in it says so
+    await page.fill('#ar-meq', 'Zzyzx');
+    await expect(page.locator('#ar-meres')).toContainText('No encontramos ese nombre');
+  });
+
+  test('a name still made from the email: the box starts empty, ready to type in', async ({ page }) => {
+    await open(page, { name: 'Abuela', named: false });
+    await expect(page.locator('#ar-meq')).toHaveValue('');
+    await expect(page.locator('#ar-meq')).toBeFocused();
+    await expect(page.locator('[data-act=linkme]')).toHaveCount(0);
+    await expect(page.locator('.ar-empty')).toContainText('Busca tu nombre y tócalo');
+  });
+
+  test('linked by an admin by email: the tree starts from them, no question, and the tree is not rewritten', async ({ page }) => {
+    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    const server = await open(page, { treeId: GRANDMA });
+    await expect(page.locator('.ar-head')).toBeVisible();
+    await expect(page.locator('#ar-meq')).toHaveCount(0);
+    // @ts-ignore
+    expect(await page.evaluate(() => zsFamilyMe().treeId)).toBe(GRANDMA);
+    // @ts-ignore
+    expect(await page.evaluate(() => Arbol.state().me)).toBe(GRANDMA);
+    // the email link is not copied into the tree
+    // @ts-ignore
+    expect(await page.evaluate((me) => Arbol.tree().cfg.map[me] || null, ME)).toBe(null);
+    await page.waitForFunction(() => document.readyState === 'complete');
+    expect(server.puts).not.toContain('_household/family_tree');
+    expect(errors).toEqual([]);
+  });
+
+  test('an email link to someone no longer in the tree asks the question instead', async ({ page }) => {
+    await open(page, { treeId: 'I999', name: 'Marta' });
+    await expect(page.locator('#ar-meq')).toHaveValue('Marta');
+    // @ts-ignore
+    expect(await page.evaluate(() => Arbol.state().me)).toBe(null);
+  });
+
+  test('a link in the tree wins over the email link', async ({ page }) => {
+    await open(page, { linked: true, treeId: 'I22' });
+    // @ts-ignore
+    expect(await page.evaluate(() => Arbol.state().me)).toBe(GRANDMA);
+  });
+
+  test('an admin links an email to someone in the tree before they sign in, and unlinks it', async ({ page }) => {
+    const server = await open(page, { admin: true, linked: true, links: [{ email: COUSIN_MAIL, treeId: 'I22' }] });
+    await page.click('[data-act=parent]');
+    const sec = page.locator('#ar-links');
+    await expect(sec.locator('h3')).toHaveText('3. Vincular por correo');
+    await expect(page.locator('.ar-psec h3', { hasText: 'Privacidad' })).toHaveText('4. Privacidad');
+    await expect(sec.locator('.ar-lrow')).toHaveCount(1);
+    await expect(sec.locator('.ar-lrow')).toContainText(COUSIN_MAIL);
+    await expect(sec.locator('.ar-lrow')).toContainText('Julia Cruz');
+    // the signed-in cousin's row says who the email link makes her
+    await expect(page.locator('.ar-krow').nth(1)).toContainText('Julia Cruz');
+    await expect(page.locator('.ar-krow').nth(1)).toContainText('por su correo');
+
+    // a person needs an email first
+    await page.fill('#ar-lq', 'Tomás');
+    await sec.locator('[data-act=lpick]').first().click();
+    await expect(page.locator('.zsd-toast')).toContainText('correo válido');
+    expect(server.linkPuts).toEqual([]);
+    // an admin sees full names; the living come first here too
+    await page.fill('#ar-lmail', ' Sobrina.Sofia@Example.com ');
+    await expect(sec.locator('[data-act=lpick]').first()).toHaveAttribute('data-id', 'I25');
+    await expect(sec.locator('[data-act=lpick]').first()).toContainText('Tomás Ejemplo');
+    await sec.locator('[data-act=lpick]').first().click();
+    await expect(sec.locator('.ar-lrow')).toHaveCount(2);
+    expect(server.linkPuts).toEqual([{ email: 'sobrina.sofia@example.com', treeId: 'I25' }]);
+    await expect(sec.locator('.ar-lrow', { hasText: 'sobrina.sofia@example.com' })).toContainText('Tomás Ejemplo');
+    await expect(page.locator('#ar-lmail')).toHaveValue('');
+    await expect(page.locator('#ar-lq')).toHaveValue('');
+
+    // unlink the cousin's email
+    await sec.locator('.ar-lrow', { hasText: COUSIN_MAIL }).locator('[data-act=lunlink]').click();
+    await expect(sec.locator('.ar-lrow')).toHaveCount(1);
+    expect(server.linkPuts[1]).toEqual({ email: COUSIN_MAIL, treeId: null });
+    await expect(page.locator('.ar-krow').nth(1)).toContainText('Sin elegir todavía');
+
+    // linking a signed-in person in the tree itself still works, and the tree is untouched by the email links
+    await page.fill('#ar-kq-' + OTHER, 'Julia');
+    await page.locator('.ar-krow').nth(1).locator('[data-act=link]').first().click();
+    // @ts-ignore
+    expect(await page.evaluate((o) => Arbol.tree().cfg.map[o], OTHER)).toBe('I22');
+    // @ts-ignore
+    expect(Object.keys(await page.evaluate(() => Arbol.tree().cfg.map)).sort()).toEqual([OTHER, ME].sort());
+  });
+
+  test('the email links are not shown to someone who is not an admin', async ({ page }) => {
+    const seen = [];
+    page.on('request', r => { if (r.url().includes('/api/family/links')) seen.push(r.url()); });
+    await open(page, { linked: true });
+    await expect(page.locator('#ar-links')).toHaveCount(0);
+    await expect(page.locator('[data-act=parent]')).toHaveCount(0);
+    expect(seen).toEqual([]);
   });
 });

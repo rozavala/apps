@@ -198,7 +198,9 @@ function zsFamilySetMe(me) {
     name: String(me.name || '').slice(0, 40) || 'Familia',
     lang: KID_LANGS.indexOf(me.lang) >= 0 ? me.lang : 'es',
     isAdmin: !!me.isAdmin,
-    named: !!me.named
+    named: !!me.named,
+    // an admin's link from this person's email to someone in the tree (Árbol)
+    treeId: typeof me.treeId === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(me.treeId) ? me.treeId : null
   };
   f.user = {
     name: f.me.name,

@@ -192,10 +192,22 @@ var Arbol = (function() {
     if (!hasFlag(code)) return '';
     return '<span class="ar-flag" style="width:' + w + 'px">' + WorldMap.flag(code) + '</span>';
   }
+  function inTree(id) { return !!(id && tree && tree.P[id] && !tree.P[id].gone); }
+  // Who the reader is in the tree: the link in the tree itself (made by a
+  // parent, an admin, or the person tapping their own name), or, on the
+  // family site, an admin's link from the person's email (the server sends it
+  // as treeId) while the tree has no link of its own for them. The email link
+  // is not copied into the tree: saving the tree pushes all of it (thousands
+  // of people) as this reader, only to repeat what the server already knows,
+  // and an admin who changes or removes the email link should see that take
+  // effect on the person's next visit.
   function meId() {
     var m = tree && tree.cfg.map[kidKey];
-    return m && tree.P[m] && !tree.P[m].gone ? m : null;
+    if (inTree(m)) return m;
+    if (FAM && !m) { var t = famTreeId(); if (inTree(t)) return t; }
+    return null;
   }
+  function famTreeId() { var me = FAM && typeof zsFamilyMe === 'function' ? zsFamilyMe() : null; return me && me.treeId ? me.treeId : null; }
   function fullName(id) { var v = V(id); return v ? v.name : ''; }
 
   function termPair(a, b) {      // what a is to b, in each language: the word, and the words after "es" when b is the kid
@@ -280,6 +292,10 @@ var Arbol = (function() {
     if (st.view === 'tree' && tree && meId()) mountTree();
     if (st.view === 'parents') mountParents();
     if (st.crop) mountCrop();
+    if (st.mefocus) {
+      var mq = $('#ar-meq');
+      if (mq) { st.mefocus = false; try { mq.focus({ preventScroll: true }); } catch (e) {} }
+    }
     if (st.rec && st.rec.phase === 'rec') drawMeter();
     // the recorder is a dialog: move the focus into it when its step changes
     if (st.rec && st.rec.focused !== st.rec.phase) {
@@ -308,9 +324,17 @@ var Arbol = (function() {
       '<p>' + esc(T('Pídele a un adulto que prepare el árbol. Después podrás conocer a tus abuelos y a toda la familia.', 'Ask a grown-up to set up the tree. Then you can meet your grandparents and the whole family.')) + '</p></div>' + parentBtn();
   }
   function viewUnlinked() {
+    if (FAM && st.meq == null) {
+      // start from the name the person gave on the family home; a name still made
+      // from their email is no help: an empty box, ready to type in (see after())
+      var me = typeof zsFamilyMe === 'function' ? zsFamilyMe() : null;
+      st.meq = me && me.named ? me.name : '';
+      st.mefocus = !st.meq;
+    }
     if (FAM) return head() + '<div class="ar-empty">' + Art.hero(380) +
       '<h2>' + esc(T('¿Quién eres tú en el árbol?', 'Which one are you in the tree?')) + '</h2>' +
-      '<p>' + esc(T('Busca tu nombre y tócalo. Así el árbol empieza en ti.', 'Search for your name and tap it. Then the tree starts from you.')) + '</p>' +
+      '<p>' + esc(st.meq ? T('Buscamos con tu nombre. Toca el tuyo y el árbol empieza en ti; si no está, cambia la búsqueda.', 'We searched with your name. Tap yours and the tree starts from you; if it is not there, change the search.')
+                         : T('Busca tu nombre y tócalo. Así el árbol empieza en ti.', 'Search for your name and tap it. Then the tree starts from you.')) + '</p>' +
       '<label class="ar-lbl" for="ar-meq">' + esc(T('Buscar en el árbol', 'Search the tree')) + '</label>' +
       '<input id="ar-meq" class="ar-kq" type="search" autocomplete="off" value="' + esc(st.meq || '') + '" placeholder="' + esc(T('Tu nombre…', 'Your name…')) + '">' +
       '<div class="ar-kres" id="ar-meres">' + meResults() + '</div></div>' + parentBtn();
@@ -323,9 +347,38 @@ var Arbol = (function() {
   function meResults() {
     var q = st.meq || '';
     if (!q || !tree) return '';
-    return Store.search(tree, q, { cfg: famAdmin() ? { living: 1, notes: 0 } : tree.cfg, living: livingSet, lang: dl(), limit: 8 }).map(function(r) {
+    var list = famSearch(q, famAdmin() ? { living: 1, notes: 0 } : tree.cfg);
+    if (!list.length) return '<p class="ar-kno">' + esc(T('No encontramos ese nombre. Prueba con otro, o solo tu primer nombre.', 'That name was not found. Try another one, or just your first name.')) + '</p>';
+    return list.map(function(r) {
       return '<button class="ar-kpick" data-act="linkme" data-id="' + esc(r.id) + '"><b>' + esc(r.name) + '</b><small>' + esc((r.years ? r.years + ' · ' : '') + (r.birthPlace || '')) + '</small></button>';
     }).join('');
+  }
+  // A grown-up looking for themselves (or a relative) on the family site: people
+  // with every word of the search first; if nobody has them all, people with
+  // some of the longer words (a hub name like "Tía Marta Soto" still finds a
+  // living Marta, who shows by first name only while the privacy switch is
+  // off). Living people come before the rest, then the closer matches.
+  function famSearch(q, cfg) {
+    var words = Store.norm(q).split(' ').filter(Boolean);
+    if (!words.length) return [];
+    var o = { cfg: cfg, living: livingSet, lang: dl(), brief: true }, hits = [], id, v, hay, n;
+    function pass(need, ws) {
+      for (id in tree.P) {
+        if (tree.P[id].gone) continue;
+        v = Store.view(tree, id, o);
+        hay = Store.norm(v.name + ' ' + (v.nick || ''));
+        n = 0; ws.forEach(function(w) { if (hay.indexOf(w) >= 0) n++; });
+        if (n >= need) hits.push({ v: v, n: n });
+      }
+    }
+    pass(words.length, words);
+    if (!hits.length && words.length > 1) {
+      var long = words.filter(function(w) { return w.length >= 3; });
+      if (long.length) pass(1, long);
+    }
+    hits.forEach(function(h, i) { h.i = i; });
+    hits.sort(function(a, b) { return (b.v.living - a.v.living) || (b.n - a.n) || (a.i - b.i); });
+    return hits.slice(0, 8).map(function(h) { return h.v; });
   }
 
   function ancestorStats() {
@@ -1536,7 +1589,7 @@ var Arbol = (function() {
   function askParent(then) {
     if (parentOk) { then(); return; }
     if (FAM) {        // the family site: no PIN; admins only
-      if (famAdmin()) { parentOk = true; loadPeople(); then(); }
+      if (famAdmin()) { parentOk = true; loadPeople(); loadLinks(); then(); }
       else toast(T('Esto lo hace un administrador de la familia.', 'A family admin does this.'));
       return;
     }
@@ -1556,6 +1609,62 @@ var Arbol = (function() {
       st.people = d.people.filter(function(p) { return p && typeof p.id === 'string' && typeof p.name === 'string'; });
       if (st.view === 'parents') render();
     }).catch(function() {});
+  }
+
+  // The family site, admins: links from an email to a person in the tree, for
+  // relatives who have not signed in yet (vps/family-site.js, /api/family/links).
+  function famEmail(v) {
+    var e = String(v || '').trim().toLowerCase();
+    return e && e.length <= 254 && /^[^\s@]+@[^\s@]+$/.test(e) ? e : '';
+  }
+  function loadLinks() {
+    if (!famAdmin() || typeof fetch === 'undefined') return;
+    fetch('/api/family/links', { credentials: 'same-origin' }).then(function(r) { return r.ok ? r.json() : null; }).then(function(d) {
+      st.links = d && Array.isArray(d.links) ? d.links : false;
+      if (st.view === 'parents') render();
+    }).catch(function() { st.links = false; if (st.view === 'parents') render(); });
+  }
+  function putLink(email, treeId) {
+    return fetch('/api/family/links', {
+      method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email, treeId: treeId })
+    }).then(function(r) { return r.ok ? r.json() : null; }).then(function(d) {
+      if (!d || !Array.isArray(d.links)) throw new Error('links');
+      st.links = d.links;
+      return true;
+    }).catch(function() { toast(T('No se pudo guardar. Revisa la conexión e inténtalo otra vez.', 'It could not be saved. Check the connection and try again.')); return false; });
+  }
+  function linkRows() {
+    var L = st.lnk || (st.lnk = { email: '', q: '' });
+    var html = '<p class="ar-hint">' + esc(T('Para alguien que todavía no ha entrado: escribe el correo con que va a entrar y elige quién es en el árbol. Cuando entre, el árbol empieza en esa persona. Si después elige a otra persona o la eliges tú arriba, eso vale más.', 'For someone who has not signed in yet: type the email they will sign in with and choose who they are in the tree. When they sign in, the tree starts from that person. If they later pick someone else, or you do above, that wins.')) + '</p>' +
+      '<label class="ar-lbl" for="ar-lmail">' + esc(T('Correo', 'Email')) + '</label>' +
+      '<input id="ar-lmail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(L.email) + '" placeholder="' + esc(T('nombre@ejemplo.com', 'name@example.com')) + '">' +
+      '<label class="ar-lbl" for="ar-lq">' + esc(T('Buscar en el árbol', 'Search the tree')) + '</label>' +
+      '<input id="ar-lq" type="search" autocomplete="off" value="' + esc(L.q) + '" placeholder="' + esc(T('Nombre…', 'Name…')) + '">' +
+      '<div class="ar-kres" id="ar-lres">' + linkResults() + '</div>';
+    if (st.links === undefined || st.links === null) html += '<p class="ar-kno">' + esc(T('Cargando…', 'Loading…')) + '</p>';
+    else if (st.links === false) html += '<p class="ar-warn">' + esc(T('No se pudo cargar la lista.', 'The list could not be loaded.')) + '</p>';
+    else if (!st.links.length) html += '<p class="ar-kno">' + esc(T('Todavía no hay vínculos por correo.', 'No email links yet.')) + '</p>';
+    else html += '<ul class="ar-llist">' + st.links.map(function(l) {
+      var v = inTree(l.treeId) ? VP(l.treeId) : null;
+      return '<li class="ar-lrow"><span class="ar-lmail">' + esc(l.email) + '</span> → ' +
+        (v ? '<b>' + esc(v.name) + '</b>' + (v.years ? ' (' + esc(v.years) + ')' : '') : '<span class="ar-warn">' + esc(T('Esa persona ya no está en el árbol', 'That person is no longer in the tree')) + '</span>') +
+        ' <button class="ar-link" data-act="lunlink" data-email="' + esc(l.email) + '">' + esc(T('Quitar', 'Unlink')) + '</button></li>';
+    }).join('') + '</ul>';
+    return html;
+  }
+  function linkResults() {
+    var q = st.lnk && st.lnk.q;
+    if (!q || !tree) return '';
+    return famSearch(q, { living: 1, notes: 0 }).map(function(r) {
+      return '<button class="ar-kpick" data-act="lpick" data-id="' + esc(r.id) + '"><b>' + esc(r.name) + '</b><small>' + esc((r.years ? r.years + ' · ' : '') + (r.birthPlace || '')) + '</small></button>';
+    }).join('');
+  }
+  // the email link of a signed-in person, shown in "who is each person" while the tree has none
+  function emailLinkOf(email) {
+    if (!email || !Array.isArray(st.links)) return null;
+    for (var i = 0; i < st.links.length; i++) if (st.links[i].email === email) return st.links[i].treeId;
+    return null;
   }
 
   var FS_EXPORT = 'https://www.familysearch.org/innovate/export';
@@ -1592,11 +1701,12 @@ var Arbol = (function() {
     html += helpHtml() + '</section>';
     if (tree) {
       html += '<section class="ar-psec"><h3>' + esc(K('2. ¿Quién es cada niño en el árbol?', '2. Who is each kid in the tree?', '2. ¿Quién es cada persona en el árbol?', '2. Who is each person in the tree?')) + '</h3>' + kidsRows() + '</section>';
-      html += '<section class="ar-psec"><h3>' + esc(T('3. Privacidad', '3. Privacy')) + '</h3>' +
+      if (FAM) html += '<section class="ar-psec" id="ar-links"><h3>' + esc(T('3. Vincular por correo', '3. Link by email')) + '</h3>' + linkRows() + '</section>';
+      html += '<section class="ar-psec"><h3>' + esc(K('3. Privacidad', '3. Privacy', '4. Privacidad', '4. Privacy')) + '</h3>' +
         '<label class="ar-chk"><input type="checkbox" id="ar-live" ' + (tree.cfg.living ? 'checked' : '') + '> <span><b>' + esc(T('Mostrar nombres completos y fechas exactas de personas vivas', 'Show full names and exact dates of living relatives')) + '</b><small>' + esc(K('Apagado: los niños ven solo el primer nombre, el año de nacimiento y el país.', 'Off: kids see a first name, the birth year and the country only.', 'Apagado: la familia ve solo el primer nombre, el año de nacimiento y el país (los administradores lo ven todo).', 'Off: the family sees a first name, the birth year and the country only (admins see everything).')) + '</small></span></label>' +
         '<label class="ar-chk"><input type="checkbox" id="ar-notes" ' + (tree.cfg.notes ? 'checked' : '') + '> <span><b>' + esc(K('Mostrar las notas e historias del archivo a los niños', 'Show the file’s notes and stories to the kids', 'Mostrar las notas e historias del archivo a la familia', 'Show the file’s notes and stories to the family')) + '</b><small>' + esc(T('Apagado por defecto: las notas pueden decir cualquier cosa. Nunca se muestran las de personas vivas, salvo que muestres también sus nombres.', 'Off by default: notes can say anything. Notes about living people are never shown unless their full names are shown too.')) + '</small></span></label>' +
         '</section>';
-      html += '<section class="ar-psec"><h3>' + esc(T('4. Quitar el árbol', '4. Remove the tree')) + '</h3><button class="ar-btn danger" data-act="removetree">' + esc(T('Borrar el árbol de este aparato y del servidor', 'Delete the tree from this device and the server')) + '</button></section>';
+      html += '<section class="ar-psec"><h3>' + esc(K('4. Quitar el árbol', '4. Remove the tree', '5. Quitar el árbol', '5. Remove the tree')) + '</h3><button class="ar-btn danger" data-act="removetree">' + esc(T('Borrar el árbol de este aparato y del servidor', 'Delete the tree from this device and the server')) + '</button></section>';
     }
     return html;
   }
@@ -1619,18 +1729,21 @@ var Arbol = (function() {
   }
 
   function kidsRows() {
-    var profiles = FAM ? (st.people || []).map(function(p) { return { name: p.name, key: p.id, avatar: p.name.charAt(0).toUpperCase() }; })
+    var profiles = FAM ? (st.people || []).map(function(p) { return { name: p.name, key: p.id, avatar: p.name.charAt(0).toUpperCase(), email: p.email }; })
       : typeof getProfiles === 'function' ? getProfiles() : [];
     if (!profiles.length) return '<p>' + esc(K('No hay perfiles de niños.', 'There are no kid profiles.', 'Todavía no ha entrado nadie.', 'Nobody has signed in yet.')) + '</p>';
     return profiles.map(function(p) {
       var key = p.key || p.name.toLowerCase().replace(/\s+/g, '_'), pid = tree.cfg.map[key], ok = pid && tree.P[pid] && !tree.P[pid].gone, v = ok ? VP(pid) : null;
       var q = st.pq[key] || '';
+      var byMail = !pid && FAM ? emailLinkOf(p.email) : null, mv = inTree(byMail) ? VP(byMail) : null;
       var results = '';
       if (q) results = Store.search(tree, q, { cfg: { living: 1, notes: 0 }, living: livingSet, lang: dl(), limit: 8 }).map(function(r) { return personPick(key, r); }).join('');
-      else if (!ok) results = suggestFor(p, key);
+      else if (!ok && !mv) results = suggestFor(p, key);
       return '<div class="ar-krow"><div class="ar-khead"><span class="ar-kav">' + esc(p.avatar || '🙂') + '</span><b>' + esc(p.name) + '</b></div>' +
         (v ? '<p class="ar-klinked">✔ ' + esc(v.name) + (v.years ? ' (' + esc(v.years) + ')' : '') + ' <button class="ar-link" data-act="unlink" data-key="' + esc(key) + '">' + esc(T('Quitar', 'Unlink')) + '</button></p>'
-           : (pid ? '<p class="ar-warn">' + esc(T('La persona guardada ya no está en el árbol.', 'The saved person is no longer in the tree.')) + '</p>' : '<p class="ar-kno">' + esc(T('Sin elegir todavía', 'Not chosen yet')) + '</p>')) +
+           : (pid ? '<p class="ar-warn">' + esc(T('La persona guardada ya no está en el árbol.', 'The saved person is no longer in the tree.')) + '</p>'
+              : mv ? '<p class="ar-klinked">✉ ' + esc(mv.name) + (mv.years ? ' (' + esc(mv.years) + ')' : '') + ' · ' + esc(T('por su correo', 'by their email')) + '</p>'
+              : '<p class="ar-kno">' + esc(T('Sin elegir todavía', 'Not chosen yet')) + '</p>')) +
         '<label class="ar-lbl" for="ar-kq-' + esc(key) + '">' + esc(T('Buscar en el árbol', 'Search the tree')) + '</label>' +
         '<input id="ar-kq-' + esc(key) + '" class="ar-kq" data-key="' + esc(key) + '" type="search" autocomplete="off" value="' + esc(q) + '" placeholder="' + esc(T('Nombre…', 'Name…')) + '">' +
         '<div class="ar-kres">' + results + '</div></div>';
@@ -1659,7 +1772,7 @@ var Arbol = (function() {
     var lv = $('#ar-live'), nt = $('#ar-notes');
     if (lv) lv.addEventListener('change', function() { tree.cfg.living = lv.checked ? 1 : 0; if (!tree.cfg.living) tree.cfg.notes = tree.cfg.notes; saveTree(); loadTreeKeep(); toast(T('Guardado', 'Saved')); });
     if (nt) nt.addEventListener('change', function() { tree.cfg.notes = nt.checked ? 1 : 0; saveTree(); loadTreeKeep(); toast(T('Guardado', 'Saved')); });
-    $all('.ar-kq').forEach(function(inp) {
+    $all('.ar-kq[data-key]').forEach(function(inp) {
       inp.addEventListener('input', function() {
         st.pq[inp.getAttribute('data-key')] = inp.value;
         var key = inp.getAttribute('data-key'), res = inp.parentNode.querySelector('.ar-kres');
@@ -1754,6 +1867,22 @@ var Arbol = (function() {
       case 'link': tree.cfg.map[el.getAttribute('data-key')] = id; st.pq[el.getAttribute('data-key')] = ''; saveTree(); render(); toast(T('Guardado', 'Saved')); break;
       case 'unlink': delete tree.cfg.map[el.getAttribute('data-key')]; saveTree(); render(); break;
       case 'doimport': doImport(); break;
+      case 'lpick': {
+        var lm = famEmail(st.lnk && st.lnk.email);
+        if (!lm) { toast(T('Escribe primero un correo válido.', 'Type a valid email first.')); var me1 = $('#ar-lmail'); if (me1) me1.focus(); break; }
+        if (!inTree(id) || !famAdmin()) break;
+        putLink(lm, id).then(function(ok) {
+          if (!ok) return;
+          st.lnk = { email: '', q: '' };
+          render(); toast(T('Guardado', 'Saved'));
+        });
+        break;
+      }
+      case 'lunlink': {
+        var um = el.getAttribute('data-email');
+        if (um && famAdmin()) putLink(um, null).then(function(ok) { if (ok) render(); });
+        break;
+      }
       case 'fileview': st.fview = el.getAttribute('data-fid'); render(); break;
       case 'fileclose': st.fview = null; render(); break;
       case 'facepick': st.crop = { pid: st.pid, fid: el.getAttribute('data-fid'), x: 0.5, y: 0.35, z: 2 }; render(); break;
@@ -1811,6 +1940,12 @@ var Arbol = (function() {
     }
   }
   function onInput(ev) {
+    if (ev.target && (ev.target.id === 'ar-lmail' || ev.target.id === 'ar-lq')) {
+      var L = st.lnk || (st.lnk = { email: '', q: '' });
+      if (ev.target.id === 'ar-lmail') L.email = ev.target.value;
+      else { L.q = ev.target.value; var lr = $('#ar-lres'); if (lr) lr.innerHTML = linkResults(); }
+      return;
+    }
     if (ev.target && ev.target.id === 'ar-meq') {
       st.meq = ev.target.value;
       var box = $('#ar-meres'); if (box) box.innerHTML = meResults();

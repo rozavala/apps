@@ -128,8 +128,8 @@ function createVerifier(opts) {
     const t = now() / 1000;
     if (typeof claims.exp !== 'number' || claims.exp + SKEW_S < t) throw new Reject('expired');
     if (claims.nbf !== undefined && (typeof claims.nbf !== 'number' || claims.nbf - SKEW_S > t)) throw new Reject('not yet valid');
-    const email = typeof claims.email === 'string' ? claims.email.trim().toLowerCase() : '';
-    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(email)) throw new Reject('email');
+    const email = normEmail(claims.email);
+    if (!email) throw new Reject('email');
     return { email, sub: typeof claims.sub === 'string' ? claims.sub : '', claims };
   }
 
@@ -142,4 +142,11 @@ function createVerifier(opts) {
   };
 }
 
-module.exports = { createVerifier, teamName, tokenFrom, cookie, Reject };
+// An email as the site keys people by it: trimmed, lower case, one @, no
+// spaces, at most 254 characters. '' when it isn't one.
+function normEmail(v) {
+  const email = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  return email && email.length <= 254 && /^[^\s@]+@[^\s@]+$/.test(email) ? email : '';
+}
+
+module.exports = { createVerifier, teamName, tokenFrom, cookie, Reject, normEmail };
