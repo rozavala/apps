@@ -1,6 +1,7 @@
 /* ================================================================
    PWA — pwa.js
-   - Registers ./sw.js so the suite is offline-capable.
+   - Registers ./sw.js so the suite is offline-capable (not on the
+     extended-family site, which is online-only).
    - Captures the beforeinstallprompt event and exposes a small
      "📱 Install" button on the hub after the user has visited
      at least twice (not first-load nagging).
@@ -15,6 +16,10 @@
   'use strict';
   if (typeof window === 'undefined') return;
   if (!('serviceWorker' in navigator)) return;
+  // Not on the extended-family site (apps.rozavala.com): every request there
+  // must pass Cloudflare Access, and a cached page would outlive the login
+  // (and keep serving a stale copy after a sign-out). It is online-only.
+  if (typeof zsFamilySite === 'function' && zsFamilySite()) return;
 
   // ── Visit counter so we don't spam the install UX on first load.
   try {

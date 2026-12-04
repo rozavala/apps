@@ -268,6 +268,11 @@ var OffHours = (function() {
 
   // ── Init ────────────────────────────────────────────────────────
 
+  // Not on the extended-family site: the kids' school-night quiet time is not for grandparents.
+  if (typeof zsFamilySite === 'function' && zsFamilySite()) {
+    return { getSettings: getSettings, currentWindow: currentWindow, isOff: function() { return false; }, check: function() {}, renderConfig: renderConfig, set: set, setDay: setDay };
+  }
+
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', check);
   else check();
   setInterval(check, 20000);

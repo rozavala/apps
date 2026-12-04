@@ -5,6 +5,18 @@ on:
     branches: [main]
     paths:
       - 'vps/**'
+      # what the extended-family site (apps.rozavala.com, zavala-family.service) serves
+      # straight from this checkout: its pages and the files they load
+      - 'familia.html'
+      - 'arbol-familiar.html'
+      - 'js/**'
+      - 'css/**'
+      - 'icons/**'
+
+# one deploy at a time: a second push waits for the first to finish
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -33,3 +45,10 @@ jobs:
             git reset --hard origin/main
             cd vps && npm ci --omit=dev
             sudo systemctl restart zavala-sync.service
+            # The family site, once it is installed (vps/FAMILY_SITE.md). Not installed yet,
+            # or no sudoers entry for it: a warning, never a failed deploy.
+            if systemctl cat zavala-family.service >/dev/null 2>&1; then
+              sudo -n systemctl restart zavala-family.service || echo "::warning::could not restart zavala-family.service (sudoers entry missing?)"
+            else
+              echo "zavala-family.service is not installed; skipping"
+            fi

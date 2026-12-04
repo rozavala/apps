@@ -1,143 +1,139 @@
-require('dotenv').config({ path: require('path').join(__dirname, '.env') });
-
-const express = require('express');
-const cors = require('cors');
-const fs = require('fs');
 const path = require('path');
-const media = require('./media');
-const diag = require('./diag');
-const ical = require('./ical');
-const wcScores = require('./wc-scores');
-const wcMatch = require('./wc-match');
-const market = require('./market');
-const familyFiles = require('./family-files');
 
-const mergeRoutines = require('./routines-merge');
-const omr = require('./omr');
+// Two sites run from this file:
+//   - the household sync server (default): tailnet only, port 3333, ../data;
+//   - the extended-family site (ZS_SITE=family): apps.rozavala.com behind
+//     Cloudflare Access, see vps/family-site.js and vps/FAMILY_SITE.md.
+// PORT and DATA_DIR come from the service's environment (read before .env is
+// loaded, so vps/.env can never move either server).
+const SITE = process.env.ZS_SITE || '';
+const ENV_PORT = process.env.PORT;
+const ENV_DATA_DIR = process.env.DATA_DIR;
 
-const app = express();
-const PORT = 3333;
-const DATA_DIR = path.join(__dirname, '..', 'data');
+function fail(msg) {
+  console.error('[server] ' + msg + ' Refusing to start.');
+  process.exit(1);
+}
 
-app.use(cors());
-// 5 MB is plenty for sync payloads; photo reading (/api/omr) parses its own, larger body
-const jsonBody = express.json({ limit: '5mb' });
-app.use((req, res, next) => (req.path === '/api/omr' ? next() : jsonBody(req, res, next)));
+// A typo here must never start the household server where the family one was meant to run.
+if (SITE !== '' && SITE !== 'family') fail('Unknown ZS_SITE "' + SITE + '" (only "family", or unset for the household server).');
 
-if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+let PORT = 3333;
+if (ENV_PORT !== undefined && ENV_PORT !== '') {
+  PORT = Number(ENV_PORT);
+  if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) fail('PORT must be a port number.');
+}
+const DATA_DIR = ENV_DATA_DIR ? path.resolve(__dirname, ENV_DATA_DIR) : path.join(__dirname, '..', 'data');
 
-// Private static assets (e.g. a surprise-reveal slideshow). Because this
-// server is only reachable over the Tailscale tailnet, anything here is
-// served exclusively to devices on the family VPN — never to the public
-// GitHub Pages site. The folder is gitignored, so private files never
-// reach the repo, and they survive the deploy's `git reset --hard`
-// because they're untracked. Drop files in /opt/zavala-sync/private/ and
-// reach them at https://<vps-tailnet-host>/private/<file>.
-const PRIVATE_DIR = path.join(__dirname, '..', 'private');
-if (!fs.existsSync(PRIVATE_DIR)) fs.mkdirSync(PRIVATE_DIR, { recursive: true });
-app.use('/private', express.static(PRIVATE_DIR));
+if (SITE === 'family') {
+  require('./family-site').main({ port: PORT, dataDir: DATA_DIR, env: process.env, fail });
+} else {
+  startHousehold();
+}
 
-// Register Book & Movie Check media endpoints
-media.init(app, DATA_DIR);
-omr.init(app);
+function startHousehold() {
+  require('dotenv').config({ path: path.join(__dirname, '.env') });
 
-// Register diag endpoints (error capture from browsers)
-diag.init(app, DATA_DIR);
+  const express = require('express');
+  const cors = require('cors');
+  const fs = require('fs');
+  const media = require('./media');
+  const diag = require('./diag');
+  const ical = require('./ical');
+  const wcScores = require('./wc-scores');
+  const wcMatch = require('./wc-match');
+  const market = require('./market');
+  const familyFiles = require('./family-files');
+  const kids = require('./kids-store');
 
-// Register iCal proxy (CORS-safe family calendar fetches)
-ical.init(app);
+  const omr = require('./omr');
 
-// Register World Cup scores proxy (ESPN scoreboard JSON, CORS-safe live scores)
-wcScores.init(app);
+  const app = express();
 
-// Register per-match detail proxy (ESPN summary JSON — full scorers + cards)
-wcMatch.init(app);
+  app.use(cors());
+  // 5 MB is plenty for sync payloads; photo reading (/api/omr) parses its own, larger body
+  const jsonBody = express.json({ limit: '5mb' });
+  app.use((req, res, next) => (req.path === '/api/omr' ? next() : jsonBody(req, res, next)));
 
-// S&P 500 daily closes for Banco Familia (Stooq / Yahoo, cached on disk)
-market.init(app, DATA_DIR);
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
-// Photos and documents attached to people in the family tree (Árbol familiar)
-familyFiles.init(app, DATA_DIR);
+  // Private static assets (e.g. a surprise-reveal slideshow). Because this
+  // server is only reachable over the Tailscale tailnet, anything here is
+  // served exclusively to devices on the family VPN — never to the public
+  // GitHub Pages site. The folder is gitignored, so private files never
+  // reach the repo, and they survive the deploy's `git reset --hard`
+  // because they're untracked. Drop files in /opt/zavala-sync/private/ and
+  // reach them at https://<vps-tailnet-host>/private/<file>.
+  const PRIVATE_DIR = path.join(__dirname, '..', 'private');
+  if (!fs.existsSync(PRIVATE_DIR)) fs.mkdirSync(PRIVATE_DIR, { recursive: true });
+  app.use('/private', express.static(PRIVATE_DIR));
 
-app.get('/api/kids', (req, res) => {
-  try {
-    const kids = fs.readdirSync(DATA_DIR).filter(f =>
-      fs.statSync(path.join(DATA_DIR, f)).isDirectory()
-    );
-    res.json({ kids });
-  } catch { res.json({ kids: [] }); }
-});
+  // Register Book & Movie Check media endpoints
+  media.init(app, DATA_DIR);
+  omr.init(app);
 
-app.get('/api/kids/:kid', (req, res) => {
-  const kidDir = path.join(DATA_DIR, req.params.kid);
-  if (!fs.existsSync(kidDir)) return res.json({});
-  try {
-    const files = fs.readdirSync(kidDir).filter(f => f.endsWith('.json'));
-    const data = {};
-    for (const f of files) {
-      const appName = f.replace('.json', '');
-      data[appName] = JSON.parse(fs.readFileSync(path.join(kidDir, f), 'utf8'));
+  // Register diag endpoints (error capture from browsers)
+  diag.init(app, DATA_DIR);
+
+  // Register iCal proxy (CORS-safe family calendar fetches)
+  ical.init(app);
+
+  // Register World Cup scores proxy (ESPN scoreboard JSON, CORS-safe live scores)
+  wcScores.init(app);
+
+  // Register per-match detail proxy (ESPN summary JSON — full scorers + cards)
+  wcMatch.init(app);
+
+  // S&P 500 daily closes for Banco Familia (Stooq / Yahoo, cached on disk)
+  market.init(app, DATA_DIR);
+
+  // Photos and documents attached to people in the family tree (Árbol familiar)
+  familyFiles.init(app, DATA_DIR);
+
+  // A kid or app name becomes a folder or file name: refuse anything that could leave DATA_DIR.
+  function checkNames(req, res, next) {
+    if (!kids.validName(req.params.kid) || (req.params.app !== undefined && !kids.validName(req.params.app))) {
+      return res.status(400).json({ error: 'bad name' });
     }
-    res.json(data);
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-app.get('/api/kids/:kid/:app', (req, res) => {
-  const filePath = path.join(DATA_DIR, req.params.kid, `${req.params.app}.json`);
-  if (!fs.existsSync(filePath)) return res.json(null);
-  try {
-    res.json(JSON.parse(fs.readFileSync(filePath, 'utf8')));
-  } catch { res.json(null); }
-});
-
-app.put('/api/kids/:kid/:app', (req, res) => {
-  const kidDir = path.join(DATA_DIR, req.params.kid);
-  if (!fs.existsSync(kidDir)) fs.mkdirSync(kidDir, { recursive: true });
-  const filePath = path.join(kidDir, `${req.params.app}.json`);
-
-  let existing = null;
-  try { existing = JSON.parse(fs.readFileSync(filePath, 'utf8')); } catch {}
-
-  // Routines are ticked on whichever device is nearest, so two clients
-  // regularly read the same copy before either writes. Clients merge
-  // before pushing, but that read-merge-write can still interleave and
-  // lose a tick. This handler is synchronous, so merging here is the
-  // one place the race can't happen.
-  let body = req.body;
-  if (req.params.app === 'routines' && existing) {
-    try { body = mergeRoutines(existing, req.body); }
-    catch (e) { console.warn('[routines] merge failed, storing as sent:', e.message); }
+    next();
   }
 
-  const incoming = { ...body, _syncedAt: new Date().toISOString() };
+  app.get('/api/kids', (req, res) => {
+    res.json({ kids: kids.list(DATA_DIR) });
+  });
 
-  if (existing && existing._syncedAt && incoming._syncedAt &&
-      new Date(existing._syncedAt) > new Date(incoming._syncedAt)) {
-    return res.json({ status: 'skipped', reason: 'server has newer data' });
-  }
+  app.get('/api/kids/:kid', checkNames, (req, res) => {
+    try { res.json(kids.readKid(DATA_DIR, req.params.kid)); }
+    catch (e) { res.status(500).json({ error: e.message }); }
+  });
 
-  fs.writeFileSync(filePath, JSON.stringify(incoming, null, 2));
-  // The client keeps this stamp, so its next pull doesn't take the server's copy for a newer one
-  res.json({ status: 'saved', syncedAt: incoming._syncedAt });
-});
+  app.get('/api/kids/:kid/:app', checkNames, (req, res) => {
+    res.json(kids.readItem(DATA_DIR, req.params.kid, req.params.app));
+  });
 
-app.put('/api/profiles', (req, res) => {
-  const filePath = path.join(DATA_DIR, '_profiles.json');
-  fs.writeFileSync(filePath, JSON.stringify(req.body, null, 2));
-  res.json({ status: 'saved' });
-});
+  app.put('/api/kids/:kid/:app', checkNames, (req, res) => {
+    const r = kids.writeItem(DATA_DIR, req.params.kid, req.params.app, req.body);
+    res.status(r.status).json(r.body);
+  });
 
-app.get('/api/profiles', (req, res) => {
-  const filePath = path.join(DATA_DIR, '_profiles.json');
-  if (!fs.existsSync(filePath)) return res.json([]);
-  try { res.json(JSON.parse(fs.readFileSync(filePath, 'utf8'))); }
-  catch { res.json([]); }
-});
+  app.put('/api/profiles', (req, res) => {
+    const filePath = path.join(DATA_DIR, '_profiles.json');
+    fs.writeFileSync(filePath, JSON.stringify(req.body, null, 2));
+    res.json({ status: 'saved' });
+  });
 
-app.get('/api/ping', (req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
+  app.get('/api/profiles', (req, res) => {
+    const filePath = path.join(DATA_DIR, '_profiles.json');
+    if (!fs.existsSync(filePath)) return res.json([]);
+    try { res.json(JSON.parse(fs.readFileSync(filePath, 'utf8'))); }
+    catch { res.json([]); }
+  });
 
-// Loopback only: tailscale serve is the way in (it proxies the tailnet
-// HTTPS name to 127.0.0.1:3333), so the home LAN can't reach the port.
-app.listen(PORT, '127.0.0.1', () => {
-  console.log(`Zavala Sync running on port ${PORT}`);
-});
+  app.get('/api/ping', (req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
+
+  // Loopback only: tailscale serve is the way in (it proxies the tailnet
+  // HTTPS name to 127.0.0.1:3333), so the home LAN can't reach the port.
+  app.listen(PORT, '127.0.0.1', () => {
+    console.log(`Zavala Sync running on port ${PORT}`);
+  });
+}

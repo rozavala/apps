@@ -387,6 +387,8 @@ The client talks to it via the `VPS` constant at the top of `js/book-movie-check
 
 **Runtime and access.** The server needs Node 22 or newer (`engines` in `vps/package.json`). It listens on loopback only, and `tailscale serve` publishes it to the tailnet as `https://all-options-dev.<tailnet>.ts.net`. No route has its own login: being on the family tailnet is the access control, so don't expose the port any other way.
 
+**El sitio de la familia extendida (The extended-family site).** The same code, started with `ZS_SITE=family` (a second service on port 3334 with its own data folder), is `https://apps.rozavala.com`: grandparents, aunts, uncles and cousins sign in with Google through Cloudflare Access and share a family tree of their own. Every request there carries a verified Cloudflare Access login. See [`vps/FAMILY_SITE.md`](vps/FAMILY_SITE.md).
+
 ## 📂 Estructura del Proyecto (Project Structure)
 
 - `index.html`: El centro principal de aplicaciones y selector de perfiles. (The main app hub and profile selector.)

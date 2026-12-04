@@ -1,0 +1,183 @@
+# apps.rozavala.com — the extended-family site
+
+*Un sitio para los abuelos, tíos y primos: cada uno entra con su cuenta de Google y comparten un árbol familiar propio, aparte del de la casa.*
+
+The same server code as the household sync server (`vps/server.js`), run a
+second time as `zavala-family.service` with `ZS_SITE=family`, its own port
+(3334) and its own data folder. A Cloudflare Tunnel publishes it as
+`https://apps.rozavala.com`, and Cloudflare Access (Google login) stands in
+front of it. It follows the pattern of `casas.rozavala.com`.
+
+What the family gets:
+
+- **A hub page** (`familia.html`, served at `/`): a greeting with their name
+  (they can change it), cards for the apps an admin turned on, link cards
+  (Casas, https://casas.rozavala.com, to start), and who else is in the
+  family space. Spanish first, English with one tap.
+- **Árbol familiar**: a family tree that is theirs, not the household's.
+- **An admin panel** on the hub (admins only): turn catalog apps on or off,
+  edit the link cards, see who has signed in.
+
+The household server is unchanged: with `ZS_SITE` unset it starts exactly as
+before (port 3333, `../data`, tailnet only).
+
+## Security model
+
+- **Every request is checked.** `vps/cf-access.js` verifies the Cloudflare
+  Access JWT on every request, static files included: the
+  `Cf-Access-Jwt-Assertion` header, or the `CF_Authorization` cookie.
+  RS256 only, against the team's keys at
+  `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs` (kept an hour,
+  fetched again when a token names an unknown key, at most every 30 s). It
+  checks the signature, `aud` (the application's AUD tag), `iss`, `exp` and
+  `nbf` (a minute of skew) and a non-empty `email`. No valid token: 403,
+  before any routing. An email header on its own is never trusted.
+- **Fails closed.** The server refuses to start in family mode without
+  `CLOUDFLARE_ACCESS_TEAM`, `CLOUDFLARE_ACCESS_AUD` and `DATA_DIR`, if
+  `DATA_DIR` is the household's `data/`, if `PORT` is 3333, or if `ZS_SITE`
+  has any value other than `family` (a typo never starts the household
+  server where the family one was meant to run).
+- **Only what it needs.** `/api/kids…` (sync), `/api/files/arbol/…` (the
+  tree's photos, documents and voice notes), `/api/ping`, `/api/me`,
+  `/api/family/people` and `/api/family/config`. No media, photo reading,
+  diag, calendars, scores, market, `/private` or profiles.
+- **Who may write what.**
+  - A person writes only their own bucket (`DATA_DIR/<their id>/`).
+  - The shared bucket (`_household`) takes only the items of an enabled
+    catalog app (for Árbol: `family_tree` and its pieces). Every write there
+    keeps the copy it replaces in `DATA_DIR/.history/` (the last 10 of each),
+    because the tree is one document with many writers.
+  - Emptying the tree, changing the settings, and deleting a photo or a
+    recording someone else added are for admins (`FAMILY_ADMINS`). Anyone
+    may delete what they added themselves.
+  - Everyone signed in can read everything (shared stats, the tree).
+- **Names are checked** (`vps/kids-store.js`, both servers): a kid or app
+  name never has `/`, `\`, NUL, a control character or `..`, and never
+  starts with a dot.
+- **Static files are an exact list**, worked out at start from the hub page
+  and the catalog pages' own `<script>`/`<link>` tags (`js/`, `css/`,
+  `icons/` only). `/` is the hub; an app page is served only while it is
+  turned on. Never `vps/`, any data folder, `.git`, dotfiles or a directory
+  listing. A file path is never built from the request.
+- **No service worker** on this site (`js/pwa.js`): every request must pass
+  Access, and a cached page would outlive a sign-out. It is online-only.
+- **Loopback only** (127.0.0.1:3334): the tunnel is the way in. The unit
+  file also makes the household's `data/`, `private/`, `vps/.env` and `.git`
+  invisible to this process.
+- **People.** The account is the verified email. `DATA_DIR/_people.json`
+  maps it to a stable id (`p` + 12 hex digits), a display name and a
+  language; a person is added on their first visit. Emails are shown only
+  to admins. Who can sign in at all is decided by the Access policy.
+
+## Data
+
+```
+/opt/zavala-sync/data-family/
+  _people.json          email -> { id, name, lang, createdAt }
+  _config.json          apps on/off, link cards
+  _file_owners.json     photo/recording id -> who added it
+  _household/           the shared tree (family_tree*.json) and files/ (photos, recordings)
+  p<id>/                each person's own app data
+  .history/             the last 10 copies of each shared item
+```
+
+Back it up like `data/`. It is untracked in the checkout (and ignored by
+`.gitignore`), so the deploy's `git reset --hard` never touches it.
+
+## Install (once)
+
+1. **Files the site serves.** The production checkout is sparse; the root
+   pages, `js/` and `css/` are already there. Add the icons:
+
+   ```bash
+   git -C /opt/zavala-sync sparse-checkout add /icons/
+   ```
+
+2. **Data folder.**
+
+   ```bash
+   sudo install -d -o rozavala -g rozavala -m 700 /opt/zavala-sync/data-family
+   ```
+
+3. **Settings** (`/etc/zavala-sync/family.env`, root-owned, `chmod 600`):
+
+   ```
+   CLOUDFLARE_ACCESS_TEAM=<your team name, the part before .cloudflareaccess.com>
+   CLOUDFLARE_ACCESS_AUD=<the Access application's Application Audience (AUD) tag>
+   FAMILY_ADMINS=<admin email>,<another admin email>
+   ```
+
+   Check that neither `/etc/zavala-sync/env` nor `vps/.env` sets `PORT` or
+   `DATA_DIR`: the household server now reads `PORT` and `DATA_DIR` from its
+   service environment (`vps/.env` cannot move it; it is read after them).
+
+4. **The server.**
+
+   ```bash
+   sudo cp /opt/zavala-sync/vps/deploy/zavala-family.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now zavala-family.service
+   journalctl -u zavala-family.service -n 20     # "Zavala family site running on 127.0.0.1:3334"
+   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3334/   # 403: no Access token
+   ```
+
+5. **Deploys.** The deploy workflow restarts `zavala-family.service` when it
+   is installed, with `sudo -n`. Add a sudoers entry like the household one
+   (`sudo visudo -f /etc/sudoers.d/zavala-family`):
+
+   ```
+   rozavala ALL=(root) NOPASSWD: /usr/bin/systemctl restart zavala-family.service
+   ```
+
+   Without it the deploy still succeeds, with a warning, and the family site
+   keeps running the code it started with.
+
+6. **Cloudflare** (dashboard, as for casas.rozavala.com):
+   - a tunnel with the public hostname `apps.rozavala.com` → `http://127.0.0.1:3334`;
+   - a self-hosted Access application for `apps.rozavala.com` with the Google
+     login and an Allow policy listing the family's emails;
+   - copy its AUD tag into `family.env` (step 3), then
+     `sudo systemctl restart zavala-family.service`.
+
+7. **The tunnel** (a user unit, like `house-cloudflared.service`):
+
+   ```bash
+   mkdir -p ~/.local/state/zavala-family
+   install -m 600 /dev/null ~/.local/state/zavala-family/cloudflared.env
+   # edit it: TUNNEL_TOKEN=<the tunnel's token>
+   cp /opt/zavala-sync/vps/deploy/zavala-family-cloudflared.service ~/.config/systemd/user/
+   systemctl --user daemon-reload
+   systemctl --user enable --now zavala-family-cloudflared.service
+   ```
+
+8. Open https://apps.rozavala.com, sign in, and set your name. As an admin,
+   open Árbol familiar → Administrar to import the family's GEDCOM file.
+
+## Everyday
+
+- **Someone new:** add their email to the Access policy. They appear in
+  `_people.json` on their first visit.
+- **Someone leaves:** remove them from the Access policy. Their data stays.
+- **A new admin:** add the email to `FAMILY_ADMINS`, restart the service.
+- **Turn the site off:** `systemctl --user stop zavala-family-cloudflared.service`
+  (the server keeps running on loopback, unreachable).
+- **A tree change to undo:** the last 10 copies of each tree piece are in
+  `DATA_DIR/.history/_household/`. Copy a manifest (`family_tree`) and its
+  pieces with the same `ts` back into `_household/`.
+
+## For developers
+
+- Code: `vps/family-site.js` (routes, people, settings, static list),
+  `vps/cf-access.js` (JWT), `vps/kids-store.js` (sync storage, shared with
+  the household server).
+- The catalog of apps the site can offer is `CATALOG` in
+  `vps/family-site.js`: an app's page, its titles, and the shared items it
+  may write. Its page must work with `js/auth.js`'s family mode (the active
+  user is the signed-in person, keyed by id via `zsUserKey`).
+- Client: `js/auth.js` (`zsFamilySite`, `zsFamilyMe`, `zsUserKey`),
+  `js/sync.js` (same-origin server, only the person's data),
+  `js/nav.js` (home is `/`), `js/pwa.js` (no service worker),
+  `js/timer.js` and `js/off-hours.js` (off), `js/familia.js` (the hub).
+- Tests: `tests/unit/cf-access.spec.js`, `tests/unit/family-site-server.spec.js`,
+  `tests/unit/kids-store.spec.js`, `tests/e2e/familia.spec.js`.
+  `tests/helpers/fake-access.js` stands in for Cloudflare Access.

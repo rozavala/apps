@@ -1,0 +1,289 @@
+// @ts-check
+// vps/family-site.js: apps.rozavala.com, the extended-family site. The real
+// handler on a bare http server (127.0.0.1, a random port) over a temporary
+// copy of the site, with Cloudflare Access played by tests/helpers/fake-access.js.
+// Every email is invented; nothing reaches Cloudflare or the real servers.
+const { test, expect } = require('@playwright/test');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const FS = require('../../vps/family-site.js');
+const access = require('../../vps/cf-access.js');
+const FA = require('../helpers/fake-access.js');
+
+const REPO = path.join(__dirname, '..', '..');
+const ADMIN = 'abuela@example.com';
+const UNCLE = 'tio.pedro@example.com';
+const COUSIN = 'prima.ana@example.com';
+const JPEG = Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF, 0xE0]), Buffer.alloc(60, 1)]);
+
+/** @type {any} */ let jwks;
+let tmp = '', root = '', dataDir = '', base = '';
+/** @type {http.Server} */ let server;
+const key = FA.makeKey('k1');
+const logs = [];
+
+// a copy of the site's public files, with things that must never be served next to them
+function makeSite(dir) {
+  const copy = (rel) => {
+    const src = path.join(REPO, rel);
+    if (!fs.existsSync(src)) return;
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.copyFileSync(src, path.join(dir, rel));
+  };
+  for (const page of ['familia.html', 'arbol-familiar.html', 'index.html', 'sw.js', 'manifest.json', 'package.json']) {
+    copy(page);
+    if (page.endsWith('.html')) for (const a of FS.pageAssets(fs.readFileSync(path.join(REPO, page), 'utf8'))) copy(a);
+  }
+  copy('vps/server.js');
+  copy('vps/family-site.js');
+  const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
+  put('.git/config', '[core]\n');
+  put('.env', 'SECRET=1\n');
+  put('vps/.env', 'SECRET=1\n');
+  put('data/papa/routines.json', '{}');
+  put('private/surprise.html', '<p>private</p>');
+  put('js/not-on-the-list.js', '// nobody loads this');
+  put('CLAUDE.md', '# notes');
+}
+
+test.beforeAll(async () => {
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'family-site-'));
+  root = path.join(tmp, 'site');
+  dataDir = path.join(root, 'data-family');
+  makeSite(root);
+  jwks = await FA.jwksServer([key]);
+  const verifier = access.createVerifier({ team: FA.TEAM, aud: FA.AUD, certsUrl: jwks.url });
+  const handler = FS.createHandler({ dataDir, rootDir: root, verifier, admins: [' Abuela@Example.com '], log: (m) => logs.push(m) });
+  server = http.createServer(handler);
+  await new Promise(r => server.listen(0, '127.0.0.1', () => r(null)));
+  base = 'http://127.0.0.1:' + /** @type {any} */ (server.address()).port;
+});
+test.afterAll(async () => {
+  await new Promise(r => server.close(r));
+  await new Promise(r => jwks.server.close(r));
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+const tok = (email, claims) => FA.sign(key, Object.assign({ email }, claims || {}));
+function req(method, url, o = {}) {
+  const headers = Object.assign({}, o.headers || {});
+  if (o.as) headers['cf-access-jwt-assertion'] = tok(o.as);
+  let body = o.body;
+  if (body !== undefined && !Buffer.isBuffer(body) && typeof body !== 'string') { body = JSON.stringify(body); headers['content-type'] = headers['content-type'] || 'application/json'; }
+  return fetch(base + url, { method, headers, body });
+}
+// a raw request: fetch would tidy up "..", %2e and friends before sending
+function raw(method, rawPath, as) {
+  return new Promise((resolve, reject) => {
+    const r = http.request(base + '/', { method, path: rawPath, headers: as ? { 'cf-access-jwt-assertion': tok(as) } : {} }, (res) => {
+      let b = ''; res.on('data', c => { b += c; }); res.on('end', () => resolve({ status: res.statusCode, body: b }));
+    });
+    r.on('error', reject); r.end();
+  });
+}
+async function me(as) { return (await req('GET', '/api/me', { as })).json(); }
+
+test.describe.configure({ mode: 'serial' });
+
+test('without a valid Cloudflare Access login every request is refused, static files included', async () => {
+  for (const u of ['/', '/familia.html', '/arbol-familiar.html', '/js/auth.js', '/api/ping', '/api/me', '/api/kids', '/nope']) {
+    expect((await req('GET', u)).status, u).toBe(403);
+  }
+  // a header naming an email is not a login
+  expect((await req('GET', '/api/me', { headers: { 'cf-access-authenticated-user-email': ADMIN } })).status).toBe(403);
+  // nor is a token for another application, an expired one, or one signed by someone else
+  const bad = [tok(ADMIN, { aud: ['other'] }), tok(ADMIN, { exp: Math.floor(Date.now() / 1000) - 3600 }), FA.sign(FA.makeKey('k1'), { email: ADMIN }), tok(ADMIN, { email: undefined })];
+  for (const t of bad) expect((await req('GET', '/', { headers: { 'cf-access-jwt-assertion': t } })).status).toBe(403);
+  expect((await req('PUT', '/api/kids/_household/family_tree', { headers: { cookie: 'CF_Authorization=nope' }, body: { v: 2 } })).status).toBe(403);
+  expect(logs.some(l => /refused/.test(l))).toBe(true);
+  // with one: in, from the header or the cookie
+  expect((await req('GET', '/api/ping', { as: ADMIN })).status).toBe(200);
+  expect((await req('GET', '/api/ping', { headers: { cookie: 'CF_Authorization=' + tok(UNCLE) } })).status).toBe(200);
+});
+
+test('only the hub, enabled app pages and the files they load are served', async () => {
+  for (const u of ['/', '/familia.html', '/arbol-familiar.html', '/js/auth.js?v=30', '/js/familia.js', '/css/familia.css', '/css/zs-theme.css', '/js/arbol.js', '/css/arbol.css']) {
+    const r = await req('GET', u, { as: UNCLE });
+    expect(r.status, u).toBe(200);
+    expect(r.headers.get('x-content-type-options')).toBe('nosniff');
+  }
+  expect((await req('GET', '/js/auth.js', { as: UNCLE })).headers.get('content-type')).toContain('javascript');
+  for (const u of ['/index.html', '/vps/server.js', '/vps/family-site.js', '/vps/.env', '/.env', '/.git/config', '/data-family/_people.json',
+    '/data/papa/routines.json', '/private/surprise.html', '/sw.js', '/manifest.json', '/package.json', '/CLAUDE.md', '/js/', '/js', '/css/',
+    '/js/not-on-the-list.js', '/data-family/', '/js/auth.js/', '/JS/AUTH.JS', '/js%2Fauth.js']) {
+    expect((await req('GET', u, { as: UNCLE })).status, u).toBe(404);
+  }
+  for (const p of ['/js/../vps/server.js', '/%2e%2e/vps/server.js', '/js/%2e%2e/vps/server.js', '/js/..%2fvps/server.js', '/js/..%2Fvps%2Fserver.js', '/./.git/config', '//vps/server.js', '/js/auth.js%00.html']) {
+    const r = /** @type {any} */ (await raw('GET', p, UNCLE));
+    expect(r.status, p).toBe(404);
+    expect(r.body).not.toContain('require(');
+  }
+  // static files only read: a write is refused
+  expect((await req('PUT', '/js/auth.js', { as: ADMIN, body: 'x', headers: { 'content-type': 'text/javascript' } })).status).toBe(405);
+  // the household server's other routes are not here
+  for (const u of ['/api/profiles', '/api/diag', '/api/media/search?q=x', '/api/omr', '/api/ical?url=x', '/api/market/spx', '/api/wc/scores', '/api']) {
+    expect((await req('GET', u, { as: ADMIN })).status, u).toBe(404);
+  }
+  expect((await req('PUT', '/api/profiles', { as: ADMIN, body: [{ name: 'x' }] })).status).toBe(404);
+});
+
+test('pages carry the signed-in person (no email) and the family-site flag, never a manifest', async () => {
+  const html = await (await req('GET', '/', { as: COUSIN })).text();
+  const m = await me(COUSIN);
+  expect(html).toContain('<meta name="zs-site" content="family">');
+  expect(html).toContain('&quot;id&quot;:&quot;' + m.id + '&quot;');
+  expect(html).not.toContain(COUSIN);
+  expect(html).not.toMatch(/rel="manifest"/);
+  const arbol = await (await req('GET', '/arbol-familiar.html', { as: COUSIN })).text();
+  expect(arbol).toContain('<meta name="zs-site" content="family">');
+  expect(arbol).not.toMatch(/rel="manifest"/);
+  const r = await req('GET', '/', { as: COUSIN });
+  expect(r.headers.get('cache-control')).toBe('no-store');
+  expect(r.headers.get('x-frame-options')).toBe('DENY');
+});
+
+test('/api/me: a person is made on the first visit, keeps one id, and changes only their own name and language', async () => {
+  const a = await me(UNCLE);
+  expect(a).toMatchObject({ name: 'Tio', named: false, lang: 'es', email: UNCLE, isAdmin: false });
+  expect(a.id).toMatch(/^p[a-f0-9]{12}$/);
+  expect((await me(UNCLE)).id).toBe(a.id);
+  const admin = await me('ABUELA@example.com');
+  expect(admin.isAdmin).toBe(true);
+  expect(admin.email).toBe(ADMIN);
+
+  let r = await req('PUT', '/api/me', { as: UNCLE, body: { name: '  Tío   Pedro ', lang: 'en' } });
+  expect(r.status).toBe(200);
+  expect(await r.json()).toMatchObject({ id: a.id, name: 'Tío Pedro', named: true, lang: 'en' });
+  expect((await req('PUT', '/api/me', { as: UNCLE, body: { name: '   ' } })).status).toBe(400);
+  expect((await req('PUT', '/api/me', { as: UNCLE, body: { lang: 'fr' } })).status).toBe(400);
+  expect((await req('PUT', '/api/me', { as: UNCLE, body: 'name=x', headers: { 'content-type': 'application/x-www-form-urlencoded' } })).status).toBe(415);
+  // an id or admin flag in the body changes nothing
+  await req('PUT', '/api/me', { as: UNCLE, body: { id: admin.id, isAdmin: true, email: ADMIN } });
+  expect(await me(UNCLE)).toMatchObject({ id: a.id, isAdmin: false, email: UNCLE });
+  // a name is text, wherever it goes
+  await req('PUT', '/api/me', { as: COUSIN, body: { name: '"><script>alert(1)</script>' } });
+  const html = await (await req('GET', '/', { as: COUSIN })).text();
+  expect(html).not.toContain('<script>alert(1)');
+  expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+  await req('PUT', '/api/me', { as: COUSIN, body: { name: 'Prima Ana' } });
+});
+
+test('everyone sees who is in the family; only admins see emails', async () => {
+  const p = (await (await req('GET', '/api/family/people', { as: UNCLE })).json()).people;
+  expect(p.map(x => x.name)).toEqual(expect.arrayContaining(['Abuela', 'Tío Pedro', 'Prima Ana']));
+  expect(JSON.stringify(p)).not.toContain('@');
+  const pa = (await (await req('GET', '/api/family/people', { as: ADMIN })).json()).people;
+  expect(pa.find(x => x.name === 'Tío Pedro')).toMatchObject({ email: UNCLE, isAdmin: false });
+  expect(pa.find(x => x.name === 'Abuela')).toMatchObject({ email: ADMIN, isAdmin: true });
+});
+
+test('settings: everyone reads them, only an admin changes them, links must be https', async () => {
+  const c = await (await req('GET', '/api/family/config', { as: UNCLE })).json();
+  expect(c.apps).toEqual([expect.objectContaining({ id: 'arbol', page: 'arbol-familiar.html', enabled: true })]);
+  expect(c.links).toEqual([expect.objectContaining({ url: 'https://casas.rozavala.com/', title: { es: 'Casas', en: 'Houses' } })]);
+
+  expect((await req('PUT', '/api/family/config', { as: UNCLE, body: { apps: { arbol: false } } })).status).toBe(403);
+  for (const bad of ['http://casas.rozavala.com/', 'javascript:alert(1)', 'https://user:pw@example.com/', '']) {
+    expect((await req('PUT', '/api/family/config', { as: ADMIN, body: { links: [{ title: { es: 'X' }, url: bad }] } })).status, bad).toBe(400);
+  }
+  expect((await req('PUT', '/api/family/config', { as: ADMIN, body: { links: [{ title: { es: '' }, url: 'https://example.com/' }] } })).status).toBe(400);
+  expect((await req('PUT', '/api/family/config', { as: ADMIN, body: { links: new Array(9).fill({ title: { es: 'X' }, url: 'https://example.com/' }) } })).status).toBe(400);
+  const r = await req('PUT', '/api/family/config', { as: ADMIN, body: { apps: { arbol: true, made_up: true }, links: [
+    { title: { es: 'Casas', en: 'Houses' }, url: 'https://casas.rozavala.com/' },
+    { title: { es: 'Fotos del verano' }, about: { es: 'El álbum' }, url: 'https://example.com/album' }] } });
+  expect(r.status).toBe(200);
+  const saved = await r.json();
+  expect(saved.apps.map(a => a.id)).toEqual(['arbol']);
+  expect(saved.links[1]).toEqual({ title: { es: 'Fotos del verano', en: 'Fotos del verano' }, about: { es: 'El álbum', en: 'El álbum' }, url: 'https://example.com/album' });
+  expect((await (await req('GET', '/api/family/config', { as: COUSIN })).json()).links).toHaveLength(2);
+});
+
+test('a turned-off app is gone: its page, its own files and its shared items', async () => {
+  expect((await req('PUT', '/api/family/config', { as: ADMIN, body: { apps: { arbol: false } } })).status).toBe(200);
+  expect((await req('GET', '/arbol-familiar.html', { as: UNCLE })).status).toBe(404);
+  expect((await req('GET', '/js/arbol.js', { as: UNCLE })).status).toBe(404);
+  expect((await req('GET', '/css/arbol.css', { as: UNCLE })).status).toBe(404);
+  // files the hub loads too stay
+  expect((await req('GET', '/js/auth.js', { as: UNCLE })).status).toBe(200);
+  expect((await req('PUT', '/api/kids/_household/family_tree', { as: UNCLE, body: { v: 2, ts: 1 } })).status).toBe(403);
+  expect((await req('PUT', '/api/family/config', { as: ADMIN, body: { apps: { arbol: true } } })).status).toBe(200);
+  expect((await req('GET', '/arbol-familiar.html', { as: UNCLE })).status).toBe(200);
+});
+
+test('writes: your own data and the shared tree only; reads: everyone\'s', async () => {
+  const uncle = await me(UNCLE), cousin = await me(COUSIN);
+  // own bucket
+  let r = await req('PUT', '/api/kids/' + uncle.id + '/arbol', { as: UNCLE, body: { v: 1, q: { grand: 4 } } });
+  expect(r.status).toBe(200);
+  expect((await r.json()).status).toBe('saved');
+  // someone else's: refused, and nothing is written
+  r = await req('PUT', '/api/kids/' + cousin.id + '/arbol', { as: UNCLE, body: { v: 1, q: { grand: 0 } } });
+  expect(r.status).toBe(403);
+  expect(fs.existsSync(path.join(dataDir, cousin.id))).toBe(false);
+  // made-up buckets and household items that are not Árbol's
+  for (const u of ['/api/kids/papa/arbol', '/api/kids/_people/x', '/api/kids/_household/shopping', '/api/kids/_household/bank', '/api/kids/_household/family_tree_x', '/api/kids/_household/family_tree_0']) {
+    expect((await req('PUT', u, { as: ADMIN, body: { a: 1 } })).status, u).toBe(403);
+  }
+  // the shared tree, its pieces: anyone
+  expect((await req('PUT', '/api/kids/_household/family_tree_1', { as: UNCLE, body: { i: 1, ts: 5, d: 'abc' } })).status).toBe(200);
+  expect((await req('PUT', '/api/kids/_household/family_tree', { as: UNCLE, body: { v: 2, ts: 5, parts: 1, enc: 'json', len: 3 } })).status).toBe(200);
+  // reads: anyone, anyone's
+  expect(await (await req('GET', '/api/kids/' + uncle.id + '/arbol', { as: COUSIN })).json()).toMatchObject({ q: { grand: 4 } });
+  expect(await (await req('GET', '/api/kids/_household', { as: COUSIN })).json()).toMatchObject({ family_tree: { v: 2, ts: 5 } });
+  const list = (await (await req('GET', '/api/kids', { as: COUSIN })).json()).kids;
+  expect(list).toEqual(expect.arrayContaining([uncle.id, '_household']));
+  expect(list.some(k => k.startsWith('.'))).toBe(false);
+  // a body that is not a JSON object
+  expect((await req('PUT', '/api/kids/' + uncle.id + '/arbol', { as: UNCLE, body: [1, 2] })).status).toBe(400);
+  expect((await req('PUT', '/api/kids/' + uncle.id + '/arbol', { as: UNCLE, body: '{"a":', headers: { 'content-type': 'application/json' } })).status).toBe(400);
+  expect((await req('PUT', '/api/kids/' + uncle.id + '/arbol', { as: UNCLE, body: '{"a":1}', headers: { 'content-type': 'text/plain' } })).status).toBe(415);
+  // from another site's page: refused
+  expect((await req('PUT', '/api/kids/' + uncle.id + '/arbol', { as: UNCLE, body: { a: 1 }, headers: { origin: 'https://evil.example.com' } })).status).toBe(403);
+});
+
+test('only an admin can empty the tree; every shared write keeps the copy it replaces', async () => {
+  expect((await req('PUT', '/api/kids/_household/family_tree', { as: UNCLE, body: { v: 2, ts: 9, empty: 1 } })).status).toBe(403);
+  expect((await (await req('GET', '/api/kids/_household/family_tree', { as: UNCLE })).json()).empty).toBeUndefined();
+  expect((await req('PUT', '/api/kids/_household/family_tree', { as: ADMIN, body: { v: 2, ts: 9, empty: 1 } })).status).toBe(200);
+  const hist = path.join(dataDir, '.history', '_household', 'family_tree');
+  const copies = fs.readdirSync(hist);
+  expect(copies.length).toBeGreaterThanOrEqual(1);
+  expect(JSON.parse(fs.readFileSync(path.join(hist, copies[copies.length - 1]), 'utf8'))).toMatchObject({ v: 2, ts: 5, parts: 1 });
+  // the history is not reachable through the API
+  expect((await raw('GET', '/api/kids/.history/x', UNCLE)).status).toBe(400);
+  for (let i = 0; i < 12; i++) await req('PUT', '/api/kids/_household/family_tree_1', { as: UNCLE, body: { i: 1, ts: 100 + i, d: 'x' } });
+  expect(fs.readdirSync(path.join(dataDir, '.history', '_household', 'family_tree_1')).length).toBe(10);
+});
+
+test('names that could leave the data folder are refused', async () => {
+  for (const p of ['/api/kids/..%2F..%2Fetc/passwd', '/api/kids/..', '/api/kids/%2e%2e/x', '/api/kids/a%5Cb/x', '/api/kids/a%00b/x', '/api/kids/.history', '/api/kids/x/..%2F_people',
+    '/api/kids/x/a%2Fb', '/api/kids/x/.env', '/api/kids/x/y/z', '/api/kids/%E0%A4%A']) {
+    const r = /** @type {any} */ (await raw('GET', p, ADMIN));
+    expect([400, 404], p).toContain(r.status);
+    expect(r.body).not.toContain('root:');
+  }
+  expect((await raw('PUT', '/api/kids/..%2F..%2Ftmp/x', ADMIN)).status).toBe(400);
+});
+
+test('photos and recordings: anyone adds; the one who added it, or an admin, deletes', async () => {
+  const id = (n) => n.toString(16).padStart(32, '0');
+  const put = (n, as) => req('PUT', '/api/files/arbol/' + id(n), { as, body: JPEG, headers: { 'content-type': 'image/jpeg' } });
+  expect((await put(1, UNCLE)).status).toBe(200);
+  expect((await put(2, UNCLE)).status).toBe(200);
+  const g = await req('GET', '/api/files/arbol/' + id(1), { as: COUSIN });
+  expect(g.status).toBe(200);
+  expect(g.headers.get('content-security-policy')).toContain('sandbox');
+  // someone else may not delete it
+  expect((await req('DELETE', '/api/files/arbol/' + id(1), { as: COUSIN })).status).toBe(403);
+  expect((await req('GET', '/api/files/arbol/' + id(1), { as: COUSIN })).status).toBe(200);
+  // its uploader may; an admin may delete anyone's
+  expect((await (await req('DELETE', '/api/files/arbol/' + id(1), { as: UNCLE })).json()).status).toBe('deleted');
+  expect((await (await req('DELETE', '/api/files/arbol/' + id(2), { as: ADMIN })).json()).status).toBe('deleted');
+  expect((await req('GET', '/api/files/arbol/' + id(1), { as: COUSIN })).status).toBe(404);
+  // the usual checks still apply: an HTML "photo" is refused
+  const html = await req('PUT', '/api/files/arbol/' + id(3), { as: UNCLE, body: Buffer.from('<html><script>alert(1)</script></html>'), headers: { 'content-type': 'image/jpeg' } });
+  expect(html.status).toBe(415);
+  expect((await req('GET', '/api/files/arbol/not-an-id', { as: UNCLE })).status).toBe(400);
+});
