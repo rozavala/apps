@@ -4,7 +4,7 @@
 
 The same server code as the household sync server (`vps/server.js`), run a
 second time as `zavala-family.service` with `ZS_SITE=family`, its own port
-(3334) and its own data folder. A Cloudflare Tunnel publishes it as
+(3360) and its own data folder. A Cloudflare Tunnel publishes it as
 `https://apps.rozavala.com`, and Cloudflare Access (Google login) stands in
 front of it. It follows the pattern of `casas.rozavala.com`.
 
@@ -61,7 +61,13 @@ before (port 3333, `../data`, tailnet only).
   listing. A file path is never built from the request.
 - **No service worker** on this site (`js/pwa.js`): every request must pass
   Access, and a cached page would outlive a sign-out. It is online-only.
-- **Loopback only** (127.0.0.1:3334): the tunnel is the way in. The unit
+- **The port is the family site's alone.** 3334 is taken on the DEV box by
+  the private Finance app; the first install pointed the tunnel at it and
+  the family service could not start (EADDRINUSE), so the tunnel reached
+  Finance instead. Before installing or changing the port, check that
+  `ss -tlnp | grep ':3360 '` prints nothing, and after starting check that
+  the listener on 3360 is `zavala-family.service` before starting the tunnel.
+- **Loopback only** (127.0.0.1:3360): the tunnel is the way in. The unit
   file also makes the household's `data/`, `private/`, `vps/.env` and `.git`
   invisible to this process.
 - **People.** The account is the verified email. `DATA_DIR/_people.json`
@@ -127,8 +133,8 @@ Back it up like `data/`. It is untracked in the checkout (and ignored by
    sudo cp /opt/zavala-sync/vps/deploy/zavala-family.service /etc/systemd/system/
    sudo systemctl daemon-reload
    sudo systemctl enable --now zavala-family.service
-   journalctl -u zavala-family.service -n 20     # "Zavala family site running on 127.0.0.1:3334"
-   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3334/   # 403: no Access token
+   journalctl -u zavala-family.service -n 20     # "Zavala family site running on 127.0.0.1:3360"
+   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3360/   # 403: no Access token
    ```
 
 5. **Deploys.** The deploy workflow restarts `zavala-family.service` when it
@@ -143,7 +149,7 @@ Back it up like `data/`. It is untracked in the checkout (and ignored by
    keeps running the code it started with.
 
 6. **Cloudflare** (dashboard, as for casas.rozavala.com):
-   - a tunnel with the public hostname `apps.rozavala.com` → `http://127.0.0.1:3334`;
+   - a tunnel with the public hostname `apps.rozavala.com` → `http://127.0.0.1:3360`;
    - a self-hosted Access application for `apps.rozavala.com` with the Google
      login and an Allow policy listing the family's emails;
    - copy its AUD tag into `family.env` (step 3), then

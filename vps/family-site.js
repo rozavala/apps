@@ -2,7 +2,7 @@
    THE EXTENDED-FAMILY SITE — apps.rozavala.com (vps/family-site.js)
 
    The same server code as the household sync server, run a second time
-   with ZS_SITE=family (port 3334, its own DATA_DIR) behind a Cloudflare
+   with ZS_SITE=family (port 3360, its own DATA_DIR) behind a Cloudflare
    Tunnel and Cloudflare Access (Google login). Grandparents, aunts,
    uncles and cousins sign in with their own Google account and share
    one space: a family tree of their own (not the household's), and a

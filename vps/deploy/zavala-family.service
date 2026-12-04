@@ -1,5 +1,5 @@
 # /etc/systemd/system/zavala-family.service — the extended-family site (apps.rozavala.com)
-# Same code as zavala-sync.service, started with ZS_SITE=family: its own port (3334, loopback
+# Same code as zavala-sync.service, started with ZS_SITE=family: its own port (3360, loopback
 # only) and its own data folder. It refuses to start without CLOUDFLARE_ACCESS_TEAM and
 # CLOUDFLARE_ACCESS_AUD, and checks a Cloudflare Access login on every request.
 # Install: see vps/FAMILY_SITE.md.
@@ -14,7 +14,7 @@ User=rozavala
 WorkingDirectory=/opt/zavala-sync/vps
 Environment=NODE_ENV=production
 Environment=ZS_SITE=family
-Environment=PORT=3334
+Environment=PORT=3360
 Environment=DATA_DIR=/opt/zavala-sync/data-family
 # CLOUDFLARE_ACCESS_TEAM, CLOUDFLARE_ACCESS_AUD and FAMILY_ADMINS (root-owned, mode 0640)
 EnvironmentFile=/etc/zavala-sync/family.env
