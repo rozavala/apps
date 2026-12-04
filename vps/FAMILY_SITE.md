@@ -93,10 +93,13 @@ Back it up like `data/`. It is untracked in the checkout (and ignored by
    git -C /opt/zavala-sync sparse-checkout add /icons/
    ```
 
-2. **Data folder.**
+2. **Data folder** (before the service's first start: the unit's
+   `ReadWritePaths=` names it, and systemd fails with `226/NAMESPACE` when it
+   is missing).
 
    ```bash
    sudo install -d -o rozavala -g rozavala -m 700 /opt/zavala-sync/data-family
+   ls -ld /opt/zavala-sync/data-family      # drwx------ rozavala rozavala
    ```
 
 3. **Settings** (`/etc/zavala-sync/family.env`, root-owned, `chmod 600`):
@@ -107,9 +110,16 @@ Back it up like `data/`. It is untracked in the checkout (and ignored by
    FAMILY_ADMINS=<admin email>,<another admin email>
    ```
 
-   Check that neither `/etc/zavala-sync/env` nor `vps/.env` sets `PORT` or
-   `DATA_DIR`: the household server now reads `PORT` and `DATA_DIR` from its
-   service environment (`vps/.env` cannot move it; it is read after them).
+   Then check that the household server's settings set none of `PORT`,
+   `DATA_DIR` or `ZS_SITE`: it now reads `PORT` and `DATA_DIR` from its service
+   environment (`vps/.env` cannot move it; it is read after them), and
+   `ZS_SITE` would switch it to the family site. This counts the lines without
+   printing any value; both must print `0`:
+
+   ```bash
+   sudo grep -cE '^(PORT|DATA_DIR|ZS_SITE)=' /etc/zavala-sync/env
+   grep -cE '^(PORT|DATA_DIR|ZS_SITE)=' /opt/zavala-sync/vps/.env
+   ```
 
 4. **The server.**
 

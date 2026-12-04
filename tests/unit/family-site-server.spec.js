@@ -200,7 +200,7 @@ test('settings: everyone reads them, only an admin changes them, links must be h
   expect((await (await req('GET', '/api/family/config', { as: COUSIN })).json()).links).toHaveLength(2);
 });
 
-test('a turned-off app is gone: its page, its own files and its shared items', async () => {
+test('a turned-off app is gone: its page, its own files, its shared items and its photos and recordings', async () => {
   expect((await req('PUT', '/api/family/config', { as: ADMIN, body: { apps: { arbol: false } } })).status).toBe(200);
   expect((await req('GET', '/arbol-familiar.html', { as: UNCLE })).status).toBe(404);
   expect((await req('GET', '/js/arbol.js', { as: UNCLE })).status).toBe(404);
@@ -208,7 +208,18 @@ test('a turned-off app is gone: its page, its own files and its shared items', a
   // files the hub loads too stay
   expect((await req('GET', '/js/auth.js', { as: UNCLE })).status).toBe(200);
   expect((await req('PUT', '/api/kids/_household/family_tree', { as: UNCLE, body: { v: 2, ts: 1 } })).status).toBe(403);
+  // the tree's photos and recordings too, for everyone, admins included
+  const fid = 'a'.repeat(32);
+  expect((await req('PUT', '/api/files/arbol/' + fid, { as: UNCLE, body: JPEG, headers: { 'content-type': 'image/jpeg' } })).status).toBe(404);
+  expect((await req('GET', '/api/files/arbol/' + fid, { as: ADMIN })).status).toBe(404);
+  expect((await req('DELETE', '/api/files/arbol/' + fid, { as: ADMIN })).status).toBe(404);
+  expect((await req('GET', '/api/files/arbol/not-an-id', { as: ADMIN })).status).toBe(404);
+  expect(fs.existsSync(path.join(dataDir, '_household', 'files', fid + '.jpg'))).toBe(false);
   expect((await req('PUT', '/api/family/config', { as: ADMIN, body: { apps: { arbol: true } } })).status).toBe(200);
+  // back on: the files work again
+  expect((await req('PUT', '/api/files/arbol/' + fid, { as: UNCLE, body: JPEG, headers: { 'content-type': 'image/jpeg' } })).status).toBe(200);
+  expect((await req('GET', '/api/files/arbol/' + fid, { as: COUSIN })).status).toBe(200);
+  expect((await req('DELETE', '/api/files/arbol/' + fid, { as: UNCLE })).status).toBe(200);
   expect((await req('GET', '/arbol-familiar.html', { as: UNCLE })).status).toBe(200);
 });
 

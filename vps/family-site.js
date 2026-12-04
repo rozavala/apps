@@ -433,6 +433,8 @@ function createHandler(opts) {
     }
 
     if (a === 'files' && b === 'arbol' && n === 4) {
+      // the tree's photos and recordings are there only while Árbol is turned on
+      if (!config.enabled('arbol')) return send(res, 404, { error: 'not found' });
       if (!FILE_ID.test(c || '')) return send(res, 400, { error: 'bad id' });
       req.params = { id: c };
       if (method === 'GET' || method === 'HEAD') return fileHandlers.get(req, res);
