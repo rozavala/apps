@@ -15,6 +15,12 @@ What the family gets:
   (Casas, https://casas.rozavala.com, to start), and who else is in the
   family space. Spanish first, English with one tap.
 - **Árbol familiar**: a family tree that is theirs, not the household's.
+  The first time, it asks who they are in the tree, with the search already
+  filled in with the name they gave on the hub (living people first); it
+  links only when they tap themselves. An admin can link an email to a
+  person in the tree beforehand (Árbol → Administrar → Vincular por
+  correo), and then the tree starts from that person on their first visit,
+  with no question.
 - **An admin panel** on the hub (admins only): turn catalog apps on or off,
   edit the link cards, see who has signed in.
 
@@ -39,7 +45,7 @@ before (port 3333, `../data`, tailnet only).
   server where the family one was meant to run).
 - **Only what it needs.** `/api/kids…` (sync), `/api/files/arbol/…` (the
   tree's photos, documents and voice notes), `/api/ping`, `/api/me`,
-  `/api/family/people` and `/api/family/config`. No media, photo reading,
+  `/api/family/people`, `/api/family/config` and `/api/family/links`. No media, photo reading,
   diag, calendars, scores, market, `/private` or profiles.
 - **Who may write what.**
   - A person writes only their own bucket (`DATA_DIR/<their id>/`).
@@ -50,6 +56,12 @@ before (port 3333, `../data`, tailnet only).
   - Emptying the tree, changing the settings, and deleting a photo or a
     recording someone else added are for admins (`FAMILY_ADMINS`). Anyone
     may delete what they added themselves.
+  - The email links (`/api/family/links`, email → a person in the tree) are
+    for admins only, to read as well as to change. A person gets only their
+    own link, as `treeId` in `/api/me` and in the page's `zs-family` tag;
+    nobody else's email ever reaches them. Emails follow the login's rule
+    (trimmed, lower case, one `@`, no spaces, at most 254 characters), a tree
+    id is 1–40 letters, digits, `_` or `-`, and there are at most 500 links.
   - Everyone signed in can read everything (shared stats, the tree).
 - **Names are checked** (`vps/kids-store.js`, both servers): a kid or app
   name never has `/`, `\`, NUL, a control character or `..`, and never
@@ -82,6 +94,7 @@ before (port 3333, `../data`, tailnet only).
   _people.json          email -> { id, name, lang, createdAt }
   _config.json          apps on/off, link cards
   _file_owners.json     photo/recording id -> who added it
+  _links.json           email -> a person in the tree (admins' links)
   _household/           the shared tree (family_tree*.json) and files/ (photos, recordings)
   p<id>/                each person's own app data
   .history/             the last 10 copies of each shared item
@@ -91,6 +104,11 @@ Back it up like `data/`. It is untracked in the checkout (and ignored by
 `.gitignore`), so the deploy's `git reset --hard` never touches it.
 
 ## Install (once)
+
+The commands below are plain shell commands: run them in a terminal on the
+DEV box. A leading `!` (for example `! sudo systemctl status zavala-family`)
+is only for running a command from the Claude Code prompt; leave it out in
+a terminal.
 
 1. **Files the site serves.** The production checkout is sparse; the root
    pages, `js/` and `css/` are already there. Add the icons:
@@ -108,13 +126,28 @@ Back it up like `data/`. It is untracked in the checkout (and ignored by
    ls -ld /opt/zavala-sync/data-family      # drwx------ rozavala rozavala
    ```
 
-3. **Settings** (`/etc/zavala-sync/family.env`, root-owned, `chmod 600`):
+3. **Settings** (`/etc/zavala-sync/family.env`, root-owned, `chmod 600`).
+   Put in your values for the three `<…>` (the team name is the part before
+   `.cloudflareaccess.com`; the AUD is the Access application's Application
+   Audience tag). The file is made empty and private first, so it is never
+   readable while it is written:
 
+   ```bash
+   sudo touch /etc/zavala-sync/family.env
+   sudo chmod 600 /etc/zavala-sync/family.env
+   printf '%s\n' \
+     'CLOUDFLARE_ACCESS_TEAM=<team name>' \
+     'CLOUDFLARE_ACCESS_AUD=<AUD tag>' \
+     'FAMILY_ADMINS=<admin email>,<another admin email>' \
+     | sudo tee /etc/zavala-sync/family.env >/dev/null
+   sudo chown root:root /etc/zavala-sync/family.env
+   sudo chmod 600 /etc/zavala-sync/family.env
+   sudo ls -l /etc/zavala-sync/family.env       # -rw------- 1 root root
+   sudo grep -c '=' /etc/zavala-sync/family.env  # 3 (counts lines, prints no values)
    ```
-   CLOUDFLARE_ACCESS_TEAM=<your team name, the part before .cloudflareaccess.com>
-   CLOUDFLARE_ACCESS_AUD=<the Access application's Application Audience (AUD) tag>
-   FAMILY_ADMINS=<admin email>,<another admin email>
-   ```
+
+   (`sudo install -m 600 /dev/stdin <file>` does not work here: it fails with
+   "install: No such file or directory".)
 
    Then check that the household server's settings set none of `PORT`,
    `DATA_DIR` or `ZS_SITE`: it now reads `PORT` and `DATA_DIR` from its service
@@ -138,12 +171,24 @@ Back it up like `data/`. It is untracked in the checkout (and ignored by
    ```
 
 5. **Deploys.** The deploy workflow restarts `zavala-family.service` when it
-   is installed, with `sudo -n`. Add a sudoers entry like the household one
-   (`sudo visudo -f /etc/sudoers.d/zavala-family`):
+   is installed, with `sudo -n`. Add a sudoers entry like the household one.
+   It is written under a name with a dot first (sudo skips such files in
+   `/etc/sudoers.d`), checked with `visudo -cf`, and only then renamed into
+   place, so a typo can never lock sudo:
 
+   ```bash
+   printf '%s\n' 'rozavala ALL=(root) NOPASSWD: /usr/bin/systemctl restart zavala-family.service' \
+     | sudo tee /etc/sudoers.d/zavala-family.new >/dev/null
+   sudo chown root:root /etc/sudoers.d/zavala-family.new
+   sudo chmod 440 /etc/sudoers.d/zavala-family.new
+   sudo visudo -cf /etc/sudoers.d/zavala-family.new \
+     && sudo mv /etc/sudoers.d/zavala-family.new /etc/sudoers.d/zavala-family
+   sudo ls -l /etc/sudoers.d/zavala-family      # -r--r----- 1 root root
+   sudo -n -l /usr/bin/systemctl restart zavala-family.service   # prints the command: allowed
    ```
-   rozavala ALL=(root) NOPASSWD: /usr/bin/systemctl restart zavala-family.service
-   ```
+
+   If `visudo -cf` reports an error, nothing changed; remove the draft with
+   `sudo rm /etc/sudoers.d/zavala-family.new`.
 
    Without it the deploy still succeeds, with a warning, and the family site
    keeps running the code it started with.
@@ -172,7 +217,10 @@ Back it up like `data/`. It is untracked in the checkout (and ignored by
 ## Everyday
 
 - **Someone new:** add their email to the Access policy. They appear in
-  `_people.json` on their first visit.
+  `_people.json` on their first visit. To spare them the "who are you in the
+  tree?" question, link their email to their person in Árbol → Administrar →
+  Vincular por correo before they come (it can be changed or removed there;
+  a link they or an admin later make in the tree itself wins).
 - **Someone leaves:** remove them from the Access policy. Their data stays.
 - **A new admin:** add the email to `FAMILY_ADMINS`, restart the service.
 - **Turn the site off:** `systemctl --user stop zavala-family-cloudflared.service`
@@ -183,7 +231,7 @@ Back it up like `data/`. It is untracked in the checkout (and ignored by
 
 ## For developers
 
-- Code: `vps/family-site.js` (routes, people, settings, static list),
+- Code: `vps/family-site.js` (routes, people, settings, email links, static list),
   `vps/cf-access.js` (JWT), `vps/kids-store.js` (sync storage, shared with
   the household server).
 - The catalog of apps the site can offer is `CATALOG` in
@@ -195,5 +243,12 @@ Back it up like `data/`. It is untracked in the checkout (and ignored by
   `js/nav.js` (home is `/`), `js/pwa.js` (no service worker),
   `js/timer.js` and `js/off-hours.js` (off), `js/familia.js` (the hub).
 - Tests: `tests/unit/cf-access.spec.js`, `tests/unit/family-site-server.spec.js`,
-  `tests/unit/kids-store.spec.js`, `tests/e2e/familia.spec.js`.
+  `tests/unit/kids-store.spec.js`, `tests/e2e/familia.spec.js`,
+  `tests/e2e/arbol-family.spec.js`.
   `tests/helpers/fake-access.js` stands in for Cloudflare Access.
+- Árbol's "who am I" (`meId()` in `js/arbol.js`): the tree's own link
+  (`cfg.map[<person id>]`) first; on this site, while there is none, the
+  admin's email link (`treeId`) if that person is in the tree. The email link
+  is not copied into the tree: that would push the whole tree as the person
+  on their first visit, just to repeat what the server knows, and a changed
+  or removed email link would no longer take effect.

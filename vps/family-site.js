@@ -21,7 +21,8 @@
        shared items of an enabled catalog app (the tree's pieces in
        _household). Deleting the whole tree, changing the settings and
        deleting someone else's photo or recording are for admins
-       (FAMILY_ADMINS). Reads are open to everyone signed in (shared stats).
+       (FAMILY_ADMINS), and so are the email -> tree person links
+       (_links.json): only admins see them, each person gets only their own. Reads are open to everyone signed in (shared stats).
      - Static files: an exact list, worked out at start from the hub page
        and the catalog pages' own <script>/<link> tags (js/, css/, icons/
        only). No directory listings, no dotfiles, nothing from vps/ or
@@ -222,6 +223,52 @@ function ownersStore(dataDir) {
   };
 }
 
+// Admins' links from an email to a person in the tree, made before that
+// person ever signs in, so the tree starts from them on their first visit.
+// Only admins see the list; a person gets only their own link (treeId in
+// /api/me and the page's zs-family meta).
+const TREE_ID = /^[A-Za-z0-9_-]{1,40}$/;
+const MAX_LINKS = 500;
+function linksStore(dataDir) {
+  const file = path.join(dataDir, '_links.json');
+  let db = null;
+  function load() {
+    if (db) return db;
+    const d = readJson(file, null);
+    db = { v: 1, links: {} };
+    if (isPlainObject(d) && isPlainObject(d.links)) {
+      for (const e of Object.keys(d.links)) {
+        const l = d.links[e];
+        if (access.normEmail(e) === e && isPlainObject(l) && typeof l.treeId === 'string' && TREE_ID.test(l.treeId)) {
+          db.links[e] = { treeId: l.treeId, at: typeof l.at === 'string' ? l.at : '' };
+        }
+      }
+    }
+    return db;
+  }
+  function get(email) { const l = load().links[email]; return l ? l.treeId : null; }
+  function all() {
+    const d = load();
+    return Object.keys(d.links).sort().map(email => ({ email, treeId: d.links[email].treeId, at: d.links[email].at }));
+  }
+  // Returns { ok } or { error }. A null/'' treeId removes the link.
+  function set(rawEmail, treeId) {
+    const email = access.normEmail(rawEmail);
+    if (!email) return { error: 'that is not an email address' };
+    const d = load();
+    if (treeId === null || treeId === '') {
+      if (d.links[email]) { delete d.links[email]; writeJson(file, d); }
+      return { ok: true };
+    }
+    if (typeof treeId !== 'string' || !TREE_ID.test(treeId)) return { error: 'bad tree person' };
+    if (!d.links[email] && Object.keys(d.links).length >= MAX_LINKS) return { error: 'at most ' + MAX_LINKS + ' links' };
+    d.links[email] = { treeId, at: new Date().toISOString() };
+    writeJson(file, d);
+    return { ok: true };
+  }
+  return { get, all, set };
+}
+
 // ---------------------------------------------------------------
 // Static files: an exact list
 // ---------------------------------------------------------------
@@ -299,6 +346,7 @@ function createHandler(opts) {
   const people = peopleStore(dataDir);
   const config = configStore(dataDir);
   const owners = ownersStore(dataDir);
+  const links = linksStore(dataDir);
   const files = staticIndex(rootDir);
   const fileHandlers = familyFiles.handlers(familyFiles.create(dataDir));
   const history = { dir: path.join(dataDir, '.history'), keep: 10 };
@@ -306,7 +354,10 @@ function createHandler(opts) {
 
   function meOf(email) {
     const p = people.touch(email);
-    return { id: p.id, name: p.name, named: !!p.named, lang: LANGS.includes(p.lang) ? p.lang : 'es', email, isAdmin: admins.has(email) };
+    const me = { id: p.id, name: p.name, named: !!p.named, lang: LANGS.includes(p.lang) ? p.lang : 'es', email, isAdmin: admins.has(email) };
+    const treeId = links.get(email);
+    if (treeId) me.treeId = treeId;
+    return me;
   }
 
   function sharedItemApp(item) {
@@ -325,7 +376,7 @@ function createHandler(opts) {
     res.statusCode = 200;
     res.setHeader('Content-Type', MIME[path.extname(e.file)] || 'application/octet-stream');
     if (e.html) {
-      const body = Buffer.from(injectPage(fs.readFileSync(e.file, 'utf8'), { id: me.id, name: me.name, named: me.named, lang: me.lang, isAdmin: me.isAdmin }), 'utf8');
+      const body = Buffer.from(injectPage(fs.readFileSync(e.file, 'utf8'), { id: me.id, name: me.name, named: me.named, lang: me.lang, isAdmin: me.isAdmin, treeId: me.treeId }), 'utf8');
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Permissions-Policy', 'microphone=(self), camera=(), geolocation=()');
       res.setHeader('Content-Length', body.length);
@@ -376,6 +427,21 @@ function createHandler(opts) {
         : { id: p.id, name: p.name });
       list.sort((x, y) => x.name.localeCompare(y.name, 'es'));
       return send(res, 200, { people: list });
+    }
+
+    // email -> tree person, set by an admin before someone's first visit
+    if (a === 'family' && n === 3 && b === 'links') {
+      if (method !== 'GET' && method !== 'PUT') return send(res, 405, { error: 'method not allowed' });
+      if (!me.isAdmin) return send(res, 403, { error: 'only an admin can see or change the links' });
+      if (method === 'PUT') {
+        const r = await readJsonBody(req);
+        if (r.error) return send(res, r.error, { error: 'bad request' });
+        if (!isPlainObject(r.body) || r.body.treeId === undefined) return send(res, 400, { error: 'send { email, treeId } (treeId null removes the link)' });
+        const out = links.set(r.body.email, r.body.treeId);
+        if (out.error) return send(res, 400, { error: out.error });
+        log('[family] a tree link changed by ' + me.id);
+      }
+      return send(res, 200, { links: links.all() });
     }
 
     if (a === 'family' && n === 3 && b === 'config') {

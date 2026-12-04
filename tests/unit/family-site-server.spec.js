@@ -104,7 +104,7 @@ test('without a valid Cloudflare Access login every request is refused, static f
 });
 
 test('only the hub, enabled app pages and the files they load are served', async () => {
-  for (const u of ['/', '/familia.html', '/arbol-familiar.html', '/js/auth.js?v=30', '/js/familia.js', '/css/familia.css', '/css/zs-theme.css', '/js/arbol.js', '/css/arbol.css']) {
+  for (const u of ['/', '/familia.html', '/arbol-familiar.html', '/js/auth.js?v=31', '/js/familia.js', '/css/familia.css', '/css/zs-theme.css', '/js/arbol.js', '/css/arbol.css']) {
     const r = await req('GET', u, { as: UNCLE });
     expect(r.status, u).toBe(200);
     expect(r.headers.get('x-content-type-options')).toBe('nosniff');
@@ -297,4 +297,80 @@ test('photos and recordings: anyone adds; the one who added it, or an admin, del
   const html = await req('PUT', '/api/files/arbol/' + id(3), { as: UNCLE, body: Buffer.from('<html><script>alert(1)</script></html>'), headers: { 'content-type': 'image/jpeg' } });
   expect(html.status).toBe(415);
   expect((await req('GET', '/api/files/arbol/not-an-id', { as: UNCLE })).status).toBe(400);
+});
+
+test('email links to the tree: only admins see or change them; each person gets only their own', async () => {
+  const NIECE = 'sobrina.sofia@example.com';
+  const links = async (as) => (await req('GET', '/api/family/links', { as })).json();
+  // not for everyone: no list, no changes, and no email anywhere in the answer
+  for (const as of [UNCLE, COUSIN]) {
+    const g = await req('GET', '/api/family/links', { as });
+    expect(g.status).toBe(403);
+    expect(await g.text()).not.toContain('@');
+    expect((await req('PUT', '/api/family/links', { as, body: { email: as, treeId: 'I12' } })).status).toBe(403);
+  }
+  expect(await links(ADMIN)).toEqual({ links: [] });
+
+  // an admin links someone who has never signed in; the email is tidied like a login's
+  let r = await req('PUT', '/api/family/links', { as: ADMIN, body: { email: '  Sobrina.Sofia@Example.COM ', treeId: 'I12' } });
+  expect(r.status).toBe(200);
+  expect((await r.json()).links).toEqual([expect.objectContaining({ email: NIECE, treeId: 'I12' })]);
+  // which makes nobody new
+  expect((await (await req('GET', '/api/family/people', { as: ADMIN })).json()).people.some(p => p.email === NIECE)).toBe(false);
+
+  // the email rule is the login's; a tree id is a short plain word
+  for (const email of ['no-at-sign', 'two words@example.com', 'a@b@c d', 'x'.repeat(250) + '@example.com', 42, null, undefined]) {
+    expect((await req('PUT', '/api/family/links', { as: ADMIN, body: { email, treeId: 'I12' } })).status, String(email)).toBe(400);
+  }
+  for (const treeId of ['../I12', 'I 12', 'I12/x', '<b>', 'x'.repeat(41), 12, true, {}, undefined]) {
+    expect((await req('PUT', '/api/family/links', { as: ADMIN, body: { email: NIECE, treeId } })).status, String(treeId)).toBe(400);
+  }
+  expect((await req('PUT', '/api/family/links', { as: ADMIN, body: 'email=x', headers: { 'content-type': 'text/plain' } })).status).toBe(415);
+  expect((await req('PUT', '/api/family/links', { as: ADMIN, body: [] })).status).toBe(400);
+  expect((await req('DELETE', '/api/family/links', { as: ADMIN })).status).toBe(405);
+  expect((await links(ADMIN)).links).toEqual([expect.objectContaining({ email: NIECE, treeId: 'I12' })]);
+
+  // a signed-in person's link reaches them, and only them: /api/me and their pages
+  await req('PUT', '/api/family/links', { as: ADMIN, body: { email: UNCLE, treeId: 'I22' } });
+  expect(await me(UNCLE)).toMatchObject({ email: UNCLE, treeId: 'I22' });
+  expect((await me(COUSIN)).treeId).toBeUndefined();
+  const mine = await (await req('GET', '/arbol-familiar.html', { as: UNCLE })).text();
+  expect(mine).toContain('&quot;treeId&quot;:&quot;I22&quot;');
+  for (const e of [UNCLE, NIECE, ADMIN]) expect(mine).not.toContain(e);
+  const theirs = await (await req('GET', '/', { as: COUSIN })).text();
+  expect(theirs).not.toContain('treeId');
+  expect(theirs).not.toContain('I22');
+  // the people list stays email-free for members, and the log never names an email
+  expect(JSON.stringify((await (await req('GET', '/api/family/people', { as: COUSIN })).json()))).not.toContain('@');
+  expect(logs.filter(l => /link/.test(l)).join('\n')).not.toContain('@');
+  // the file is data, never a page
+  expect((await req('GET', '/data-family/_links.json', { as: ADMIN })).status).toBe(404);
+  expect((await raw('GET', '/_links.json', ADMIN)).status).toBe(404);
+  expect(JSON.parse(fs.readFileSync(path.join(dataDir, '_links.json'), 'utf8')).links[UNCLE].treeId).toBe('I22');
+
+  // relinking replaces; null (or '') removes
+  await req('PUT', '/api/family/links', { as: ADMIN, body: { email: UNCLE, treeId: 'I15' } });
+  expect((await me(UNCLE)).treeId).toBe('I15');
+  expect((await req('PUT', '/api/family/links', { as: ADMIN, body: { email: UNCLE, treeId: null } })).status).toBe(200);
+  expect((await me(UNCLE)).treeId).toBeUndefined();
+  expect(await (await req('GET', '/', { as: UNCLE })).text()).not.toContain('treeId');
+  await req('PUT', '/api/family/links', { as: ADMIN, body: { email: NIECE, treeId: '' } });
+  expect(await links(ADMIN)).toEqual({ links: [] });
+});
+
+test('email links: at most 500', async () => {
+  const email = (i) => 'primo' + i + '@example.com';
+  for (let i = 0; i < 500; i += 50) {
+    const batch = [];
+    for (let j = i; j < i + 50; j++) batch.push(req('PUT', '/api/family/links', { as: ADMIN, body: { email: email(j), treeId: 'I' + j } }));
+    for (const r of await Promise.all(batch)) expect(r.status).toBe(200);
+  }
+  expect((await (await req('GET', '/api/family/links', { as: ADMIN })).json()).links).toHaveLength(500);
+  const full = await req('PUT', '/api/family/links', { as: ADMIN, body: { email: 'one.more@example.com', treeId: 'I1' } });
+  expect(full.status).toBe(400);
+  expect((await full.json()).error).toMatch(/500/);
+  // changing or removing one still works, and frees a place
+  expect((await req('PUT', '/api/family/links', { as: ADMIN, body: { email: email(7), treeId: 'I8' } })).status).toBe(200);
+  expect((await req('PUT', '/api/family/links', { as: ADMIN, body: { email: email(7), treeId: null } })).status).toBe(200);
+  expect((await req('PUT', '/api/family/links', { as: ADMIN, body: { email: 'one.more@example.com', treeId: 'I1' } })).status).toBe(200);
 });
