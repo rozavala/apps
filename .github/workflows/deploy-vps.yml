@@ -47,8 +47,6 @@ jobs:
             sudo systemctl restart zavala-sync.service
             # The family site, once it is installed (vps/FAMILY_SITE.md). Not installed yet,
             # or no sudoers entry for it: a warning, never a failed deploy.
-            if systemctl cat zavala-family.service >/dev/null 2>&1; then
-              sudo -n systemctl restart zavala-family.service || echo "::warning::could not restart zavala-family.service (sudoers entry missing?)"
-            else
-              echo "zavala-family.service is not installed; skipping"
-            fi
+            # One line on purpose: script_stop checks $? after every line, so a multi-line
+            # if/else exits 1 on the `else` line when the unit is missing (#688's first deploy).
+            if systemctl cat zavala-family.service >/dev/null 2>&1; then sudo -n systemctl restart zavala-family.service || echo "::warning::could not restart zavala-family.service (sudoers entry missing?)"; else echo "zavala-family.service is not installed; skipping"; fi
