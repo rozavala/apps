@@ -8,6 +8,8 @@
    - Does NOT run on index.html (hub has its own nav)
    - Does NOT run on little-maestro.html (LM has its own header)
    - On all other app pages: creates nav inside .app container
+   - On the extended-family site (apps.rozavala.com): home is the
+     family hub (/), never index.html
    - If no user is logged in, redirects to index.html — EXCEPT on
      pages that declare themselves household-scoped with
      <body data-household>. The shopping list and the weekly menu are
@@ -59,8 +61,50 @@
     appContainer.prepend(nav);
   }
 
+  // The extended-family site (js/auth.js): home is its hub page, the
+  // badge shows the signed-in person (an initial, no star count).
+  function _renderFamilyNav() {
+    var appContainer = document.querySelector('.app') || document.body;
+    if (document.getElementById('zs-nav')) return;
+    var T = typeof zsT === 'function' ? zsT : function(es) { return es; };
+
+    var nav = document.createElement('div');
+    nav.id = 'zs-nav';
+
+    var homeBtn = document.createElement('a');
+    homeBtn.className = 'home-btn';
+    homeBtn.href = '/';
+    homeBtn.title = T('Volver al inicio de la familia', 'Back to the family home');
+    homeBtn.setAttribute('aria-label', homeBtn.title);
+    homeBtn.textContent = '\u2190';
+    nav.appendChild(homeBtn);
+
+    var user = getActiveUser();
+    if (user) {
+      var badge = document.createElement('div');
+      badge.className = 'user-badge';
+      badge.id = 'userBadge';
+      var avatar = document.createElement('div');
+      avatar.className = 'user-badge-avatar';
+      avatar.id = 'ubAvatar';
+      avatar.textContent = user.avatar;
+      avatar.style.background = '#2C6B4122';
+      avatar.style.borderColor = '#2C6B41';
+      avatar.style.color = '#2C6B41';
+      avatar.style.fontWeight = '800';
+      var nameSpan = document.createElement('span');
+      nameSpan.id = 'ubName';
+      nameSpan.textContent = user.name;
+      badge.appendChild(avatar);
+      badge.appendChild(nameSpan);
+      nav.appendChild(badge);
+    }
+    appContainer.prepend(nav);
+  }
+
   function renderNav() {
     if (shouldSkip()) return;
+    if (typeof zsFamilySite === 'function' && zsFamilySite()) { _renderFamilyNav(); return; }
     if (typeof getActiveUser !== 'function') {
       console.warn('[nav.js] getActiveUser not found. Is auth.js loaded?');
       return;

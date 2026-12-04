@@ -26,6 +26,18 @@
 
    Everything the file says is UNTRUSTED text: it is only ever drawn through
    esc() or as SVG text, never as markup.
+
+   On the extended-family site (apps.rozavala.com, js/auth.js) the reader is
+   a grown-up signed in with their own Google account, and the tree is the
+   extended family's own (its own server). There:
+     - no PIN: a family admin (FAMILY_ADMINS) opens the 🔒 area directly;
+       everyone else never sees it;
+     - anyone adds photos, documents and voice notes, and may delete what
+       they added themselves; an admin may delete anything;
+     - importing a GEDCOM file, linking people, the privacy switches and
+       deleting the tree are for admins (the server refuses an emptied tree
+       from anyone else);
+     - each person says which one they are in the tree themselves.
    ================================================================ */
 var Arbol = (function() {
   'use strict';
@@ -34,6 +46,11 @@ var Arbol = (function() {
   var PREFIX = 'zs_arbol_';
 
   var root = null, user = null, age = 8, tier = 'intermediate', kidKey = '';
+  // the extended-family site: no PIN, admins manage, everyone adds (see above)
+  var FAM = typeof zsFamilySite === 'function' && zsFamilySite();
+  function famAdmin() { return FAM && !!(user && user.isAdmin); }
+  // the kids' words on the household site, the family's on the family site
+  function K(es, en, fes, fen) { return FAM ? T(fes, fen) : T(es, en); }
   var tree = null, treeTs = 0, idx = null, livingSet = null, vcache = {}, ccache = {};
   var ready = false, staleTree = false, syncing = null;
   var data = null;
@@ -229,7 +246,8 @@ var Arbol = (function() {
     return '<div class="ar-bar"><button class="ar-back" data-act="back" aria-label="' + esc(T('Volver', 'Back')) + '">← ' + esc(label || T('Volver', 'Back')) + '</button></div>';
   }
   function parentBtn() {
-    return '<div class="ar-foot"><button class="ar-lock" data-act="parent">🔒 ' + esc(T('Para papás', 'For parents')) + '</button></div>';
+    if (FAM && !famAdmin()) return '';
+    return '<div class="ar-foot"><button class="ar-lock" data-act="parent">🔒 ' + esc(K('Para papás', 'For parents', 'Administrar', 'Manage')) + '</button></div>';
   }
 
   function render() {
@@ -275,18 +293,39 @@ var Arbol = (function() {
   // Home and the empty states
   // ---------------------------------------------------------------
   function viewNoUser() {
+    if (FAM) return head() + '<div class="ar-empty">' + Art.hero(380) +
+      '<p>' + esc(T('No pudimos saber quién eres. Vuelve al inicio de la familia y entra otra vez.', 'We could not tell who you are. Go back to the family home and sign in again.')) + '</p>' +
+      '<p><a class="ar-btn" href="/">' + esc(T('Ir al inicio', 'Go to the family home')) + '</a></p></div>';
     return head() + '<div class="ar-empty">' + Art.hero(380) +
       '<p>' + esc(T('Entra con tu perfil desde el inicio para ver el árbol de tu familia.', 'Sign in from the home page to see your family tree.')) + '</p></div>' + parentBtn();
   }
   function viewEmpty() {
+    if (FAM) return head() + '<div class="ar-empty">' + Art.hero(380) +
+      '<h2>' + esc(T('Muy pronto: ¡el árbol de la familia!', 'Coming soon: the family tree!')) + '</h2>' +
+      '<p>' + esc(T('Todavía no hay un árbol. Un administrador de la familia lo puede subir desde un archivo GEDCOM.', 'There is no tree yet. A family admin can add it from a GEDCOM file.')) + '</p></div>' + parentBtn();
     return head() + '<div class="ar-empty">' + Art.hero(380) +
       '<h2>' + esc(T('Muy pronto: ¡el árbol de tu familia!', 'Coming soon: your family tree!')) + '</h2>' +
       '<p>' + esc(T('Pídele a un adulto que prepare el árbol. Después podrás conocer a tus abuelos y a toda la familia.', 'Ask a grown-up to set up the tree. Then you can meet your grandparents and the whole family.')) + '</p></div>' + parentBtn();
   }
   function viewUnlinked() {
+    if (FAM) return head() + '<div class="ar-empty">' + Art.hero(380) +
+      '<h2>' + esc(T('¿Quién eres tú en el árbol?', 'Which one are you in the tree?')) + '</h2>' +
+      '<p>' + esc(T('Busca tu nombre y tócalo. Así el árbol empieza en ti.', 'Search for your name and tap it. Then the tree starts from you.')) + '</p>' +
+      '<label class="ar-lbl" for="ar-meq">' + esc(T('Buscar en el árbol', 'Search the tree')) + '</label>' +
+      '<input id="ar-meq" class="ar-kq" type="search" autocomplete="off" value="' + esc(st.meq || '') + '" placeholder="' + esc(T('Tu nombre…', 'Your name…')) + '">' +
+      '<div class="ar-kres" id="ar-meres">' + meResults() + '</div></div>' + parentBtn();
     return head() + '<div class="ar-empty">' + Art.hero(380) +
       '<h2>' + esc(T('¿Dónde estás tú en el árbol?', 'Where are you in the tree?')) + '</h2>' +
       '<p>' + esc(T('Un adulto tiene que decir cuál eres tú en el árbol. ¡Pídeselo!', 'A grown-up needs to say which one is you in the tree. Ask them!')) + '</p></div>' + parentBtn();
+  }
+
+  // The family site: the people a search for "me" finds, as this reader may see them.
+  function meResults() {
+    var q = st.meq || '';
+    if (!q || !tree) return '';
+    return Store.search(tree, q, { cfg: famAdmin() ? { living: 1, notes: 0 } : tree.cfg, living: livingSet, lang: dl(), limit: 8 }).map(function(r) {
+      return '<button class="ar-kpick" data-act="linkme" data-id="' + esc(r.id) + '"><b>' + esc(r.name) + '</b><small>' + esc((r.years ? r.years + ' · ' : '') + (r.birthPlace || '')) + '</small></button>';
+    }).join('');
   }
 
   function ancestorStats() {
@@ -605,7 +644,7 @@ var Arbol = (function() {
     if (!list.length) return '';
     var tiles = list.map(function(f) {
       var title = f.t || (Files.isImage(f) ? T('Foto', 'Photo') : T('Documento', 'Document'));
-      var lock = parentOk && !kidFiles(id).some(function(k) { return k.id === f.id; }) ? '<i class="ar-flock" title="' + esc(T('Solo papás', 'Parents only')) + '">🔒</i>' : '';
+      var lock = parentOk && !kidFiles(id).some(function(k) { return k.id === f.id; }) ? '<i class="ar-flock" title="' + esc(K('Solo papás', 'Parents only', 'Solo administradores', 'Admins only')) + '">🔒</i>' : '';
       if (Files.isImage(f)) {
         return '<button class="ar-ftile" data-act="fileview" data-fid="' + esc(f.id) + '"><img src="' + esc(Files.url(f.th || f.id)) + '" alt="' + esc(title) + '" loading="lazy" onerror="this.classList.add(\'ar-fbroken\')">' + lock + '<span>' + esc(title) + '</span></button>';
       }
@@ -622,23 +661,24 @@ var Arbol = (function() {
       '<img src="' + esc(Files.url(f.id)) + '" alt="' + esc(f.t || '') + '">' + (f.t ? '<p>' + esc(f.t) + '</p>' : '') + '</div>';
   }
   function parentFiles(id) {
+    if (!parentOk && FAM) return famAddPanel(id);
     if (!parentOk) return '<div class="ar-fadd"><button class="ar-btn alt" data-act="fileunlock">🔒 ' + esc(T('Agregar fotos o documentos', 'Add photos or documents')) + '</button></div>';
     var U = st.fup || {}, list = Files.list(tree, id);
     var rows = list.map(function(f) {
       return '<li><span class="ar-fname">' + (Files.isImage(f) ? '🖼️ ' : '📄 ') + esc(f.t || T('(sin título)', '(no title)')) + ' <small>' + Math.max(1, Math.round((f.size || 0) / 1024)) + ' KB</small></span>' +
-        '<label class="ar-chk sm"><input type="checkbox" class="ar-fkids" data-fid="' + esc(f.id) + '"' + (f.kids ? ' checked' : '') + '> <span>' + esc(T('Los niños lo ven', 'Kids can see it')) + '</span></label>' +
+        '<label class="ar-chk sm"><input type="checkbox" class="ar-fkids" data-fid="' + esc(f.id) + '"' + (f.kids ? ' checked' : '') + '> <span>' + esc(K('Los niños lo ven', 'Kids can see it', 'Todos lo ven', 'Everyone can see it')) + '</span></label>' +
         (Files.isImage(f) ? '<button class="ar-link" data-act="facepick" data-fid="' + esc(f.id) + '">😊 ' + esc(isFaceOf(id, f.id) ? T('Cambiar la cara', 'Change the face') : T('Usar para la cara', 'Use for the face')) + '</button>' : '') +
         '<button class="ar-link" data-act="filedel" data-fid="' + esc(f.id) + '">' + esc(T('Borrar', 'Delete')) + '</button></li>';
     }).join('');
     var face = tree.P[id] && tree.P[id].a && tree.P[id].a.face;
     if (face) rows += '<li class="ar-faceRow"><img class="ar-portrait ar-face" src="' + esc(Files.url(face.id)) + '" width="44" height="44" alt=""><span class="ar-fname">' + esc(T('Su cara en el árbol', 'Their face in the tree')) + '</span>' +
       '<button class="ar-link" data-act="facedel">' + esc(T('Quitar la cara', 'Remove the face')) + '</button></li>';
-    return '<section class="ar-psec ar-fpanel"><h3>🔒 ' + esc(T('Fotos, documentos y grabaciones (papás)', 'Photos, documents and recordings (parents)')) + '</h3>' +
+    return '<section class="ar-psec ar-fpanel"><h3>🔒 ' + esc(K('Fotos, documentos y grabaciones (papás)', 'Photos, documents and recordings (parents)', 'Fotos, documentos y grabaciones (administrar)', 'Photos, documents and recordings (manage)')) + '</h3>' +
       (rows ? '<ul class="ar-flist">' + rows + '</ul>' : '') + parentVoices(id) +
       '<label class="ar-lbl" for="ar-ftitle">' + esc(T('Título (por ejemplo: Acta de matrimonio, Bautizo 1932)', 'Title (for example: Marriage record, Baptism 1932)')) + '</label>' +
       '<input id="ar-ftitle" type="text" maxlength="80" autocomplete="off">' +
-      '<label class="ar-chk"><input type="checkbox" id="ar-fkidsnew" checked> <span>' + esc(T('Los niños pueden verlo', 'Kids can see it')) + '</span></label>' +
-      (livingSet[id] && !(tree.cfg && tree.cfg.living) ? '<p class="ar-note">' + esc(T('Esta persona parece estar viva: los niños no ven sus archivos mientras los datos de personas vivas estén protegidos.', 'This person looks to be living: the kids do not see their files while living relatives are protected.')) + '</p>' : '') +
+      '<label class="ar-chk"><input type="checkbox" id="ar-fkidsnew" checked> <span>' + esc(K('Los niños pueden verlo', 'Kids can see it', 'Todos pueden verlo', 'Everyone can see it')) + '</span></label>' +
+      (livingSet[id] && !(tree.cfg && tree.cfg.living) ? '<p class="ar-note">' + esc(K('Esta persona parece estar viva: los niños no ven sus archivos mientras los datos de personas vivas estén protegidos.', 'This person looks to be living: the kids do not see their files while living relatives are protected.', 'Esta persona parece estar viva: solo los administradores ven sus archivos mientras los datos de personas vivas estén protegidos.', 'This person looks to be living: only admins see their files while living relatives are protected.')) + '</p>' : '') +
       '<label class="ar-file"><span class="ar-btn"' + (U.busy ? ' aria-disabled="true"' : '') + '>📎 ' + esc(T('Elegir fotos, PDF o audio', 'Choose photos, PDFs or audio')) + '</span>' +
       '<input id="ar-fup" type="file" multiple accept="image/*,.heic,.heif,application/pdf,.pdf,audio/*,.m4a,.mp3"' + (U.busy ? ' disabled' : '') + ' aria-label="' + esc(T('Elegir fotos, PDF o audio', 'Choose photos, PDFs or audio')) + '"></label>' +
       (U.msg ? '<p class="' + (U.err ? 'ar-warn' : 'ar-ok') + '" role="status">' + esc(U.msg) + '</p>' : '') +
@@ -646,8 +686,29 @@ var Arbol = (function() {
       '<p class="ar-note">' + esc(T('También puedes subir una grabación que ya tengas (Notas de Voz del iPhone, .m4a o .mp3): queda en «Su voz».', 'You can also upload a recording you already have (iPhone Voice Memos, .m4a or .mp3): it goes to “Their voice”.')) + '</p>' +
       '<p class="ar-note">' + esc(T('¿Las fotos están en Google Fotos? En la app de Google Fotos, abre la foto, toca Compartir y luego «Guardar en el dispositivo». Después elígela aquí desde la fototeca.', 'Photos in Google Photos? In the Google Photos app, open the photo, tap Share, then “Save to device”. Then choose it here from the photo library.')) + '</p>' +
       '<p class="ar-note">' + esc(T('Para mostrar su cara en el árbol: sube una foto y toca «Usar para la cara».', 'To show their face in the tree: upload a photo and tap “Use for the face”.')) + '</p>' +
-      '<button class="ar-link" data-act="parentdone">🔓 ' + esc(T('Listo: salir del modo papás', 'Done: leave parent mode')) + '</button>' +
+      '<button class="ar-link" data-act="parentdone">🔓 ' + esc(K('Listo: salir del modo papás', 'Done: leave parent mode', 'Listo: salir de administrar', 'Done: stop managing')) + '</button>' +
       '</section>';
+  }
+  // The family site, for everyone who is not an admin: add photos, documents and
+  // recordings, and delete what you added yourself.
+  function famAddPanel(id) {
+    var U = st.fup;
+    if (!U) return '<div class="ar-fadd"><button class="ar-btn alt" data-act="fileadd">📎 ' + esc(T('Agregar fotos, documentos o grabaciones', 'Add photos, documents or recordings')) + '</button></div>';
+    var mine = Files.list(tree, id).filter(function(f) { return f.by && f.by === kidKey; });
+    var rows = mine.map(function(f) {
+      return '<li><span class="ar-fname">' + (Files.isImage(f) ? '🖼️ ' : '📄 ') + esc(f.t || T('(sin título)', '(no title)')) + '</span>' +
+        '<button class="ar-link" data-act="filedel" data-fid="' + esc(f.id) + '">' + esc(T('Borrar', 'Delete')) + '</button></li>';
+    }).join('');
+    return '<section class="ar-psec ar-fpanel"><h3>📎 ' + esc(T('Agregar fotos, documentos o grabaciones', 'Add photos, documents or recordings')) + '</h3>' +
+      (rows ? '<p class="ar-note">' + esc(T('Lo que agregaste tú:', 'What you added:')) + '</p><ul class="ar-flist">' + rows + '</ul>' : '') +
+      '<label class="ar-lbl" for="ar-ftitle">' + esc(T('Título (por ejemplo: Acta de matrimonio, Bautizo 1932)', 'Title (for example: Marriage record, Baptism 1932)')) + '</label>' +
+      '<input id="ar-ftitle" type="text" maxlength="80" autocomplete="off">' +
+      '<label class="ar-file"><span class="ar-btn"' + (U.busy ? ' aria-disabled="true"' : '') + '>📎 ' + esc(T('Elegir fotos, PDF o audio', 'Choose photos, PDFs or audio')) + '</span>' +
+      '<input id="ar-fup" type="file" multiple accept="image/*,.heic,.heif,application/pdf,.pdf,audio/*,.m4a,.mp3"' + (U.busy ? ' disabled' : '') + ' aria-label="' + esc(T('Elegir fotos, PDF o audio', 'Choose photos, PDFs or audio')) + '"></label>' +
+      (U.msg ? '<p class="' + (U.err ? 'ar-warn' : 'ar-ok') + '" role="status">' + esc(U.msg) + '</p>' : '') +
+      '<p class="ar-note">' + esc(T('Fotos (JPEG, PNG, HEIC), documentos PDF y grabaciones (.m4a, .mp3), hasta 25 MB cada uno. Toda la familia los puede ver.', 'Photos (JPEG, PNG, HEIC), PDF documents and recordings (.m4a, .mp3), up to 25 MB each. The whole family can see them.')) + '</p>' +
+      (livingSet[id] && !(tree.cfg && tree.cfg.living) ? '<p class="ar-note">' + esc(T('Esta persona parece estar viva: sus archivos los ven solo los administradores, mientras los datos de personas vivas estén protegidos.', 'This person looks to be living: only admins see their files while living relatives are protected.')) + '</p>' : '') +
+      '<button class="ar-link" data-act="fileaddclose">' + esc(T('Listo', 'Done')) + '</button></section>';
   }
   function isFaceOf(id, fid) { var p = tree.P[id]; return !!(p && p.a && p.a.face && p.a.face.src === fid); }
 
@@ -721,7 +782,7 @@ var Arbol = (function() {
         st.fup = { busy: 1, msg: T('Subiendo ' + (i + 1) + ' de ' + files.length + '…', 'Uploading ' + (i + 1) + ' of ' + files.length + '…') }; render();
         var t = title ? (files.length > 1 ? title + ' (' + (i + 1) + ')' : title) : String(file.name || '').replace(/\.[a-z0-9]{2,5}$/i, '');
         if (!Files.typeOf(file) && Voice.typeOf(file)) {
-          return Voice.fromFile(file).then(function(take) { return Voice.upload(take, { t: t, kids: kids ? 1 : 0 }); }).then(function(entry) {
+          return Voice.fromFile(file).then(function(take) { return Voice.upload(take, FAM ? { t: t, kids: kids ? 1 : 0, by: kidKey, who: firstName() } : { t: t, kids: kids ? 1 : 0 }); }).then(function(entry) {
             if (addVoice(id, entry)) done++;
           }, function(e) {
             failed.push(String(file.name || '?').slice(0, 40) + ': ' + (e && e.message === 'size' ? T('más de 25 MB', 'over 25 MB') : T('no se pudo subir', 'could not be uploaded')));
@@ -732,6 +793,7 @@ var Arbol = (function() {
           if (!p) return;
           if (!p.a || typeof p.a !== 'object') p.a = {};
           if (!Array.isArray(p.a.files)) p.a.files = [];
+          if (FAM) entry.by = kidKey;     // the family site: who added it may delete it
           p.a.files.push(entry);
           done++;
         }, function(e) {
@@ -749,6 +811,7 @@ var Arbol = (function() {
   function deleteFile(id, fid) {
     var p = tree.P[id], list = p && p.a && Array.isArray(p.a.files) ? p.a.files : [], f = list.filter(function(x) { return x.id === fid; })[0];
     if (!f || typeof ZsDialog === 'undefined') return;
+    if (!parentOk && !(FAM && f.by && f.by === kidKey)) return;
     ZsDialog.confirm({ title: T('¿Borrar este archivo?', 'Delete this file?'), message: (f.t ? f.t + ' · ' : '') + T('Se borra del servidor de la familia.', 'It is deleted from the family server.'), confirmLabel: T('Borrar', 'Delete') }).then(function(yes) {
       if (!yes) return;
       Files.remove(f).then(function() {
@@ -775,6 +838,7 @@ var Arbol = (function() {
   function voiceEntry(id, vid) { return Voice.list(tree, id).filter(function(e) { return e.id === vid; })[0] || null; }
   function canRecord() { return !!user && (parentOk || !isLittle()); }
   function mayDelete(e) { return parentOk || (!!e.by && e.by === kidKey); }
+  function firstName() { return user ? String(user.name || '').split(' ')[0] : ''; }
   function shortDate(ts) {
     var d = new Date(ts || 0);
     if (!ts || isNaN(d.getTime())) return '';
@@ -818,10 +882,10 @@ var Arbol = (function() {
     var V0 = V(id), title = e.t || (V0 ? T('La voz de ' + V0.first, V0.first + '’s voice') : T('Grabación', 'Recording'));
     var meta = [Voice.fmt(e.dur)];
     if (!isLittle()) {
-      meta.push(e.who ? T('grabó ' + e.who, 'recorded by ' + e.who) : T('grabaron los papás', 'recorded by a parent'));
+      meta.push(e.who ? T('grabó ' + e.who, 'recorded by ' + e.who) : K('grabaron los papás', 'recorded by a parent', 'grabación de la familia', 'a family recording'));
       if (shortDate(e.ts)) meta.push(shortDate(e.ts));
     }
-    var lock = parentOk && e.kids === 0 ? '<i class="ar-flock" title="' + esc(T('Solo papás', 'Parents only')) + '">🔒</i>' : '';
+    var lock = parentOk && e.kids === 0 ? '<i class="ar-flock" title="' + esc(K('Solo papás', 'Parents only', 'Solo administradores', 'Admins only')) + '">🔒</i>' : '';
     var playing = Voice.Player.current() === e.id;
     return '<div class="ar-vnote' + (big ? ' big' : '') + (playing ? ' playing' : '') + '" data-vid="' + esc(e.id) + '" data-pid="' + esc(id) + '" style="--p:0">' +
       '<button class="ar-vplay" data-act="vplay" data-vid="' + esc(e.id) + '" aria-pressed="' + (playing ? 'true' : 'false') + '" aria-label="' + esc(T('Escuchar: ', 'Listen: ') + title) + '">' + playIcon() + '</button>' +
@@ -907,7 +971,7 @@ var Arbol = (function() {
         '<div class="ar-vbody"><span class="ar-vwave">' + waveSvg(tk.w, 'base') + waveSvg(tk.w, 'on') + '</span></div></div>' +
         '<label class="ar-lbl" for="ar-vtitle">' + esc(T('Título', 'Title')) + '</label>' +
         '<input id="ar-vtitle" type="text" maxlength="80" autocomplete="off" value="' + esc(title) + '"' + (busy ? ' disabled' : '') + '>' +
-        (parentOk ? '<label class="ar-chk"><input type="checkbox" id="ar-vkidsnew"' + (R.kids === 0 ? '' : ' checked') + '> <span>' + esc(T('Los niños pueden escucharlo', 'Kids can listen to it')) + '</span></label>' : '') +
+        (parentOk ? '<label class="ar-chk"><input type="checkbox" id="ar-vkidsnew"' + (R.kids === 0 ? '' : ' checked') + '> <span>' + esc(K('Los niños pueden escucharlo', 'Kids can listen to it', 'Todos pueden escucharlo', 'Everyone can listen to it')) + '</span></label>' : '') +
         '<div class="ar-actions"><button class="ar-btn" data-act="vsave"' + (busy ? ' disabled' : '') + '>' + esc(busy ? T('Guardando…', 'Saving…') : T('Guardar', 'Save')) + '</button>' +
         '<button class="ar-btn alt" data-act="vredo"' + (busy ? ' disabled' : '') + '>' + esc(T('Grabar otra vez', 'Record again')) + '</button></div>';
     }
@@ -1008,7 +1072,7 @@ var Arbol = (function() {
   }
   // the tree was deleted elsewhere while this screen was open: follow it, as a sync would
   function treeGone() {
-    return ArbolDB.clear().then(function() { treeTs = 0; st.rec = null; applyTree(null); render(); toast(T('Los papás borraron el árbol en otro aparato.', 'A parent deleted the tree on another device.')); });
+    return ArbolDB.clear().then(function() { treeTs = 0; st.rec = null; applyTree(null); render(); toast(K('Los papás borraron el árbol en otro aparato.', 'A parent deleted the tree on another device.', 'Un administrador borró el árbol.', 'An admin deleted the tree.')); });
   }
   function addVoice(pid, entry) {
     var p = tree && tree.P[pid];
@@ -1027,7 +1091,7 @@ var Arbol = (function() {
     if (!ArbolSync.online()) { R.err = T('Este aparato no está conectado al servidor de la familia. La grabación sigue aquí: conéctalo y toca Guardar.', 'This device is not connected to the family server. The recording is still here: connect it, then tap Save.'); render(); return; }
     Voice.Player.stop();
     R.phase = 'saving'; R.err = null; R.playing = false; render();
-    var me = kidKey && !parentOk ? kidKey : '', who = me && user ? String(user.name || '').split(' ')[0] : '';
+    var me = kidKey && (!parentOk || FAM) ? kidKey : '', who = me ? firstName() : '';
     var kids = parentOk ? R.kids : 1;
     // the file goes up once: a retry after a failed tree update reuses it (no orphan files on the server)
     var up = R.uploaded ? Promise.resolve(R.uploaded) : Voice.upload(R.take, { t: R.title, by: me, who: who, kids: kids }).then(function(e) { R.uploaded = e; return e; });
@@ -1139,7 +1203,7 @@ var Arbol = (function() {
     if (!list.length) return '';
     return '<h4 class="ar-h4">' + esc(T('Grabaciones', 'Recordings')) + '</h4><ul class="ar-flist">' + list.map(function(e) {
       return '<li><span class="ar-fname">🎙️ ' + esc(e.t || T('(sin título)', '(no title)')) + ' <small>' + esc(Voice.fmt(e.dur)) + (e.who ? ' · ' + esc(e.who) : '') + '</small></span>' +
-        '<label class="ar-chk sm"><input type="checkbox" class="ar-vkids" data-vid="' + esc(e.id) + '"' + (e.kids !== 0 ? ' checked' : '') + '> <span>' + esc(T('Los niños lo escuchan', 'Kids can hear it')) + '</span></label>' +
+        '<label class="ar-chk sm"><input type="checkbox" class="ar-vkids" data-vid="' + esc(e.id) + '"' + (e.kids !== 0 ? ' checked' : '') + '> <span>' + esc(K('Los niños lo escuchan', 'Kids can hear it', 'Todos lo escuchan', 'Everyone can hear it')) + '</span></label>' +
         '<button class="ar-link" data-act="vdel" data-vid="' + esc(e.id) + '">' + esc(T('Borrar', 'Delete')) + '</button></li>';
     }).join('') + '</ul>';
   }
@@ -1471,12 +1535,27 @@ var Arbol = (function() {
   var parentOk = false;
   function askParent(then) {
     if (parentOk) { then(); return; }
+    if (FAM) {        // the family site: no PIN; admins only
+      if (famAdmin()) { parentOk = true; loadPeople(); then(); }
+      else toast(T('Esto lo hace un administrador de la familia.', 'A family admin does this.'));
+      return;
+    }
     var pin = typeof getParentPin === 'function' ? getParentPin() : null;
     if (!pin || typeof ZsDialog === 'undefined') { parentOk = true; then(); return; }
     ZsDialog.prompt({ title: '🔑 ' + T('Para papás', 'For parents'), message: T('PIN de los papás', 'Parent PIN'), inputType: 'password', inputMode: 'numeric', confirmLabel: T('Entrar', 'Unlock') }).then(function(v) {
       if (v == null) return;
       if (String(v) === String(pin)) { parentOk = true; then(); } else toast(T('PIN incorrecto.', 'Wrong PIN.'));
     });
+  }
+
+  // The family site: everyone who has signed in, for "who is each person in the tree".
+  function loadPeople() {
+    if (!FAM || typeof fetch === 'undefined') return;
+    fetch('/api/family/people', { credentials: 'same-origin' }).then(function(r) { return r.ok ? r.json() : null; }).then(function(d) {
+      if (!d || !Array.isArray(d.people)) return;
+      st.people = d.people.filter(function(p) { return p && typeof p.id === 'string' && typeof p.name === 'string'; });
+      if (st.view === 'parents') render();
+    }).catch(function() {});
   }
 
   var FS_EXPORT = 'https://www.familysearch.org/innovate/export';
@@ -1497,7 +1576,7 @@ var Arbol = (function() {
   }
 
   function viewParents() {
-    var html = head(T('Árbol familiar · Para papás', 'Family Tree · For parents')) + backBar(T('Volver', 'Back'));
+    var html = head(K('Árbol familiar · Para papás', 'Family Tree · For parents', 'Árbol familiar · Administrar', 'Family Tree · Manage')) + backBar(T('Volver', 'Back'));
     if (!parentOk) return html + '<div class="ar-empty"><p>' + esc(T('Escribe el PIN de los papás.', 'Enter the parent PIN.')) + '</p><button class="ar-btn" data-act="parent">🔒 ' + esc(T('Entrar', 'Unlock')) + '</button></div>';
     var P = st.par || (st.par = {});
     var info = tree ? tree.imp : null, n = tree ? Object.keys(tree.P).filter(function(i) { return !tree.P[i].gone; }).length : 0;
@@ -1512,10 +1591,10 @@ var Arbol = (function() {
     html += importPreview();
     html += helpHtml() + '</section>';
     if (tree) {
-      html += '<section class="ar-psec"><h3>' + esc(T('2. ¿Quién es cada niño en el árbol?', '2. Who is each kid in the tree?')) + '</h3>' + kidsRows() + '</section>';
+      html += '<section class="ar-psec"><h3>' + esc(K('2. ¿Quién es cada niño en el árbol?', '2. Who is each kid in the tree?', '2. ¿Quién es cada persona en el árbol?', '2. Who is each person in the tree?')) + '</h3>' + kidsRows() + '</section>';
       html += '<section class="ar-psec"><h3>' + esc(T('3. Privacidad', '3. Privacy')) + '</h3>' +
-        '<label class="ar-chk"><input type="checkbox" id="ar-live" ' + (tree.cfg.living ? 'checked' : '') + '> <span><b>' + esc(T('Mostrar nombres completos y fechas exactas de personas vivas', 'Show full names and exact dates of living relatives')) + '</b><small>' + esc(T('Apagado: los niños ven solo el primer nombre, el año de nacimiento y el país.', 'Off: kids see a first name, the birth year and the country only.')) + '</small></span></label>' +
-        '<label class="ar-chk"><input type="checkbox" id="ar-notes" ' + (tree.cfg.notes ? 'checked' : '') + '> <span><b>' + esc(T('Mostrar las notas e historias del archivo a los niños', 'Show the file’s notes and stories to the kids')) + '</b><small>' + esc(T('Apagado por defecto: las notas pueden decir cualquier cosa. Nunca se muestran las de personas vivas, salvo que muestres también sus nombres.', 'Off by default: notes can say anything. Notes about living people are never shown unless their full names are shown too.')) + '</small></span></label>' +
+        '<label class="ar-chk"><input type="checkbox" id="ar-live" ' + (tree.cfg.living ? 'checked' : '') + '> <span><b>' + esc(T('Mostrar nombres completos y fechas exactas de personas vivas', 'Show full names and exact dates of living relatives')) + '</b><small>' + esc(K('Apagado: los niños ven solo el primer nombre, el año de nacimiento y el país.', 'Off: kids see a first name, the birth year and the country only.', 'Apagado: la familia ve solo el primer nombre, el año de nacimiento y el país (los administradores lo ven todo).', 'Off: the family sees a first name, the birth year and the country only (admins see everything).')) + '</small></span></label>' +
+        '<label class="ar-chk"><input type="checkbox" id="ar-notes" ' + (tree.cfg.notes ? 'checked' : '') + '> <span><b>' + esc(K('Mostrar las notas e historias del archivo a los niños', 'Show the file’s notes and stories to the kids', 'Mostrar las notas e historias del archivo a la familia', 'Show the file’s notes and stories to the family')) + '</b><small>' + esc(T('Apagado por defecto: las notas pueden decir cualquier cosa. Nunca se muestran las de personas vivas, salvo que muestres también sus nombres.', 'Off by default: notes can say anything. Notes about living people are never shown unless their full names are shown too.')) + '</small></span></label>' +
         '</section>';
       html += '<section class="ar-psec"><h3>' + esc(T('4. Quitar el árbol', '4. Remove the tree')) + '</h3><button class="ar-btn danger" data-act="removetree">' + esc(T('Borrar el árbol de este aparato y del servidor', 'Delete the tree from this device and the server')) + '</button></section>';
     }
@@ -1540,10 +1619,11 @@ var Arbol = (function() {
   }
 
   function kidsRows() {
-    var profiles = typeof getProfiles === 'function' ? getProfiles() : [];
-    if (!profiles.length) return '<p>' + esc(T('No hay perfiles de niños.', 'There are no kid profiles.')) + '</p>';
+    var profiles = FAM ? (st.people || []).map(function(p) { return { name: p.name, key: p.id, avatar: p.name.charAt(0).toUpperCase() }; })
+      : typeof getProfiles === 'function' ? getProfiles() : [];
+    if (!profiles.length) return '<p>' + esc(K('No hay perfiles de niños.', 'There are no kid profiles.', 'Todavía no ha entrado nadie.', 'Nobody has signed in yet.')) + '</p>';
     return profiles.map(function(p) {
-      var key = p.name.toLowerCase().replace(/\s+/g, '_'), pid = tree.cfg.map[key], ok = pid && tree.P[pid] && !tree.P[pid].gone, v = ok ? VP(pid) : null;
+      var key = p.key || p.name.toLowerCase().replace(/\s+/g, '_'), pid = tree.cfg.map[key], ok = pid && tree.P[pid] && !tree.P[pid].gone, v = ok ? VP(pid) : null;
       var q = st.pq[key] || '';
       var results = '';
       if (q) results = Store.search(tree, q, { cfg: { living: 1, notes: 0 }, living: livingSet, lang: dl(), limit: 8 }).map(function(r) { return personPick(key, r); }).join('');
@@ -1565,7 +1645,7 @@ var Arbol = (function() {
       if (tree.P[id].gone || !livingSet[id]) continue;
       v = VP(id);
       if (Store.norm(v.first) !== first) continue;
-      if (v.birthYear != null && nowYear() - v.birthYear > 25) continue;
+      if (!FAM && v.birthYear != null && nowYear() - v.birthYear > 25) continue;
       out.push(v);
       if (out.length >= 4) break;
     }
@@ -1682,6 +1762,14 @@ var Arbol = (function() {
       case 'facedel': removeFace(st.pid); break;
       case 'parentdone': parentOk = false; st.fup = null; st.fview = null; render(); break;
       case 'fileunlock': askParent(function() { st.fup = null; render(); }); break;
+      case 'fileadd': if (FAM && user) { st.fup = {}; render(); } break;
+      case 'fileaddclose': st.fup = null; render(); break;
+      case 'linkme':
+        if (FAM && user && tree && tree.P[id] && !meId()) {
+          tree.cfg.map[kidKey] = id; st.meq = '';
+          saveTree().then(function() { render(); toast(T('¡Listo! El árbol empieza en ti.', 'Done! The tree starts from you.')); });
+        }
+        break;
       case 'filedel': deleteFile(st.pid, el.getAttribute('data-fid')); break;
       case 'vplay': playVoice(notePid(el), el.getAttribute('data-vid')); break;
       case 'vdel': deleteVoice(notePid(el), el.getAttribute('data-vid')); break;
@@ -1723,6 +1811,11 @@ var Arbol = (function() {
     }
   }
   function onInput(ev) {
+    if (ev.target && ev.target.id === 'ar-meq') {
+      st.meq = ev.target.value;
+      var box = $('#ar-meres'); if (box) box.innerHTML = meResults();
+      return;
+    }
     if (ev.target && ev.target.id === 'ar-q') {
       st.rel.text = ev.target.value;
       var pos = ev.target.selectionStart;
@@ -1741,7 +1834,7 @@ var Arbol = (function() {
     if (user) {
       age = Number(user.age) || 8;
       tier = typeof getAgeTier === 'function' ? getAgeTier(age) : 'intermediate';
-      kidKey = user.name.toLowerCase().replace(/\s+/g, '_');
+      kidKey = typeof zsUserKey === 'function' ? zsUserKey(user) : user.name.toLowerCase().replace(/\s+/g, '_');
       data = loadData();
     }
     root.addEventListener('click', onClick);
@@ -1749,9 +1842,11 @@ var Arbol = (function() {
     root.addEventListener('input', onInput);
     root.addEventListener('change', function(ev) {
       var t = ev.target;
-      if (!t || !tree || st.view !== 'person' || !parentOk) return;
-      if (t.id === 'ar-fup') uploadFiles(st.pid, t.files);
-      else if (t.classList && t.classList.contains('ar-vkids')) {
+      if (!t || !tree || st.view !== 'person') return;
+      // on the family site everyone may add files; the rest is for the 🔒 area
+      if (t.id === 'ar-fup') { if (parentOk || (FAM && user)) uploadFiles(st.pid, t.files); return; }
+      if (!parentOk) return;
+      if (t.classList && t.classList.contains('ar-vkids')) {
         var ve = voiceEntry(st.pid, t.getAttribute('data-vid'));
         if (ve) {
           var raw = (tree.P[st.pid].a.voice || []).filter(function(x) { return x.id === ve.id; })[0];

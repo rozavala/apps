@@ -12,3 +12,6 @@ vps/.env
 # Private, VPN-only assets served by the VPS (e.g. surprise-reveal decks).
 # Never committed to the public repo.
 private/
+
+# The extended-family site's data (vps/FAMILY_SITE.md), next to data/ on the server.
+/data-family/

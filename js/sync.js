@@ -46,6 +46,16 @@ var CloudSync = (function() {
   var SYNC_SERVER = 'https://all-options-dev.tail57521e.ts.net';
   // ──────────────────────────────────────────────────────────
 
+  // The extended-family site (apps.rozavala.com, see js/auth.js): its own
+  // server is the page's origin, behind the same Cloudflare Access login.
+  // There, only the signed-in person's data and the shared tree sync: no
+  // household items, no profiles.
+  var FAMILY = typeof zsFamilySite === 'function' && zsFamilySite();
+  if (FAMILY) SYNC_SERVER = location.origin;
+  function _userKey(u) {
+    return typeof zsUserKey === 'function' ? zsUserKey(u) : u.name.toLowerCase().replace(/\s+/g, '_');
+  }
+
   var KEY_MAP = {
     'zs_mathgalaxy_': 'mathgalaxy',
     'zs_chile_': 'chile',
@@ -1137,7 +1147,7 @@ var CloudSync = (function() {
   };
 
   state.syncProfiles = function() {
-    if (!state.isConfigured() || !state.online) return Promise.resolve();
+    if (!state.isConfigured() || !state.online || FAMILY) return Promise.resolve();
     return _fetchWithTimeout(SYNC_SERVER + '/api/profiles')
       .then(function(res) {
         if (!res.ok) throw new Error('Fetch failed (' + res.status + ')');
@@ -1205,7 +1215,7 @@ var CloudSync = (function() {
   };
 
   state.overwriteProfiles = function(profiles) {
-    if (!state.isConfigured() || !state.online) return Promise.resolve();
+    if (!state.isConfigured() || !state.online || FAMILY) return Promise.resolve();
     return _fetchWithTimeout(SYNC_SERVER + '/api/profiles', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -1220,7 +1230,7 @@ var CloudSync = (function() {
   // URLs, sports matches) from the synthetic _household kid bucket
   // so a new device picks up the family-wide state on first sync.
   state.pullHousehold = function() {
-    if (!state.isConfigured() || !state.online) return Promise.resolve();
+    if (!state.isConfigured() || !state.online || FAMILY) return Promise.resolve();
     var promises = [];
     for (var key in HOUSEHOLD_KEYS) {
       promises.push(state.pull(key));
@@ -1231,7 +1241,7 @@ var CloudSync = (function() {
   // Push every household-shared key from this device. Used by the
   // "Push All to Cloud" button and on profile sync.
   state.pushHousehold = function() {
-    if (!state.isConfigured() || !state.online) return Promise.resolve();
+    if (!state.isConfigured() || !state.online || FAMILY) return Promise.resolve();
     var promises = [];
     for (var key in HOUSEHOLD_KEYS) {
       if (localStorage.getItem(key)) promises.push(state.push(key));
@@ -1240,7 +1250,7 @@ var CloudSync = (function() {
   };
 
   state.pushAllKids = function() {
-    if (!state.isConfigured() || !state.online) return Promise.resolve();
+    if (!state.isConfigured() || !state.online || FAMILY) return Promise.resolve();
     var profiles = (typeof getProfiles === 'function') ? getProfiles() : [];
     var promises = [];
     for (var i = 0; i < profiles.length; i++) {
@@ -1255,7 +1265,7 @@ var CloudSync = (function() {
   };
 
   state.pullAllKids = function() {
-    if (!state.isConfigured() || !state.online) return Promise.resolve();
+    if (!state.isConfigured() || !state.online || FAMILY) return Promise.resolve();
     return state.syncProfiles()
       .then(function() {
         var profiles = (typeof getProfiles === 'function') ? getProfiles() : [];
@@ -1315,6 +1325,13 @@ var CloudSync = (function() {
     // just the signed-in profile's, so pulling only the active user
     // left every other row showing whatever this device last saw.
     var isWall = path.indexOf('family.html') !== -1;
+    if (FAMILY) {
+      // Árbol pulls the shared tree when it hears this
+      try { window.dispatchEvent(new CustomEvent('zs:household-synced')); } catch (e) {}
+      var me = typeof getActiveUser === 'function' ? getActiveUser() : null;
+      if (me) state.pullAll(_userKey(me)).catch(function() { _updatePill('offline'); });
+      return;
+    }
     state.pullHousehold().then(function() {
       try { window.dispatchEvent(new CustomEvent('zs:household-synced')); } catch (e) {}
       state.pushHousehold();

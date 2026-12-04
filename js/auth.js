@@ -102,6 +102,8 @@ function saveProfiles(profiles) {
 // ── Active User ───────────────────────────────────────────────────
 
 function setActiveUser(user) {
+  // On the family site the signed-in person is the only user (see below)
+  if (zsFamilySite()) return;
   if (typeof Debug !== 'undefined') Debug.log('[Auth] setActiveUser: ' + (user ? user.name : 'null'));
   if (!user) {
     localStorage.removeItem(ACTIVE_KEY);
@@ -128,6 +130,7 @@ function setActiveUser(user) {
 }
 
 function getActiveUser() {
+  if (zsFamilySite()) return _zsFamilyUser();
   if (_activeUserCached && _cachedActiveUser) return _cachedActiveUser;
   try {
     var raw = localStorage.getItem(ACTIVE_KEY) || sessionStorage.getItem(ACTIVE_KEY);
@@ -152,6 +155,72 @@ function getGreeting() {
 // so it syncs with the profile. A profile with no setting reads as
 // English, which is what the shared screens always were; nothing changes
 // until a parent picks one.
+
+// ── The extended-family site (apps.rozavala.com) ─────────────────
+// There, vps/family-site.js writes two tags into every page it serves:
+//   <meta name="zs-site" content="family">
+//   <meta name="zs-family" content='{"id":"p…","name":…,"lang":…,"isAdmin":…}'>
+// (the person from their verified Cloudflare Access login). The active
+// user is that person: no profile picker, no kid PIN, no local profiles.
+// Their data is keyed by their id (zsUserKey), not by their name, so a
+// new name keeps everything. On the household site none of this applies.
+var ZS_FAMILY_HOST = 'apps.rozavala.com';
+var ZS_FAMILY_ID = /^p[a-f0-9]{12}$/;
+var _zsFam;   // undefined until read; null off the family site
+
+function _zsFamilyRead() {
+  if (_zsFam !== undefined) return _zsFam;
+  _zsFam = null;
+  try {
+    var site = document.querySelector('meta[name="zs-site"]');
+    if ((site && site.getAttribute('content') === 'family') || location.hostname === ZS_FAMILY_HOST) {
+      _zsFam = { me: null, user: null };
+      var tag = document.querySelector('meta[name="zs-family"]'), me = null;
+      try { me = tag ? JSON.parse(tag.getAttribute('content')) : null; } catch (e) { me = null; }
+      zsFamilySetMe(me);
+    }
+  } catch (e) {}
+  return _zsFam;
+}
+
+// Is this the extended-family site?
+function zsFamilySite() { return !!_zsFamilyRead(); }
+
+// The signed-in person ({ id, name, lang, isAdmin, named }), or null.
+function zsFamilyMe() { var f = _zsFamilyRead(); return f ? f.me : null; }
+
+// After /api/me answers (or the person renamed themselves).
+function zsFamilySetMe(me) {
+  var f = _zsFam;
+  if (!f || !me || typeof me !== 'object' || !ZS_FAMILY_ID.test(String(me.id))) return;
+  f.me = {
+    id: me.id,
+    name: String(me.name || '').slice(0, 40) || 'Familia',
+    lang: KID_LANGS.indexOf(me.lang) >= 0 ? me.lang : 'es',
+    isAdmin: !!me.isAdmin,
+    named: !!me.named
+  };
+  f.user = {
+    name: f.me.name,
+    familyId: f.me.id,
+    age: 40,                       // grown-ups' level in every app
+    avatar: f.me.name.charAt(0).toUpperCase(),
+    color: '#2C6B41',
+    lang: f.me.lang,
+    isAdmin: f.me.isAdmin,
+    family: true
+  };
+}
+
+function _zsFamilyUser() { var f = _zsFamilyRead(); return f ? f.user : null; }
+
+// The key a user's data is saved under: zs_<app>_<key>. The family site uses
+// the person's id; the household, the profile name as it always has.
+function zsUserKey(u) {
+  if (!u) return null;
+  if (u.familyId) return u.familyId;
+  return u.name.toLowerCase().replace(/\s+/g, '_');
+}
 
 var KID_LANGS = ['es', 'en', 'both'];
 
@@ -255,7 +324,7 @@ function safeColor(c) {
 function getUserAppKey(prefix) {
   var u = getActiveUser();
   if (!u) return null;
-  return prefix + u.name.toLowerCase().replace(/\s+/g, '_');
+  return prefix + zsUserKey(u);
 }
 
 // ── Legacy un-prefixed storage keys ───────────────────────────────
@@ -762,14 +831,15 @@ function getAppStars(appId, data) {
 }
 
 function getPlayerStats(userName) {
-  var name = userName;
+  var name = userName, key = null;
   if (!name) {
     var user = getActiveUser();
     name = user ? user.name : null;
+    key = zsUserKey(user);
   }
   if (!name) return { totalStars: 0, appsWithStars: 0, appStats: {} };
 
-  var key = name.toLowerCase().replace(/\s+/g, '_');
+  if (!key) key = name.toLowerCase().replace(/\s+/g, '_');
   var totalStars = 0;
   var appsWithStars = 0;
   var appStats = {};

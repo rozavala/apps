@@ -12,7 +12,8 @@ var ActivityLog = (function() {
   function _key() {
     var u = typeof getActiveUser === 'function' ? getActiveUser() : null;
     if (!u) return null;
-    return 'zs_activity_' + u.name.toLowerCase().replace(/\s+/g, '_');
+    // zsUserKey: the person's id on the extended-family site, the name-based key otherwise
+    return 'zs_activity_' + (typeof zsUserKey === 'function' ? zsUserKey(u) : u.name.toLowerCase().replace(/\s+/g, '_'));
   }
 
   function _load() {

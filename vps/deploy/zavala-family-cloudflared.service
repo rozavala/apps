@@ -1,0 +1,23 @@
+# ~/.config/systemd/user/zavala-family-cloudflared.service — outbound Cloudflare Tunnel for apps.rozavala.com
+# Routes ONLY to the family site on 127.0.0.1:3334 (zavala-family.service); the public hostname,
+# the route and the Access application are set up in the Cloudflare dashboard.
+# Stays inactive until ~/.local/state/zavala-family/cloudflared.env (0600, TUNNEL_TOKEN=...) exists.
+# Install: see vps/FAMILY_SITE.md.
+[Unit]
+Description=Cloudflare Tunnel for the Zavala family site (127.0.0.1:3334)
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=%h/.local/state/zavala-family/cloudflared.env
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.local/state/zavala-family/cloudflared.env
+ExecStart=%h/.local/bin/cloudflared tunnel --no-autoupdate run
+Restart=on-failure
+RestartSec=5
+# Hard MemoryMax only (no MemoryHigh: throttling pressure on user@1000.service).
+MemoryMax=128M
+MemorySwapMax=64M
+
+[Install]
+WantedBy=default.target

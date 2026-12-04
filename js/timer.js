@@ -257,8 +257,9 @@ var TimerManager = (function() {
     if (user) addBonusForKid(user.name, mins);
   }
 
-  // Init
+  // Init (not on the extended-family site: no daily limit for grown-ups)
   document.addEventListener('DOMContentLoaded', function() {
+    if (typeof zsFamilySite === 'function' && zsFamilySite()) return;
     start();
     if (isTimeUp() || isPaused()) {
       _showLockScreen();
