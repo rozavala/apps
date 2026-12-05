@@ -321,7 +321,7 @@ test.describe('Árbol familiar', () => {
     await open(page, { age: 5 });
     await expect(page.locator('.ar-card-btn')).toHaveCount(2);
     await page.click('[data-to=tree]');
-    await expect(page.locator('.ar-big')).toHaveCount(7);                   // me, 2 parents, 4 grandparents
+    await expect(page.locator('.ar-big')).toHaveCount(9);                   // me, 2 brothers, 2 parents, 4 grandparents
     await expect(page.locator('#ar-tree')).toHaveCount(0);
     await page.click('[data-act=back]');
     await page.click('[data-to=quiz]');

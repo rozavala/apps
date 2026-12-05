@@ -87,6 +87,15 @@
 .ar-pcard:hover rect, .ar-pcard:focus rect { stroke-width: 4; }
 .ar-pcard:focus { outline: none; }
 .ar-pcard:focus-visible rect { stroke: #c9892b; stroke-width: 5; }
+/* the Relatives view (js/arbol-desc.js): the switch, the reader's card, spouses beside their person */
+.ar-modes { display: flex; gap: 8px; margin: 0 0 10px; }
+.ar-modes .ar-chip { flex: 1 1 0; font-size: 1rem; }
+.ar-t4 { font-size: 11.5px; font-weight: 800; fill: #2c6b41; }
+.ar-pcard.sp .ar-t1 { fill: #4a4858; }
+.ar-pcard.me > rect { stroke: #2c6b41; stroke-width: 5; }
+.ar-pcard.me .ar-t4 { fill: #b0476b; font-size: 13px; }
+.ar-pcard.dup > rect { stroke-dasharray: 7 5; }
+.ar-rings circle { fill: #fff; stroke: #b9a77f; stroke-width: 3; }
 .ar-zoom { position: absolute; right: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 8px; }
 .ar-zoom button { width: 48px; height: 48px; border-radius: 14px; border: 2px solid var(--ar-line); background: rgba(255,255,255,.95); font-size: 1.5rem; font-weight: 800; color: var(--ar-ink); cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,.12); }
 

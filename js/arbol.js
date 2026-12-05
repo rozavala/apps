@@ -5,8 +5,10 @@
    Corner, or the 🔒 button here) and stored as HOUSEHOLD data: see
    js/arbol-store.js. Kids explore it:
 
-     Tree     pan/zoom portrait cards, starting from the kid, then parents,
-              grandparents and further back
+     Tree     pan/zoom portrait cards, two ways: Ancestors (the kid, then parents,
+              grandparents and further back) or Relatives (from the parents,
+              grandparents or great-grandparents down: brothers and sisters,
+              aunts and uncles, cousins and their children; js/arbol-desc.js)
      Person   a portrait, a mini timeline, a map of the places, notes if allowed
      Related  "How are we related?" for any two people (js/arbol-kin.js)
      Map      "Where did our family come from?" (js/world-map-data.js)
@@ -14,13 +16,16 @@
    Other apps open a person with arbol-familiar.html?person=<id> (js/arbol-roots.js
    gives them the kid's ancestors without reading the whole tree each time).
 
-   Age tiers (getAgeTier): the youngest see their grandparents on big
-   cards and a "tap your grandmother" game; 6 to 8 see three generations;
-   older kids see up to six, and can go further back.
+   Age tiers (getAgeTier): the youngest see their brothers and sisters,
+   parents and grandparents on big cards and a "tap your grandmother" game;
+   6 to 8 see three generations, and their relatives from the grandparents
+   down; older kids see up to six, and their relatives from the parents,
+   grandparents or great-grandparents down.
 
    Per kid, one JSON blob at zs_arbol_<kid>, only ever extended:
      { v:1, q:{ grand|who|where|term|older: best score 0..5 }, seen:{ <personId>:1 },
-       rel:<times asked>, map:0|1, last:'YYYY-MM-DD' }
+       rel:<times asked>, map:0|1, last:'YYYY-MM-DD',
+       tv:{ m:'anc'|'rel', l:1..3, s:<side>, g:<generations down, 0 default> } (the Tree tab as last left) }
    The tree itself is not per kid. It is never written here except by a
    parent (import, the kids' links, the two privacy switches).
 
@@ -42,7 +47,7 @@
 var Arbol = (function() {
   'use strict';
 
-  var Store = ArbolStore, Kin = ArbolKin, Art = ArbolArt, Quiz = ArbolQuiz, Places = ArbolPlaces, G = Gedcom, Files = ArbolFiles, Voice = ArbolVoice;
+  var Store = ArbolStore, Kin = ArbolKin, Desc = ArbolDesc, Art = ArbolArt, Quiz = ArbolQuiz, Places = ArbolPlaces, G = Gedcom, Files = ArbolFiles, Voice = ArbolVoice;
   var PREFIX = 'zs_arbol_';
 
   var root = null, user = null, age = 8, tier = 'intermediate', kidKey = '';
@@ -54,7 +59,7 @@ var Arbol = (function() {
   var tree = null, treeTs = 0, idx = null, livingSet = null, vcache = {}, ccache = {};
   var ready = false, staleTree = false, syncing = null;
   var data = null;
-  var st = { view: 'home', pid: null, root: null, depth: 0, hist: [], q: null, rel: { a: null, b: null, pick: null, text: '' }, map: { gen: 0, sel: null }, par: null, imp: null, pq: {}, fail: false };
+  var st = { view: 'home', pid: null, root: null, depth: 0, hist: [], q: null, rel: { a: null, b: null, pick: null, text: '' }, map: { gen: 0, sel: null }, par: null, imp: null, pq: {}, fail: false, tm: 'anc', tl: 0, ts: 0, tg: 0 };
   var pan = null, panMoved = false;
 
   // ---------------------------------------------------------------
@@ -146,6 +151,9 @@ var Arbol = (function() {
     if (!d.q || typeof d.q !== 'object') d.q = {};
     if (!d.seen || typeof d.seen !== 'object') d.seen = {};
     d.rel = d.rel | 0; d.map = d.map ? 1 : 0; d.v = 1;
+    if (d.tv && typeof d.tv === 'object' && !Array.isArray(d.tv)) {
+      d.tv = { m: d.tv.m === 'rel' ? 'rel' : 'anc', l: [1, 2, 3].indexOf(d.tv.l) >= 0 ? d.tv.l : 2, s: Math.max(0, Math.min(3, d.tv.s | 0)), g: Math.max(0, Math.min(Desc.MAXGEN, d.tv.g | 0)) };
+    } else delete d.tv;
     return d;
   }
   function saveData() {
@@ -390,7 +398,7 @@ var Arbol = (function() {
   function viewHome() {
     var me = V(meId()), s = ancestorStats(), little = isLittle();
     var cards = [];
-    cards.push(card('tree', '🌳', little ? T('Mi familia', 'My family') : T('Mi árbol', 'My tree'), little ? T('Conoce a tus abuelos', 'Meet your grandparents') : T('Papás, abuelos y más atrás', 'Parents, grandparents and further back'), '#3f8f5a'));
+    cards.push(card('tree', '🌳', little ? T('Mi familia', 'My family') : T('Mi árbol', 'My tree'), little ? T('Conoce a tus abuelos', 'Meet your grandparents') : T('Abuelos, tíos, primos y más atrás', 'Grandparents, cousins and further back'), '#3f8f5a'));
     if (!little) {
       cards.push(card('related', '🔗', T('¿Cómo somos parientes?', 'How are we related?'), T('Elige a dos personas', 'Pick any two people'), '#3d6fb3'));
       cards.push(card('map', '🗺️', T('¿De dónde venimos?', 'Where did we come from?'), T('Los lugares de la familia', 'The places of our family'), '#1f8a85'));
@@ -422,15 +430,20 @@ var Arbol = (function() {
     return Math.min(maxDepth(), narrow ? 2 : 3);
   }
 
-  function cardSvg(id, g, x, y, w, h) {
-    var v = V(id), tone = Art.TONES[Math.min(g, Art.TONES.length - 1)], code = cc(id);
-    var label = v.name + (v.years ? ', ' + v.years : '');
-    var s = '<g class="ar-pcard" data-act="person" data-id="' + esc(id) + '" tabindex="0" role="button" aria-label="' + esc(label) + '" transform="translate(' + x + ' ' + y + ')">' +
-      '<rect width="' + w + '" height="' + h + '" rx="14" fill="' + tone[0] + '" stroke="' + tone[2] + '" stroke-width="2.4"/>' +
+  // o (the Relatives view): { tone, cls, fill, lab: [line, line], say: the relation, for the label }
+  function cardSvg(id, g, x, y, w, h, o) {
+    o = o || {};
+    var v = V(id), tone = o.tone || Art.TONES[Math.min(g, Art.TONES.length - 1)], code = cc(id);
+    var label = v.name + (v.years ? ', ' + v.years : '') + (o.say ? ', ' + o.say : '');
+    var s = '<g class="ar-pcard' + (o.cls ? ' ' + o.cls : '') + '" data-act="person" data-id="' + esc(id) + '" tabindex="0" role="button" aria-label="' + esc(label) + '" transform="translate(' + x + ' ' + y + ')">' +
+      '<rect width="' + w + '" height="' + h + '" rx="14" fill="' + (o.fill || tone[0]) + '" stroke="' + tone[2] + '" stroke-width="2.4"/>' +
       '<g transform="translate(' + (w / 2 - 26) + ' 8) scale(.52)" clip-path="url(#arClip)">' + faceSvg(id, kindOf(v), tone[1]) + '</g>' +
       '<text x="' + w / 2 + '" y="76" text-anchor="middle" class="ar-t1">' + esc(cut(v.first, 13)) + '</text>' +
       '<text x="' + w / 2 + '" y="92" text-anchor="middle" class="ar-t2">' + esc(cut(v.surname, 17)) + '</text>' +
       '<text x="' + w / 2 + '" y="108" text-anchor="middle" class="ar-t3">' + esc(v.years) + '</text>';
+    (o.lab || []).forEach(function(t, i) {
+      s += '<text x="' + w / 2 + '" y="' + (126 + i * 13) + '" text-anchor="middle" class="ar-t4">' + esc(t) + '</text>';
+    });
     if (code) s += '<g class="ar-cflag">' + flagInline(code, w - 31, 7, 24) + '</g>';
     return s + '</g>';
   }
@@ -471,11 +484,13 @@ var Arbol = (function() {
 
   function viewTree() {
     var me = meId(), rootId = st.root && tree.P[st.root] ? st.root : me;
+    st.ped = null; st.relc = null;
     if (isLittle()) return viewLittleFamily(me);
+    if (st.tm === 'rel') return viewRelatives(rootId);
     var depth = startDepth();
     var ped = buildPedigree(rootId, depth);
     st.ped = ped;
-    return head() + backBar(T('Inicio', 'Home')) +
+    return head() + backBar(T('Inicio', 'Home')) + modeChips() +
       '<h2 class="ar-h2">' + esc(T('El árbol de ' + V(rootId).first, V(rootId).first + '’s tree')) + '</h2>' +
       '<div class="ar-treebox"><svg id="ar-tree" class="ar-svg" role="group" aria-label="' + esc(T('Árbol familiar. Arrastra para moverte y usa + y − para acercar.', 'Family tree. Drag to move around and use + and − to zoom.')) + '">' +
       '<defs><clipPath id="arClip"><circle cx="50" cy="50" r="48"/></clipPath></defs><g id="ar-tree-g">' + ped.svg + '</g></svg>' +
@@ -500,10 +515,130 @@ var Arbol = (function() {
         pp(id, kindOf(v), '#3f8f5a', 96) + (hasV ? '<span class="ar-vbadge" aria-hidden="true">' + speakerBadge() + '</span>' : '') + '<b>' + esc(v.first) + '</b>' +
         '<small>' + esc(id === me ? T('Yo', 'Me') : termFor(id, me)) + '</small>' + (code ? '<span class="ar-bigflag">' + flagHtml(code, 34) + '</span>' : '') + '</button>';
     }
+    var sibs = Kin.siblings(idx, me).filter(inTree).slice(0, 8);
     return head() + backBar(T('Inicio', 'Home')) + '<h2 class="ar-h2">' + esc(T('Mi familia', 'My family')) + '</h2>' +
       '<div class="ar-me">' + big(me, false) + '</div>' +
+      (sibs.length ? '<h3 class="ar-h3">' + esc(T('Mis hermanos', 'My brothers and sisters')) + '</h3><div class="ar-bigrow">' + sibs.map(function(id) { return big(id, false); }).join('') + '</div>' : '') +
       '<h3 class="ar-h3">' + esc(T('Mis papás', 'My parents')) + '</h3><div class="ar-bigrow">' + parents.map(function(id) { return big(id, true); }).join('') + '</div>' +
       '<h3 class="ar-h3">' + esc(T('Mis abuelos', 'My grandparents')) + '</h3><div class="ar-bigrow four">' + gps.map(function(id) { return big(id, true); }).join('') + '</div>' + parentBtn();
+  }
+
+  // ---- Relatives: from an ancestor couple down (js/arbol-desc.js) ------------
+  var RW = 124, RH = 148, RSG = 30, RGX = 18, RGY = 62;
+
+  function modeChips() {
+    var m = st.tm === 'rel' ? 'rel' : 'anc';
+    function b(k, icon, es, en) {
+      return '<button class="ar-chip' + (m === k ? ' on' : '') + '" data-act="tmode" data-m="' + k + '" aria-pressed="' + (m === k) + '">' + icon + ' ' + esc(T(es, en)) + '</button>';
+    }
+    return '<div class="ar-modes" role="group" aria-label="' + esc(T('Qué mostrar', 'What to show')) + '">' +
+      b('anc', '🌳', 'Antepasados', 'Ancestors') + b('rel', '👪', 'Familia', 'Relatives') + '</div>';
+  }
+  // Where the chart may start, by tier: 6 to 8 from the grandparents (the parents when the
+  // grandparents are not in the tree); older kids and grown-ups from any of the three.
+  function relLevels(rootId) {
+    var ok = [1, 2, 3].filter(function(l) { return Desc.starts(idx, rootId, l).length > 0; });
+    if (tier === 'intermediate') return ok.indexOf(2) >= 0 ? [2] : ok.indexOf(1) >= 0 ? [1] : [];
+    return ok;
+  }
+  var LEVEL_WORDS = { 1: ['Padres → hermanos', 'Parents → siblings'], 2: ['Abuelos → primos', 'Grandparents → cousins'], 3: ['Bisabuelos → primos segundos', 'Great-grandparents → second cousins'] };
+  var PARTICLES = { de: 1, del: 1, la: 1, las: 1, los: 1, y: 1, van: 1, von: 1, da: 1, di: 1, du: 1, le: 1 };
+  // The family name a side goes by: the first surname (with its "de la"), as the reader may see it.
+  function famName(id) {
+    var v = id ? V(id) : null, words = v && v.surname ? v.surname.split(/\s+/) : [], out = [];
+    for (var i = 0; i < words.length; i++) { out.push(words[i]); if (!PARTICLES[words[i].toLowerCase()]) break; }
+    return out.join(' ');
+  }
+  function sideNames(sides) {
+    var names = sides.map(function(s) { return famName(s.h) || famName(s.w); });
+    return sides.map(function(s, i) {
+      var n = names[i], same = names.filter(function(x) { return x === n; }).length > 1;
+      if (n && !same) return T('Lado ' + n, n + ' side');
+      // no family name the reader may see (living, protected), or two sides with the same one: their first names
+      var a = s.h ? V(s.h).first : '', b = s.w ? V(s.w).first : '';
+      var who = a && b ? T(a + (/^h?i(?![aeiouáéíóú])/i.test(b) ? ' e ' : ' y ') + b, a + ' and ' + b) : (a || b);
+      return n ? T('Lado ' + n + ' (' + who + ')', n + ' side (' + who + ')') : T('Lado de ' + who, who + '’s side');
+    });
+  }
+  // The relation on a card, in at most two short lines: 'prima hermana', '1st cousin' + 'once removed'
+  function relLines(c) {
+    if (c.me) return [T('Tú', 'You')];
+    if (!c.rel) return [];
+    var sex = tree.P[c.id].z || '', r = c.rel, base, extra = '';
+    if (r.kind === 'blood' && r.key === 'cousin' && r.r) {
+      base = Kin.term(Object.assign({}, r, { r: 0 }), dl(), sex);
+      extra = dl() === 'es' ? '(' + (r.r === 1 ? '1 generación' : r.r + ' generaciones') + ')' : (r.r === 1 ? 'once' : r.r === 2 ? 'twice' : r.r + ' times') + ' removed';
+      return [base, extra];
+    }
+    base = Kin.term(r, dl(), sex);
+    if (!base) return [];
+    if (base.length <= 18) return [base];
+    var m = /^(.*?) (política|político|político\/a|by marriage)$/.exec(base);
+    if (m) return [cut(m[1], 20), m[2]];
+    var cutAt = base.lastIndexOf(' ', 18);
+    return cutAt > 0 ? [base.slice(0, cutAt), cut(base.slice(cutAt + 1), 20)] : [cut(base, 20)];
+  }
+  function relTone(c, lev) {
+    var up = lev - c.depth, T_ = Art.TONES;
+    return T_[up >= 0 ? Math.min(up, T_.length - 1) : Math.min(T_.length - 1, 4 - up)];
+  }
+
+  function viewRelatives(rootId) {
+    var rv = V(rootId), levels = relLevels(rootId);
+    var top = head() + backBar(T('Inicio', 'Home')) + modeChips() +
+      '<h2 class="ar-h2">' + esc(T('La familia de ' + rv.first, rv.first + '’s relatives')) + '</h2>';
+    if (!levels.length) {
+      return top + '<p class="ar-hint">' + esc(T('Todavía no están los papás de ' + rv.first + ' en el árbol, así que no hay parientes que mostrar.', rv.first + '’s parents are not in the tree yet, so there are no relatives to show.')) + '</p>' + parentBtn();
+    }
+    var lev = levels.indexOf(st.tl) >= 0 ? st.tl : levels.indexOf(2) >= 0 ? 2 : levels[0];
+    var sides = Desc.starts(idx, rootId, lev), side = Math.max(0, Math.min(sides.length - 1, st.ts | 0));
+    var gChoices = [], g;
+    for (g = Math.max(1, lev); g <= Desc.MAXGEN; g++) gChoices.push(g);
+    var gens = tier === 'intermediate' ? lev + 1 : (gChoices.indexOf(st.tg) >= 0 ? st.tg : Math.min(Desc.MAXGEN, lev + 1));
+    var chart = Desc.build(idx, sides[side].fid, { gens: gens, root: rootId });
+    var L = Desc.layout(chart, { w: RW, h: RH, sg: RSG, gx: RGX, gy: RGY });
+    st.relc = L;
+    var cards = L.cards.map(function(c) {
+      var tone = relTone(c, lev), lab = relLines(c), say = c.me ? '' : lab.join(' ');
+      var cls = (c.blood ? 'rel' : 'sp') + (c.me ? ' me' : '') + (c.dup ? ' dup' : '');
+      return cardSvg(c.id, 0, c.x.toFixed(1), c.y, RW, RH, { tone: tone, cls: cls, fill: c.blood ? null : '#fffdf8', lab: lab, say: say });
+    }).join('');
+    var rings = L.rings.map(function(r) { return '<circle cx="' + r.x + '" cy="' + r.y + '" r="6"/>'; }).join('');
+    var names = sideNames(sides);
+    function chips(cls, label, items) {
+      return '<div class="ar-gens ' + cls + '"><span>' + esc(label) + '</span>' + items.join('') + '</div>';
+    }
+    var html = top +
+      '<div class="ar-treebox"><svg id="ar-tree" class="ar-svg" role="group" aria-label="' + esc(T('Los parientes de ' + rv.first + '. Arrastra para moverte y usa + y − para acercar.', rv.first + '’s relatives. Drag to move around and use + and − to zoom.')) + '">' +
+      '<defs><clipPath id="arClip"><circle cx="50" cy="50" r="48"/></clipPath></defs><g id="ar-tree-g"><g class="ar-conn">' + L.conn.map(function(d) { return '<path d="' + d + '"/>'; }).join('') + '</g>' +
+      '<g class="ar-rings">' + rings + '</g>' + cards + '</g></svg>' +
+      '<div class="ar-zoom" role="group" aria-label="' + esc(T('Zoom', 'Zoom')) + '">' +
+      '<button data-act="zoom" data-f="1.35" aria-label="' + esc(T('Acercar', 'Zoom in')) + '">+</button>' +
+      '<button data-act="zoom" data-f="0.74" aria-label="' + esc(T('Alejar', 'Zoom out')) + '">−</button>' +
+      '<button data-act="fit" aria-label="' + esc(T('Ver todo', 'See everything')) + '">⤢</button></div></div>';
+    if (levels.length > 1) {
+      html += chips('ar-rlev', T('Desde', 'Start from'), levels.map(function(l) {
+        return '<button class="ar-chip' + (l === lev ? ' on' : '') + '" data-act="tlev" data-n="' + l + '" aria-pressed="' + (l === lev) + '">' + esc(T(LEVEL_WORDS[l][0], LEVEL_WORDS[l][1])) + '</button>';
+      }));
+    }
+    if (sides.length > 1) {
+      html += chips('ar-rside', T('¿Qué lado?', 'Which side?'), sides.map(function(sd, i) {
+        return '<button class="ar-chip' + (i === side ? ' on' : '') + '" data-act="tside" data-n="' + i + '" aria-pressed="' + (i === side) + '">' + esc(names[i]) + '</button>';
+      }));
+    }
+    if (tier !== 'intermediate' && gChoices.length > 1) {
+      html += chips('ar-rgen', T('Generaciones hacia abajo', 'Generations down'), gChoices.map(function(n) {
+        return '<button class="ar-chip' + (n === gens ? ' on' : '') + '" data-act="tgen" data-n="' + n + '" aria-pressed="' + (n === gens) + '">' + n + '</button>';
+      }));
+    }
+    var n = chart ? chart.count : 0;
+    return html + '<p class="ar-hint">' + esc(T(n + ' parientes de sangre. Toca una tarjeta para conocer a esa persona.', n + ' blood relatives. Tap a card to meet that person.')) +
+      (chart && chart.cut ? ' ' + esc(T('Hay más: elige menos generaciones para verlos a todos.', 'There are more: choose fewer generations to see them all.')) : '') + '</p>' + parentBtn();
+  }
+  function saveTv() {
+    if (!data) return;
+    data.tv = { m: st.tm === 'rel' ? 'rel' : 'anc', l: st.tl || 2, s: st.ts | 0, g: st.tg | 0 };
+    saveData();
   }
 
   // ---- pan and zoom ------------------------------------------------
@@ -511,6 +646,11 @@ var Arbol = (function() {
 
   function mountTree() {
     var svg = $('#ar-tree');
+    if (svg && st.relc) {
+      pan = attachPan(svg, { x: -24, y: -40, w: st.relc.w + 48, h: st.relc.h + 64 });
+      pan.focus(st.relc.rootAt, st.relc.topAt);
+      return;
+    }
     if (!svg || !st.ped) return;
     var b = { x: -20, y: -20, w: st.ped.w + 40, h: st.ped.h + 40 };
     pan = attachPan(svg, b);
@@ -574,6 +714,16 @@ var Arbol = (function() {
     return {
       vb: vb,
       zoom: function(f) { var s = size(); zoomAt(f, s.l + s.w / 2, s.t + s.h / 2); },
+      // the reader's card a little below the middle (their parents above it), turned towards the
+      // couple the chart starts from as far as the reader stays in view, cards at a readable size
+      focus: function(pt, top) {
+        var s = size(), k = s.w < 600 ? 0.62 : 0.8, w = Math.max(Math.min(b.w, s.w / k), s.w);
+        var cx = pt ? pt.x : 0, room = Math.max(0, w / 2 - 175);    // the card, and the zoom buttons on the right
+        if (pt && top) cx = Math.max(pt.x - room, Math.min(pt.x + room, (pt.x + top.x) / 2));
+        vb.w = w;
+        vb.x = !pt || w >= b.w ? b.x + b.w / 2 - w / 2 : cx - w / 2; apply();
+        vb.y = !pt || vb.h >= b.h ? b.y + b.h / 2 - vb.h / 2 : pt.y - vb.h * 0.68; apply();
+      },
       fit: function() { vb.x = b.x; vb.y = b.y; vb.w = b.w; apply(); var s = size(); if (vb.h > b.h) vb.y = b.y - (vb.h - b.h) / 2; apply(); },
       home: function() {            // the person, the parents and the grandparents, big enough to read
         var s = size(), depth = st.ped ? st.ped.depth : 2, total = st.ped ? st.ped.w : b.w - 40, rows = Math.min(depth, 2);
@@ -1852,6 +2002,10 @@ var Arbol = (function() {
       case 'zoom': if (pan) pan.zoom(parseFloat(el.getAttribute('data-f'))); break;
       case 'fit': if (pan) pan.fit(); break;
       case 'depth': st.depth = parseInt(el.getAttribute('data-n'), 10); render(); break;
+      case 'tmode': st.tm = el.getAttribute('data-m') === 'rel' ? 'rel' : 'anc'; saveTv(); render(); break;
+      case 'tlev': st.tl = parseInt(el.getAttribute('data-n'), 10); st.ts = 0; st.tg = 0; saveTv(); render(); break;
+      case 'tside': st.ts = parseInt(el.getAttribute('data-n'), 10); saveTv(); render(); break;
+      case 'tgen': st.tg = parseInt(el.getAttribute('data-n'), 10); saveTv(); render(); break;
       case 'relwith': st.rel = { a: meId(), b: id, pick: null, text: '' }; data.rel++; saveData(); go('related'); break;
       case 'pick': st.rel.pick = el.getAttribute('data-who'); st.rel.text = ''; render(); break;
       case 'choose': {
@@ -1973,6 +2127,7 @@ var Arbol = (function() {
       tier = typeof getAgeTier === 'function' ? getAgeTier(age) : 'intermediate';
       kidKey = typeof zsUserKey === 'function' ? zsUserKey(user) : user.name.toLowerCase().replace(/\s+/g, '_');
       data = loadData();
+      if (data.tv) { st.tm = data.tv.m; st.tl = data.tv.l; st.ts = data.tv.s; st.tg = data.tv.g; }
     }
     root.addEventListener('click', onClick);
     root.addEventListener('keydown', onKey);
@@ -2018,7 +2173,7 @@ var Arbol = (function() {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
   return {
-    state: function() { return { view: st.view, pid: st.pid, tier: tier, me: tree ? meId() : null, depth: st.depth, quiz: st.q ? { kind: st.q.kind, i: st.q.i, score: st.q.score, list: st.q.list } : null }; },
+    state: function() { return { view: st.view, pid: st.pid, tier: tier, me: tree ? meId() : null, depth: st.depth, tree: { m: st.tm || 'anc', l: st.tl || 0, s: st.ts | 0, g: st.tg | 0 }, quiz: st.q ? { kind: st.q.kind, i: st.q.i, score: st.q.score, list: st.q.list } : null }; },
     data: function() { return data; },
     reload: function() { return loadTree().then(function() { render(); }); },
     tree: function() { return tree; },
