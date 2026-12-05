@@ -64,8 +64,6 @@
   color: var(--fam-green-dk); overflow-wrap: anywhere; padding-right: 64px;
 }
 .fam-hello p { position: relative; margin: 0 0 14px; color: #5B5446; padding-right: 64px; }
-.fam-hello form { position: relative; display: grid; gap: 10px; max-width: 460px; }
-.fam-hello label { font-weight: 800; }
 
 .fam-input {
   width: 100%; min-height: 52px; padding: 10px 14px;

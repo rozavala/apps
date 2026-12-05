@@ -190,7 +190,7 @@ test.describe('Árbol familiar on the family site', () => {
     await expect(page.locator('[data-act=removetree]')).toBeVisible();
   });
 
-  test('the search starts from the name on the family home, living people first, and nothing is linked until a tap', async ({ page }) => {
+  test('the search starts from the name the family knows them by, living people first, and nothing is linked until a tap', async ({ page }) => {
     const server = await open(page, { name: 'Tomás' });
     await expect(page.locator('#ar-meq')).toHaveValue('Tomás');
     // two Tomás: one who died long ago (first in the file) and a living one (first here)

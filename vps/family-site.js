@@ -30,6 +30,9 @@
        will included. Only admins add, change or remove members; nobody
        writes a member's data but the member (see mayActFor, off by
        default). Emails reach admins only.
+     - Names come from the family's own data (see nameOf): the roster
+       member's, else the tree person the email is linked to. Only admins
+       change them; PUT /api/me refuses a name.
      - Static files: an exact list, worked out at start from the hub page
        and the catalog pages' own <script>/<link> tags (js/, css/, icons/
        only). No directory listings, no dotfiles, nothing from vps/ or
@@ -183,10 +186,10 @@ function peopleStore(dataDir) {
     for (const e in d.people) if (d.people[e].id === id) { d.people[e].name = name; save(); return true; }
     return false;
   }
+  // a person changes only their language here: names are an admin's (see nameOf)
   function update(email, patch) {
     const p = load().people[email];
     if (!p) return null;
-    if (patch.name !== undefined) { p.name = patch.name; p.named = true; }
     if (patch.lang !== undefined) p.lang = patch.lang;
     save();
     return p;
@@ -451,6 +454,32 @@ function createHandler(opts) {
     if (m && m.treeId) return m.treeId;
     return email ? links.get(email) : null;
   }
+  // The name everyone sees for a roster entry ({ id, account?, member? }), from
+  // the family's own data, worked out on every request so an admin's rename
+  // shows on the person's next load:
+  //   1. the roster member's (an admin set it, or it came from the tree person
+  //      the admin picked);
+  //   2. else the tree person the account's email is linked to (_links.json),
+  //      as the tree has it (given names and surnames);
+  //   3. else what the account has stored: a name chosen on the old hub's
+  //      "what should we call you?", or one made from the email.
+  // _people.json is never rewritten for this: a stored self-chosen name is
+  // still there, and shows only while neither 1 nor 2 does.
+  // Returns { name, named }; named is false only for a name made from the email.
+  // ix: the tree's index, if the caller has it already.
+  function nameOf(e, ix) {
+    const m = e.member || members.get(e.id);
+    if (m && m.name) return { name: m.name, named: true };
+    const a = e.account;
+    if (!a) return { name: '?', named: false };
+    const t = links.get(a.email);
+    if (t && ix === undefined) ix = tree.get();   // read only when there is a link to read
+    const tp = t && ix ? ix.people.get(t) : null;
+    const tn = tp ? cleanText(tp.name, 40) : '';
+    if (tn && tn !== '?') return { name: tn, named: true };
+    if (a.name) return { name: a.name, named: !!a.named };
+    return { name: defaultName(a.email), named: false };
+  }
   function birthdayOf(treeId, ix) {
     const p = treeId && ix ? ix.people.get(treeId) : null;
     return p && p.birthday ? Object.assign({}, p.birthday) : null;
@@ -458,7 +487,8 @@ function createHandler(opts) {
 
   function meOf(email) {
     const p = people.touch(email, claim, (id) => !!members.get(id));
-    const me = { id: p.id, name: p.name, named: !!p.named, lang: LANGS.includes(p.lang) ? p.lang : 'es', email, isAdmin: admins.has(email) };
+    const n = nameOf({ id: p.id, account: Object.assign({ email }, p) });
+    const me = { id: p.id, name: n.name, named: n.named, lang: LANGS.includes(p.lang) ? p.lang : 'es', email, isAdmin: admins.has(email) };
     const treeId = treeIdOf(p.id, email);
     if (treeId) me.treeId = treeId;
     return me;
@@ -487,7 +517,7 @@ function createHandler(opts) {
     const list = [];
     for (const e of entries()) {
       const treeId = e.treeId;
-      const o = { id: e.id, name: e.account ? e.account.name : e.member.name, signsIn: !!e.account };
+      const o = { id: e.id, name: nameOf(e, ix).name, signsIn: !!e.account };
       if (treeId) o.treeId = treeId;
       const b = birthdayOf(treeId, ix);
       if (b) o.birthday = b;
@@ -535,7 +565,8 @@ function createHandler(opts) {
     }
     if (!rec.name) {
       const t = rec.treeId ? tree.person(rec.treeId) : null;
-      rec.name = account ? account.name : t ? cleanText(t.name, 40) : '';
+      // someone who signs in keeps the name they are seen by now
+      rec.name = account ? nameOf({ id, account }).name : t ? cleanText(t.name, 40) : '';
       if (!rec.name) return { status: 400, error: 'a name is needed' };
     }
     // one member per tree person and per email
@@ -610,12 +641,11 @@ function createHandler(opts) {
         const r = await readJsonBody(req);
         if (r.error) return send(res, r.error, { error: 'bad request' });
         if (!isPlainObject(r.body)) return send(res, 400, { error: 'bad request' });
+        // names come from the roster and the tree, and only an admin changes them
+        // (PUT /api/family/members/<id>): a name here is refused, not ignored, so an
+        // old page that still sends one says it was not saved
+        if (r.body.name !== undefined) return send(res, 400, { error: 'names are set by an admin' });
         const patch = {};
-        if (r.body.name !== undefined) {
-          const name = cleanText(r.body.name, 40);
-          if (!name) return send(res, 400, { error: 'a name is needed' });
-          patch.name = name;
-        }
         if (r.body.lang !== undefined) {
           if (!LANGS.includes(r.body.lang)) return send(res, 400, { error: 'bad language' });
           patch.lang = r.body.lang;
