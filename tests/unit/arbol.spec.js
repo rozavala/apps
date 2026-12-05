@@ -166,6 +166,120 @@ test.describe('Stored tree', () => {
     expect(r.error).toBe('too-big');
     expect(r.size).toBeGreaterThan(50000);
   });
+
+  // People and families the parent added by hand (man: 1), not in the GEDCOM.
+  function withManual() {
+    const st = sampleStore();
+    // a new grandchild in a GEDCOM family (Andrés and Julia, F10)
+    st.P.M1 = { g: 'Sofía', s: 'Muestra', z: 'F', e: [['BIRT', '2021-03-04']], fc: ['F10'], man: 1, a: { photo: 'sofia' } };
+    st.F.F10.c.push('M1');
+    // Martín (GEDCOM) marries someone hand-added, and they have a hand-added child
+    st.P.M2 = { g: 'Ana', s: 'Prueba', z: 'F', e: [['BIRT', '12 June 1991']], fs: ['MF1'], man: 1 };
+    st.P.M3 = { g: 'Bruno', s: 'Díaz', z: 'M', fc: ['MF1|adopted'], man: 1 };
+    st.F.MF1 = { h: 'I20', w: 'M2', c: ['M3'], e: [['MARR', '2019']], man: 1 };
+    st.P.I20.fs = (st.P.I20.fs || []).concat('MF1');
+    return st;
+  }
+
+  test('a re-import keeps the people and families added by hand, with their links on both sides', () => {
+    const first = withManual();
+    const r = S.merge(first, G.parse(H.sample()), { file: 'again.ged' });
+    expect(r.error).toBeUndefined();
+    expect(r.report).toMatchObject({ manual: 3, manualFams: 1, removed: 0 });
+    const P = r.store.P, F = r.store.F;
+    expect(P.M1).toMatchObject({ g: 'Sofía', man: 1, fc: ['F10'], a: { photo: 'sofia' } });
+    expect(F.F10.c).toEqual(['I23', 'M1']);                   // back in the GEDCOM family
+    expect(F.MF1).toEqual({ h: 'I20', w: 'M2', c: ['M3'], e: [['MARR', '2019']], man: 1 });
+    expect(P.I20.fs).toEqual(['MF1']);                         // the GEDCOM person lists the hand-added family
+    expect(P.M2.fs).toEqual(['MF1']);
+    expect(P.M3.fc).toEqual(['MF1|adopted']);
+    // and the app reads them like anyone else: no "man" anywhere in what it shows
+    const v = S.view(r.store, 'M1', { cfg: { living: 1 }, living: S.livingSet(r.store, NOW), lang: 'es' });
+    expect(v).toMatchObject({ name: 'Sofía Muestra', living: true });
+    expect(JSON.stringify(v)).not.toContain('man');
+    expect(Object.keys(K.up(K.index(r.store), 'M1', 3))).toEqual(expect.arrayContaining(['I21', 'I22', 'I13']));
+    expect(S.search(r.store, 'Ana Prueba', { living: {} }).map(x => x.id)).toEqual(['M2']);
+    // a second re-import changes nothing
+    const again = S.merge(r.store, G.parse(H.sample()), {});
+    expect(again.store.P).toEqual(r.store.P);
+    expect(again.store.F).toEqual(r.store.F);
+  });
+
+  test('a re-import drops the links of hand-added records to people and families that are gone', () => {
+    const first = withManual();
+    // the newer file has no Martín (I20), and no Andrés and Julia family (F10)
+    let text = H.sample().replace(/0 @I20@ INDI[\s\S]*?(?=0 @I21@)/, '').replace('1 CHIL @I20@\n', '');
+    text = text.replace(/0 @F10@ FAM[\s\S]*?(?=0 @F11@)/, '').replace(/1 FAMS @F10@\n/g, '').replace(/1 FAMC @F10@\n/g, '');
+    const r = S.merge(first, G.parse(text), {});
+    expect(r.store.P.I20).toBeUndefined();
+    expect(r.store.F.F10).toBeUndefined();
+    expect(r.store.P.M1).toMatchObject({ g: 'Sofía', man: 1 });
+    expect(r.store.P.M1.fc).toBeUndefined();
+    expect(r.store.F.MF1).toEqual({ w: 'M2', c: ['M3'], e: [['MARR', '2019']], man: 1 });
+    expect(r.report.manual).toBe(3);
+  });
+
+  test('a GEDCOM id that a hand-added record already has never overwrites it, import after import', () => {
+    const first = withManual();
+    first.P.I90 = { g: 'Elisa', s: 'Prueba', z: 'F', man: 1, fc: ['F12'] };
+    first.F.F12 = { h: 'I15', w: 'I16', c: ['I90'], man: 1 };          // a hand-added family with an id the file will use too
+    first.P.I15.fs.push('F12'); first.P.I16.fs.push('F12');
+    // the newer file has a new person I90 and a new family F12 of its own
+    const text = H.sample().replace('0 TRLR', '0 @I90@ INDI\n1 NAME Nuevo /Persona/\n1 SEX M\n1 FAMS @F12@\n0 @F12@ FAM\n1 HUSB @I90@\n1 WIFE @I27@\n0 TRLR')
+      .replace(/(0 @I27@ INDI[\s\S]*?)(?=0 @I28@)/, '$11 FAMS @F12@\n');
+    const r = S.merge(first, G.parse(text), {});
+    const P = r.store.P, F = r.store.F;
+    expect(P.I90).toMatchObject({ g: 'Elisa', man: 1, fc: ['F12'] });
+    expect(F.F12).toMatchObject({ h: 'I15', w: 'I16', c: ['I90'], man: 1 });
+    expect(P['I90~1']).toMatchObject({ g: 'Nuevo', fs: ['F12~1'] });
+    expect(F['F12~1']).toEqual({ h: 'I90~1', w: 'I27' });
+    expect(P.I27.fs).toEqual(['F12~1']);
+    expect(P.I15.fs).toEqual(expect.arrayContaining(['F9', 'F12']));
+    // the next import finds the same ids again: nothing moves
+    const r2 = S.merge(r.store, G.parse(text), {});
+    expect(r2.store.P['I90~1']).toMatchObject({ g: 'Nuevo' });
+    expect(r2.store.P['I90~2']).toBeUndefined();
+    expect(r2.store.F['F12~2']).toBeUndefined();
+    expect(r2.store.P.I90).toEqual(P.I90);
+    expect(r2.report).toMatchObject({ added: 0, removed: 0, manual: 4, manualFams: 2 });
+  });
+
+  test('a re-numbered export: a hand-added child follows its parents to the family’s new id', () => {
+    const first = withManual();
+    const text = H.sample().replace(/@F10@/g, '@F77@');
+    const r = S.merge(first, G.parse(text), {});
+    expect(r.store.F.F10).toBeUndefined();
+    expect(r.store.P.M1.fc).toEqual(['F77']);
+    expect(r.store.F.F77.c).toEqual(['I23', 'M1']);
+  });
+
+  test('a hand-added spouse goes back into the GEDCOM family they were added to', () => {
+    const first = build({ A: 'M', B: 'F' }, [['A', '', ['B']]]);
+    first.P.W = { g: 'Wanda', s: 'Prueba', z: 'F', fs: ['F0'], man: 1 };
+    first.F.F0.w = 'W';
+    const r = S.merge(first, G.parse(ged({ A: 'M', B: 'F' }, [['A', '', ['B']]])), {});
+    expect(r.store.F.F0).toMatchObject({ h: 'A', w: 'W', c: ['B'] });
+    expect(r.store.P.W.fs).toEqual(['F0']);
+    // the file now names another wife: the hand-added one steps out rather than replace her
+    const r2 = S.merge(r.store, G.parse(ged({ A: 'M', B: 'F', C: 'F' }, [['A', 'C', ['B']]])), {});
+    expect(r2.store.F.F0.w).toBe('C');
+    expect(r2.store.P.W).toMatchObject({ g: 'Wanda', man: 1 });
+    expect(r2.store.P.W.fs).toBeUndefined();
+  });
+
+  test('a hand-added person the GEDCOM now has (same FamilySearch id) becomes the GEDCOM’s, keeping id and content', () => {
+    const first = withManual();
+    first.P.M1.ft = 'ABCD-123';
+    const text = H.sample().replace('0 TRLR', '0 @I95@ INDI\n1 NAME Sofía /Muestra/\n1 SEX F\n1 _FSFTID ABCD-123\n1 FAMC @F10@\n0 TRLR')
+      .replace(/(0 @F10@ FAM[\s\S]*?)(?=0 @F11@)/, '$11 CHIL @I95@\n');
+    const r = S.merge(first, G.parse(text), {});
+    expect(r.store.P.I95).toBeUndefined();
+    expect(r.store.P.M1.man).toBeUndefined();
+    expect(r.store.P.M1).toMatchObject({ g: 'Sofía', ft: 'ABCD-123', fc: ['F10'], a: { photo: 'sofia' } });
+    expect(r.store.F.F10.c).toEqual(['I23', 'M1']);
+    expect(r.report.manual).toBe(2);
+  });
+
 });
 
 // ===================================================================

@@ -23,7 +23,7 @@ const SCHOOL_NIGHT = '2026-10-20T23:00:00-07:00';
 
 /**
  * @param {import('@playwright/test').Page} page
- * @param {{ admin?: boolean, linked?: boolean, otherFile?: boolean, name?: string, named?: boolean, treeId?: string, links?: {email: string, treeId: string}[] }} [o]
+ * @param {{ admin?: boolean, linked?: boolean, otherFile?: boolean, manual?: boolean, name?: string, named?: boolean, treeId?: string, links?: {email: string, treeId: string}[] }} [o]
  */
 async function open(page, o = {}) {
   await page.route(/tail57521e\.ts\.net/, r => r.abort());
@@ -73,16 +73,24 @@ async function open(page, o = {}) {
   await page.clock.install({ time: new Date(SCHOOL_NIGHT) });
   await page.goto('/arbol-familiar.html');
   await page.waitForFunction(() => /** @type {any} */ (window).CloudSync && /** @type {any} */ (window).CloudSync.online);
-  await page.evaluate(async ([t, linked, me, other, otherFile]) => {
+  await page.evaluate(async ([t, linked, me, other, otherFile, manual]) => {
     // @ts-ignore
     const r = ArbolStore.merge(null, Gedcom.parse(t), { file: 'sample.ged' });
     if (linked) r.store.cfg.map = { [me]: 'I12' };
+    if (manual) {
+      // a grandchild and her parents' marriage added by hand (man: 1), as the parent does outside the GEDCOM
+      r.store.P.M1 = { g: 'Sofía', s: 'Muestra', z: 'F', e: [['BIRT', '2021-03-04', 'Santiago, Chile']], fc: ['F10'], man: 1 };
+      r.store.F.F10.c.push('M1');
+      r.store.P.M2 = { g: 'Ana', s: 'Prueba', z: 'F', fs: ['MF1'], man: 1 };
+      r.store.F.MF1 = { h: 'I20', w: 'M2', man: 1 };
+      r.store.P.I20.fs = ['MF1'];
+    }
     if (otherFile) r.store.P.I1.a = { files: [{ id: 'f'.repeat(32), type: 'image/png', t: 'De Ana', kids: 1, ts: 1, size: 79, by: other }] };
     // @ts-ignore
     await ArbolDB.put(r.store, Date.now());
     // @ts-ignore
     await Arbol.reload();
-  }, [H.sample(), !!o.linked, ME, OTHER, !!o.otherFile]);
+  }, [H.sample(), !!o.linked, ME, OTHER, !!o.otherFile, !!o.manual]);
   return server;
 }
 async function person(page, id) {
@@ -111,6 +119,21 @@ test.describe('Árbol familiar on the family site', () => {
     // the sync server is this site, and only this person's data is asked for
     // @ts-ignore
     expect(await page.evaluate(() => CloudSync.server)).toBe(new URL(page.url()).origin);
+    expect(errors).toEqual([]);
+  });
+
+  test('people added by hand (man: 1) show like everyone else: no label, no error, in their family', async ({ page }) => {
+    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    await open(page, { linked: true, manual: true });
+    await person(page, 'M1');
+    const wrap = page.locator('#ar-wrap');
+    await expect(page.locator('.ar-person')).toContainText('Sofía');
+    await expect(page.locator('.ar-person')).toContainText('sobrina');   // kinship follows the hand-added links
+    await expect(wrap).toContainText('Andrés');          // her father, from the GEDCOM family
+    await expect(wrap).not.toContainText(/\bman\b|undefined|NaN/);
+    await person(page, 'I20');
+    await expect(wrap).toContainText('Ana');             // the hand-added wife
+    await expect(wrap).not.toContainText(/\bman\b|undefined|NaN/);
     expect(errors).toEqual([]);
   });
 

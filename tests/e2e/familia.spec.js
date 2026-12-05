@@ -21,9 +21,14 @@ async function open(page, o = {}) {
   const api = {
     me,
     cfg: { apps: o.apps || [Object.assign({ enabled: true }, ARBOL)], links: o.links || [{ title: { es: 'Casas', en: 'Houses' }, about: { es: 'Las casas de la familia.', en: 'The family houses.' }, url: 'https://casas.rozavala.com/' }] },
-    people: o.people || [{ id: me.id, name: me.name }, { id: 'p00000000000a', name: 'Tío Pedro' }],
-    puts: /** @type {any[]} */ ([])
+    people: o.people || [{ id: me.id, name: me.name, signsIn: true }, { id: 'p00000000000a', name: 'Tío Pedro', signsIn: true }],
+    tree: o.tree || [],
+    puts: /** @type {any[]} */ ([]),
+    memberCalls: /** @type {any[]} */ ([]),
+    fail: /** @type {number|null} */ (null)
   };
+  const adminView = (p) => Object.assign({ email: p.id === me.id ? me.email : p.signsIn ? 'tio.pedro@example.com' : undefined, isAdmin: p.id === me.id, member: !p.signsIn }, p);
+  const roster = () => api.people.map(p => api.me.isAdmin ? adminView(p) : { id: p.id, name: p.name, signsIn: !!p.signsIn, treeId: p.treeId, birthday: p.birthday });
   await page.route('**/familia.html', (route) => {
     const body = o.inject === false ? HUB : FS.injectPage(HUB, { id: me.id, name: me.name, named: me.named, lang: me.lang, isAdmin: me.isAdmin });
     return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body });
@@ -47,7 +52,30 @@ async function open(page, o = {}) {
       api.cfg = { apps: api.cfg.apps.map(a => Object.assign({}, a, { enabled: !!b.apps[a.id] })), links: b.links };
       return json(200, api.cfg);
     }
-    if (u.pathname === '/api/family/people') return json(200, { people: api.me.isAdmin ? api.people.map(p => Object.assign({ email: p.id === me.id ? me.email : 'tio.pedro@example.com', isAdmin: p.id === me.id }, p)) : api.people });
+    if (u.pathname === '/api/family/people') return json(200, { people: roster() });
+    if (u.pathname === '/api/family/tree-search') {
+      const q = (u.searchParams.get('q') || '').toLowerCase();
+      return json(200, { tree: true, results: api.tree.filter(t => t.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q)) });
+    }
+    if (u.pathname.startsWith('/api/family/members')) {
+      const body = req.postData() ? JSON.parse(req.postData() || '{}') : null;
+      api.memberCalls.push({ method: req.method(), url: u.pathname, body });
+      if (api.fail) return json(api.fail, { error: 'that person in the tree is already in the roster' });
+      const id = u.pathname.split('/')[4];
+      if (req.method() === 'POST') {
+        const t = api.tree.find(x => x.id === body.treeId);
+        api.people.push({ id: 'p0000000000' + (10 + api.people.length), name: body.name || (t && t.name), signsIn: false, treeId: body.treeId || undefined, treeName: t && t.name, email: body.email || undefined, birthday: t && t.birthday });
+      } else if (req.method() === 'PUT') {
+        const p = api.people.find(x => x.id === id);
+        if (body.name) p.name = body.name;
+        if (body.treeId !== undefined) { const t = api.tree.find(x => x.id === body.treeId); p.treeId = body.treeId || undefined; p.treeName = t && t.name; }
+        if (body.email !== undefined) p.email = body.email || undefined;
+      } else if (req.method() === 'DELETE') {
+        api.people = api.people.filter(x => x.id !== id);
+      }
+      api.people.sort((a, b) => a.name.localeCompare(b.name, 'es'));
+      return json(200, { people: roster() });
+    }
     return json(404, { error: 'not found' });
   });
   await page.goto('/familia.html');
@@ -121,7 +149,7 @@ test('an admin turns an app off and edits the link cards; bad addresses are caug
   const admin = page.locator('#fam-admin');
   await expect(admin).toBeVisible();
   await admin.locator('summary').click();
-  await expect(admin.locator('.fam-table')).toContainText('tio.pedro@example.com');
+  await expect(admin.locator('.fam-mlist')).toContainText('tio.pedro@example.com');
   await admin.locator('input[data-app=arbol]').uncheck();
   await admin.locator('[data-act=linkadd]').click();
   await admin.locator('#fam-l1es').fill('Fotos del verano');
@@ -166,4 +194,187 @@ test('phone width (390 px): nothing scrolls sideways and the tap targets are big
     const b = await page.locator(sel).first().boundingBox();
     expect(b && b.height, sel).toBeGreaterThanOrEqual(44);
   }
+});
+
+// 2026-12-05, mid-morning in California (the config pins America/Los_Angeles)
+const TODAY = '2026-12-05T10:00:00-08:00';
+const ROSTER = [
+  { id: 'p0123456789ab', name: 'Abuela', signsIn: true, treeId: 'T1', birthday: { m: 12, d: 5, y: 1950 } },
+  { id: 'p00000000000b', name: 'Bruno Prueba', signsIn: false, treeId: 'T4', birthday: { m: 1, d: 3 } },
+  { id: 'p00000000000c', name: 'Lola Ejemplo', signsIn: true, treeId: 'T5', birthday: { m: 1, d: 5, y: 2001 } },
+  { id: 'p00000000000d', name: 'Pablo Ejemplo', signsIn: false },
+  { id: 'p00000000000e', name: 'Sofía Prueba', signsIn: false, treeId: 'T3', birthday: { m: 12, d: 6, y: 2018 } }
+];
+
+test.describe('upcoming birthdays', () => {
+  test('the next 30 days, soonest first, in Spanish, then English; drawn art, no emoji', async ({ page }) => {
+    await page.clock.setFixedTime(new Date(TODAY));
+    await open(page, { people: ROSTER });
+    const card = page.locator('.fam-bdays');
+    await expect(card.locator('h2')).toHaveText('Próximos cumpleaños');
+    await expect(card.locator('h2 svg')).toHaveCount(1);
+    const rows = card.locator('.fam-bday');
+    // Lola's (5 January) is 31 days away, Pablo has no birthday
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0)).toContainText('Abuela (tú)');
+    await expect(rows.nth(0)).toContainText('5 de diciembre · ¡Hoy! · cumple 76');
+    await expect(rows.nth(0)).toHaveClass(/today/);
+    await expect(rows.nth(1)).toContainText('Sofía Prueba');
+    await expect(rows.nth(1)).toContainText('6 de diciembre · Mañana · cumplirá 8');
+    await expect(rows.nth(2)).toContainText('Bruno Prueba');
+    await expect(rows.nth(2)).toContainText('3 de enero · En 29 días');
+    await expect(rows.nth(2)).not.toContainText('cumpl');      // no year, no age
+    await expect(rows.nth(0).locator('.fam-cal')).toHaveText('dic5');
+    // the card comes before the apps
+    const order = await page.evaluate(() => [...document.querySelectorAll('#fam-root > section')].map(s => s.className));
+    expect(order.indexOf('fam-sec fam-bdays')).toBeLessThan(order.indexOf('fam-sec'));
+    expect(await card.textContent()).not.toMatch(/\p{Extended_Pictographic}/u);
+    await page.click('[data-act=lang][data-lang=en]');
+    await expect(card.locator('h2')).toHaveText('Upcoming birthdays');
+    await expect(rows.nth(0)).toContainText('Abuela (you)');
+    await expect(rows.nth(0)).toContainText('December 5 · Today! · turns 76');
+    await expect(rows.nth(1)).toContainText('December 6 · Tomorrow · will turn 8');
+    await expect(rows.nth(2)).toContainText('January 3 · In 29 days');
+    await expect(rows.nth(0).locator('.fam-cal')).toHaveText('Dec5');
+  });
+
+  test('a 29 February is on the 28th in other years', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2027-02-20T10:00:00-08:00'));
+    await open(page, { people: [{ id: 'p0123456789ab', name: 'Abuela', signsIn: true }, { id: 'p00000000000f', name: 'Leo Bisiesto', signsIn: false, birthday: { m: 2, d: 29, y: 2008 } }] });
+    await expect(page.locator('.fam-bday')).toHaveCount(1);
+    await expect(page.locator('.fam-bday')).toContainText('28 de febrero · En 8 días · cumplirá 19');
+  });
+
+  test('nobody soon: a short note; nobody with a birthday: no card at all', async ({ page }) => {
+    await page.clock.setFixedTime(new Date(TODAY));
+    await open(page, { people: [{ id: 'p0123456789ab', name: 'Abuela', signsIn: true, birthday: { m: 6, d: 1 } }] });
+    await expect(page.locator('.fam-bdays .fam-empty')).toHaveText('Nadie cumple años en los próximos 30 días.');
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await open(page, { people: [{ id: 'p0123456789ab', name: 'Abuela', signsIn: true }] });
+    await expect(page.locator('.fam-hello h1')).toHaveText('Hola, Abuela');
+    await expect(page.locator('.fam-people li')).toHaveCount(1);
+    await expect(page.locator('.fam-bdays')).toHaveCount(0);
+  });
+
+  test('a name in the list is text, never markup', async ({ page }) => {
+    await page.clock.setFixedTime(new Date(TODAY));
+    await open(page, { people: [{ id: 'p00000000000a', name: '<img src=x onerror="window.__x=1">', signsIn: false, birthday: { m: 12, d: 7 } }] });
+    await expect(page.locator('.fam-bday')).toContainText('<img src=x');
+    expect(await page.evaluate(() => /** @type {any} */ (window).__x)).toBeUndefined();
+  });
+});
+
+test.describe('members (admins)', () => {
+  const TREE = [
+    { id: 'T3', name: 'Sofía Prueba', by: 2018, dead: false, birthday: { m: 6, d: 12, y: 2018 } },
+    { id: 'T7', name: 'Sofía Otra', by: 1990, dead: false, member: 'p00000000000a' },
+    { id: 'T8', name: 'Sofía Antigua', by: 1880, dy: 1950, dead: true }
+  ];
+
+  test('add a member who never signs in: search the tree, the name comes from it, an email is optional', async ({ page }) => {
+    const api = await open(page, { me: { isAdmin: true }, tree: TREE });
+    const admin = page.locator('#fam-admin');
+    await admin.locator('summary').click();
+    const rows = admin.locator('.fam-mrow');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText('Abuela');
+    await expect(rows.nth(0)).toContainText('Entra con su cuenta · abuela@example.com');
+    // people who sign in are not removed here
+    await expect(rows.nth(0).locator('[data-act=mdel]')).toHaveCount(0);
+    await admin.locator('[data-act=madd]').click();
+    await expect(page.locator('#fam-mq')).toBeFocused();
+    await page.fill('#fam-mq', 'sofia');
+    const picks = admin.locator('.fam-mpick');
+    await expect(picks).toHaveCount(3);
+    await expect(picks.nth(0)).toContainText('Sofía Prueba');
+    await expect(picks.nth(0)).toContainText('n. 2018');
+    await expect(picks.nth(1)).toContainText('ya está en la lista');
+    await expect(picks.nth(1)).toBeDisabled();
+    await expect(picks.nth(2)).toContainText('1880–1950');
+    await picks.nth(0).click();
+    await expect(admin.locator('.fam-mtree')).toContainText('Persona del árbol: Sofía Prueba');
+    await expect(page.locator('#fam-mname')).toHaveValue('Sofía Prueba');
+    await expect(page.locator('#fam-mname')).toBeFocused();
+    // a bad email is caught before anything is sent
+    await page.fill('#fam-mmail', 'no es un correo');
+    await admin.locator('[data-act=msave]').click();
+    await expect(admin.locator('.fam-mform .fam-msg.err')).toHaveText('Ese correo no sirve. Revísalo.');
+    expect(api.memberCalls).toHaveLength(0);
+    await page.fill('#fam-mmail', '');
+    await admin.locator('[data-act=msave]').click();
+    await expect(admin.locator('.fam-msg.ok')).toHaveText('Miembro guardado.');
+    expect(api.memberCalls).toEqual([{ method: 'POST', url: '/api/family/members', body: { treeId: 'T3', name: 'Sofía Prueba', email: null } }]);
+    await expect(rows).toHaveCount(3);
+    const sofia = rows.filter({ hasText: 'Sofía Prueba' });
+    await expect(sofia).toContainText('No entra');
+    await expect(sofia).toContainText('Árbol: Sofía Prueba · cumple el 12 de junio');
+    // and she is in the family on the page itself
+    await expect(page.locator('.fam-people')).toContainText('Sofía Prueba');
+    await expect(admin).toHaveAttribute('open', '');
+  });
+
+  test('rename a member, change their tree person, remove them (after a second tap)', async ({ page }) => {
+    const api = await open(page, { me: { isAdmin: true }, tree: TREE, people: [
+      { id: 'p0123456789ab', name: 'Abuela', signsIn: true },
+      { id: 'p00000000000e', name: 'Sofía Prueba', signsIn: false, treeId: 'T3', treeName: 'Sofía Prueba' }
+    ] });
+    const admin = page.locator('#fam-admin');
+    await admin.locator('summary').click();
+    const row = admin.locator('.fam-mrow[data-id=p00000000000e]');
+    await row.locator('[data-act=medit]').click();
+    await expect(page.locator('#fam-mname')).toHaveValue('Sofía Prueba');
+    await expect(row.locator('.fam-mtree')).toContainText('Sofía Prueba');
+    await page.fill('#fam-mname', 'Sofi');
+    await row.locator('[data-act=mtreeclear]').click();
+    await expect(row.locator('.fam-mtree')).toContainText('ninguna todavía');
+    await expect(page.locator('#fam-mname')).toHaveValue('Sofi');
+    await page.fill('#fam-mmail', 'sofi@example.com');
+    await row.locator('[data-act=msave]').click();
+    await expect(admin.locator('.fam-msg.ok')).toHaveText('Miembro guardado.');
+    expect(api.memberCalls[0]).toEqual({ method: 'PUT', url: '/api/family/members/p00000000000e', body: { treeId: null, name: 'Sofi', email: 'sofi@example.com' } });
+    await expect(row).toContainText('Todavía no ha entrado · sofi@example.com');
+    await expect(row).toContainText('Sin persona del árbol');
+    // a server refusal is said plainly, and the form stays
+    api.fail = 409;
+    await row.locator('[data-act=medit]').click();
+    await page.fill('#fam-mq', 'antigua');
+    await admin.locator('.fam-mpick').first().click();
+    await row.locator('[data-act=msave]').click();
+    await expect(row.locator('.fam-msg.err')).toHaveText('Esa persona del árbol ya está en la lista.');
+    await row.locator('[data-act=mcancel]').click();
+    api.fail = null;
+    // remove: a second tap to be sure
+    await row.locator('[data-act=mdel]').click();
+    await expect(row.locator('.fam-mconfirm')).toContainText('¿Quitar a Sofi de la lista?');
+    await row.locator('[data-act=mdelno]').click();
+    await expect(row.locator('.fam-mconfirm')).toHaveCount(0);
+    await row.locator('[data-act=mdel]').click();
+    await row.locator('[data-act=mdelok]').click();
+    await expect(admin.locator('.fam-msg.ok')).toHaveText('Miembro quitado.');
+    await expect(admin.locator('.fam-mrow')).toHaveCount(1);
+    expect(api.memberCalls.at(-1)).toEqual({ method: 'DELETE', url: '/api/family/members/p00000000000e', body: null });
+  });
+
+  test('not an admin: no member editor, and the roster has no emails to show', async ({ page }) => {
+    await open(page, { people: ROSTER });
+    await expect(page.locator('#fam-admin')).toHaveCount(0);
+    await expect(page.locator('.fam-mlist')).toHaveCount(0);
+    await expect(page.locator('.fam-people li')).toHaveCount(5);
+    await expect(page.locator('.fam-people')).not.toContainText('@');
+  });
+
+  test('phone width (390 px): the birthdays and the member editor fit, with big tap targets', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.setFixedTime(new Date(TODAY));
+    await open(page, { me: { isAdmin: true }, tree: TREE, people: ROSTER.map(p => p.id === 'p0123456789ab' ? p : Object.assign({ email: 'una.persona.con.un.correo.muy.largo@example.com' }, p)) });
+    await page.locator('#fam-admin summary').click();
+    await page.locator('[data-act=madd]').click();
+    await page.fill('#fam-mq', 'sofia');
+    await expect(page.locator('.fam-mpick')).toHaveCount(3);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    for (const sel of ['.fam-bday', '.fam-mpick', '[data-act=medit]', '[data-act=msave]', '#fam-mq', '#fam-mname']) {
+      const b = await page.locator(sel).first().boundingBox();
+      expect(b && b.height, sel).toBeGreaterThanOrEqual(44);
+    }
+  });
 });

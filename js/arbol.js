@@ -1601,12 +1601,13 @@ var Arbol = (function() {
     });
   }
 
-  // The family site: everyone who has signed in, for "who is each person in the tree".
+  // The family site: everyone who has signed in, for "who is each person in the tree"
+  // (the roster also has members who never sign in: signsIn false; they are not users here).
   function loadPeople() {
     if (!FAM || typeof fetch === 'undefined') return;
     fetch('/api/family/people', { credentials: 'same-origin' }).then(function(r) { return r.ok ? r.json() : null; }).then(function(d) {
       if (!d || !Array.isArray(d.people)) return;
-      st.people = d.people.filter(function(p) { return p && typeof p.id === 'string' && typeof p.name === 'string'; });
+      st.people = d.people.filter(function(p) { return p && typeof p.id === 'string' && typeof p.name === 'string' && p.signsIn !== false; });
       if (st.view === 'parents') render();
     }).catch(function() {});
   }
@@ -1722,27 +1723,28 @@ var Arbol = (function() {
       '<li>' + esc(T(live + ' parecen estar vivas (se protegen)', live + ' look to be living (protected)')) + '</li>' +
       (s.media ? '<li>' + esc(T(s.media + ' archivos de fotos o medios no se importan', s.media + ' photo or media records are not imported')) + '</li>' : '') +
       (I.parsed.warnings || []).slice(0, 5).map(function(w) { return '<li class="ar-warn">' + esc(w) + '</li>'; }).join('');
-    var rep = I.report ? '<p>' + esc(T(I.report.added + ' nuevas, ' + I.report.updated + ' actualizadas, ' + I.report.unchanged + ' iguales, ' + I.report.removed + ' quitadas' + (I.report.kept ? ', ' + I.report.kept + ' conservadas' : ''),
-                                      I.report.added + ' new, ' + I.report.updated + ' updated, ' + I.report.unchanged + ' unchanged, ' + I.report.removed + ' removed' + (I.report.kept ? ', ' + I.report.kept + ' kept' : ''))) + '</p>' : '';
+    var rep = I.report ? '<p>' + esc(T(I.report.added + ' nuevas, ' + I.report.updated + ' actualizadas, ' + I.report.unchanged + ' iguales, ' + I.report.removed + ' quitadas' + (I.report.kept ? ', ' + I.report.kept + ' conservadas' : '') + (I.report.manual ? ', ' + I.report.manual + ' agregadas a mano (se quedan)' : ''),
+                                      I.report.added + ' new, ' + I.report.updated + ' updated, ' + I.report.unchanged + ' unchanged, ' + I.report.removed + ' removed' + (I.report.kept ? ', ' + I.report.kept + ' kept' : '') + (I.report.manual ? ', ' + I.report.manual + ' added by hand (they stay)' : ''))) + '</p>' : '';
     return '<div class="ar-preview"><b>' + esc(I.name) + '</b><ul>' + li + '</ul>' + rep +
       '<button class="ar-btn" data-act="doimport">' + esc(tree ? T('Actualizar el árbol', 'Update the tree') : T('Importar el árbol', 'Import the tree')) + '</button></div>';
   }
 
   function kidsRows() {
-    var profiles = FAM ? (st.people || []).map(function(p) { return { name: p.name, key: p.id, avatar: p.name.charAt(0).toUpperCase(), email: p.email }; })
+    var profiles = FAM ? (st.people || []).map(function(p) { return { name: p.name, key: p.id, avatar: p.name.charAt(0).toUpperCase(), email: p.email, treeId: typeof p.treeId === 'string' ? p.treeId : null }; })
       : typeof getProfiles === 'function' ? getProfiles() : [];
     if (!profiles.length) return '<p>' + esc(K('No hay perfiles de niños.', 'There are no kid profiles.', 'Todavía no ha entrado nadie.', 'Nobody has signed in yet.')) + '</p>';
     return profiles.map(function(p) {
       var key = p.key || p.name.toLowerCase().replace(/\s+/g, '_'), pid = tree.cfg.map[key], ok = pid && tree.P[pid] && !tree.P[pid].gone, v = ok ? VP(pid) : null;
       var q = st.pq[key] || '';
-      var byMail = !pid && FAM ? emailLinkOf(p.email) : null, mv = inTree(byMail) ? VP(byMail) : null;
+      // while the tree has no link of its own: the admin's email link, else the family roster's (the hub)
+      var mailId = !pid && FAM ? emailLinkOf(p.email) : null, byMail = mailId || (!pid && FAM ? p.treeId : null), mv = inTree(byMail) ? VP(byMail) : null;
       var results = '';
       if (q) results = Store.search(tree, q, { cfg: { living: 1, notes: 0 }, living: livingSet, lang: dl(), limit: 8 }).map(function(r) { return personPick(key, r); }).join('');
       else if (!ok && !mv) results = suggestFor(p, key);
       return '<div class="ar-krow"><div class="ar-khead"><span class="ar-kav">' + esc(p.avatar || '🙂') + '</span><b>' + esc(p.name) + '</b></div>' +
         (v ? '<p class="ar-klinked">✔ ' + esc(v.name) + (v.years ? ' (' + esc(v.years) + ')' : '') + ' <button class="ar-link" data-act="unlink" data-key="' + esc(key) + '">' + esc(T('Quitar', 'Unlink')) + '</button></p>'
            : (pid ? '<p class="ar-warn">' + esc(T('La persona guardada ya no está en el árbol.', 'The saved person is no longer in the tree.')) + '</p>'
-              : mv ? '<p class="ar-klinked">✉ ' + esc(mv.name) + (mv.years ? ' (' + esc(mv.years) + ')' : '') + ' · ' + esc(T('por su correo', 'by their email')) + '</p>'
+              : mv ? '<p class="ar-klinked">✉ ' + esc(mv.name) + (mv.years ? ' (' + esc(mv.years) + ')' : '') + ' · ' + esc(mailId ? T('por su correo', 'by their email') : T('por la lista de la familia', 'by the family list')) + '</p>'
               : '<p class="ar-kno">' + esc(T('Sin elegir todavía', 'Not chosen yet')) + '</p>')) +
         '<label class="ar-lbl" for="ar-kq-' + esc(key) + '">' + esc(T('Buscar en el árbol', 'Search the tree')) + '</label>' +
         '<input id="ar-kq-' + esc(key) + '" class="ar-kq" data-key="' + esc(key) + '" type="search" autocomplete="off" value="' + esc(q) + '" placeholder="' + esc(T('Nombre…', 'Name…')) + '">' +

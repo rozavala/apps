@@ -22,7 +22,13 @@
        _household). Deleting the whole tree, changing the settings and
        deleting someone else's photo or recording are for admins
        (FAMILY_ADMINS), and so are the email -> tree person links
-       (_links.json): only admins see them, each person gets only their own. Reads are open to everyone signed in (shared stats).
+       (_links.json): only admins see them, each person gets only their own.
+       Reads are open to everyone signed in (shared stats).
+     - The roster (/api/family/people) is everyone: who signed in, and the
+       members an admin added (_members.json), the grandchildren who never
+       will included. Only admins add, change or remove members; nobody
+       writes a member's data but the member (see mayActFor, off by
+       default). Emails reach admins only.
      - Static files: an exact list, worked out at start from the hub page
        and the catalog pages' own <script>/<link> tags (js/, css/, icons/
        only). No directory listings, no dotfiles, nothing from vps/ or
@@ -38,6 +44,7 @@ const crypto = require('crypto');
 const kids = require('./kids-store');
 const familyFiles = require('./family-files');
 const access = require('./cf-access');
+const familyTree = require('./family-tree');
 
 const ROOT = path.join(__dirname, '..');
 const HOUSEHOLD_DATA = path.join(__dirname, '..', 'data');
@@ -139,28 +146,42 @@ function peopleStore(dataDir) {
   }
   function save() { writeJson(file, db); }
   function ids() { const s = new Set(); for (const e in load().people) s.add(db.people[e].id); return s; }
-  // The person for a verified email, made on the first visit.
-  function touch(email) {
+  // The person for a verified email, made on the first visit. `claim(email)` may
+  // name a roster member they already are ({ id, name }); `reserved(id)` says an
+  // id is taken by a member who has not signed in.
+  function touch(email, claim, reserved) {
     const d = load();
     let p = d.people[email];
     if (!p) {
       const taken = ids();
-      let id;
-      do { id = 'p' + crypto.randomBytes(6).toString('hex'); } while (taken.has(id));
-      p = d.people[email] = { id, name: defaultName(email), named: false, lang: 'es', createdAt: new Date().toISOString() };
+      const pre = claim ? claim(email, taken) : null;
+      if (pre) {
+        p = d.people[email] = { id: pre.id, name: pre.name || defaultName(email), named: !!pre.name, lang: 'es', createdAt: new Date().toISOString() };
+      } else {
+        let id;
+        do { id = 'p' + crypto.randomBytes(6).toString('hex'); } while (taken.has(id) || (reserved && reserved(id)));
+        p = d.people[email] = { id, name: defaultName(email), named: false, lang: 'es', createdAt: new Date().toISOString() };
+      }
       save();
     }
     return p;
   }
+  function byId(id) { const d = load(); for (const e in d.people) if (d.people[e].id === id) return Object.assign({ email: e }, d.people[e]); return null; }
+  function rename(id, name) {
+    const d = load();
+    for (const e in d.people) if (d.people[e].id === id) { d.people[e].name = name; save(); return true; }
+    return false;
+  }
   function update(email, patch) {
-    const p = touch(email);
+    const p = load().people[email];
+    if (!p) return null;
     if (patch.name !== undefined) { p.name = patch.name; p.named = true; }
     if (patch.lang !== undefined) p.lang = patch.lang;
     save();
     return p;
   }
   function all() { const d = load(); return Object.keys(d.people).map(email => Object.assign({ email }, d.people[email])); }
-  return { touch, update, all };
+  return { touch, update, all, byId, rename };
 }
 
 // ---------------------------------------------------------------
@@ -269,6 +290,47 @@ function linksStore(dataDir) {
   return { get, all, set };
 }
 
+// The family roster's own entries, added by an admin: the people who will
+// never sign in (the grandchildren), and anyone an admin ties to a person in
+// the tree. Keyed by the same stable id a person gets when they sign in
+// (p + 12 hex digits), so an app can key its data by member id whether or
+// not that member ever signs in. When a member's email (or an email an
+// admin linked to the member's tree person) signs in for the first time,
+// that account takes the member's id: one member, never two.
+//   _members.json  { v:1, members: { <id>: { name, treeId?, email?, createdAt } } }
+const MEMBER_ID = /^p[a-f0-9]{12}$/;
+const MAX_MEMBERS = 1000;
+function membersStore(dataDir) {
+  const file = path.join(dataDir, '_members.json');
+  let db = null;
+  function load() {
+    if (db) return db;
+    const d = readJson(file, null);
+    db = { v: 1, members: {} };
+    if (isPlainObject(d) && isPlainObject(d.members)) {
+      for (const id of Object.keys(d.members)) {
+        const m = d.members[id];
+        if (!MEMBER_ID.test(id) || !isPlainObject(m)) continue;
+        const name = cleanText(m.name, 40);
+        if (!name) continue;
+        const rec = { name, createdAt: typeof m.createdAt === 'string' ? m.createdAt : '' };
+        if (typeof m.treeId === 'string' && TREE_ID.test(m.treeId)) rec.treeId = m.treeId;
+        if (typeof m.email === 'string' && access.normEmail(m.email) === m.email) rec.email = m.email;
+        db.members[id] = rec;
+      }
+    }
+    return db;
+  }
+  function save() { writeJson(file, db); }
+  return {
+    get: (id) => load().members[id] || null,
+    all: () => load().members,
+    count: () => Object.keys(load().members).length,
+    put: (id, rec) => { load().members[id] = rec; save(); },
+    drop: (id) => { if (load().members[id]) { delete db.members[id]; save(); } }
+  };
+}
+
 // ---------------------------------------------------------------
 // Static files: an exact list
 // ---------------------------------------------------------------
@@ -331,7 +393,7 @@ function injectPage(html, me) {
 // The request handler
 // ---------------------------------------------------------------
 /**
- * opts: { dataDir, rootDir?, verifier, admins: string[], log? }
+ * opts: { dataDir, rootDir?, verifier, admins: string[], log?, parentsActForKids? }
  * Returns a plain Node (req, res) handler.
  */
 function createHandler(opts) {
@@ -347,17 +409,143 @@ function createHandler(opts) {
   const config = configStore(dataDir);
   const owners = ownersStore(dataDir);
   const links = linksStore(dataDir);
+  const members = membersStore(dataDir);
+  const tree = familyTree.create(dataDir, { log });
+  // the hook for "a parent may act for their own kids" (see mayActFor); off unless asked for
+  const parentsActForKids = !!opts.parentsActForKids;
   const files = staticIndex(rootDir);
   const fileHandlers = familyFiles.handlers(familyFiles.create(dataDir));
   const history = { dir: path.join(dataDir, '.history'), keep: 10 };
   const catalogById = Object.fromEntries(CATALOG.map(a => [a.id, a]));
 
+  // ---- the roster: everyone who has signed in, plus the members an admin added ----
+  // A first sign-in becomes a member who has not signed in yet: the one with
+  // this email, else the one whose tree person this email is linked to.
+  function claim(email, taken) {
+    const all = members.all();
+    for (const id of Object.keys(all)) if (all[id].email === email && !taken.has(id)) return { id, name: all[id].name };
+    const t = links.get(email);
+    if (t) for (const id of Object.keys(all)) if (all[id].treeId === t && !all[id].email && !taken.has(id)) return { id, name: all[id].name };
+    return null;
+  }
+  // The tree person of a roster id: what an admin set on the member, else the email link.
+  function treeIdOf(id, email) {
+    const m = members.get(id);
+    if (m && m.treeId) return m.treeId;
+    return email ? links.get(email) : null;
+  }
+  function birthdayOf(treeId, ix) {
+    const p = treeId && ix ? ix.people.get(treeId) : null;
+    return p && p.birthday ? Object.assign({}, p.birthday) : null;
+  }
+
   function meOf(email) {
-    const p = people.touch(email);
+    const p = people.touch(email, claim, (id) => !!members.get(id));
     const me = { id: p.id, name: p.name, named: !!p.named, lang: LANGS.includes(p.lang) ? p.lang : 'es', email, isAdmin: admins.has(email) };
-    const treeId = links.get(email);
+    const treeId = treeIdOf(p.id, email);
     if (treeId) me.treeId = treeId;
     return me;
+  }
+  // /api/me's answer: the person, with their birthday from the tree
+  function meView(me) {
+    const out = Object.assign({}, me);
+    const b = me.treeId ? birthdayOf(me.treeId, tree.get()) : null;
+    if (b) out.birthday = b;
+    return out;
+  }
+
+  // One entry per id: { id, account, member, treeId }
+  function entries() {
+    const byId = new Map();
+    for (const a of people.all()) byId.set(a.id, { id: a.id, account: a, member: members.get(a.id) });
+    const all = members.all();
+    for (const id of Object.keys(all)) if (!byId.has(id)) byId.set(id, { id, account: null, member: all[id] });
+    const out = [...byId.values()];
+    for (const e of out) e.treeId = treeIdOf(e.id, e.account && e.account.email);
+    return out;
+  }
+  // Everyone, one entry per id. Emails, admin flags and dates only for admins.
+  function roster(forAdmin) {
+    const ix = tree.get();
+    const list = [];
+    for (const e of entries()) {
+      const treeId = e.treeId;
+      const o = { id: e.id, name: e.account ? e.account.name : e.member.name, signsIn: !!e.account };
+      if (treeId) o.treeId = treeId;
+      const b = birthdayOf(treeId, ix);
+      if (b) o.birthday = b;
+      if (forAdmin) {
+        const email = e.account ? e.account.email : e.member && e.member.email;
+        if (email) o.email = email;
+        o.isAdmin = !!(e.account && admins.has(e.account.email));
+        o.member = !!e.member;
+        o.createdAt = (e.account && e.account.createdAt) || (e.member && e.member.createdAt) || '';
+        if (treeId && ix) { const tp = ix.people.get(treeId); if (tp) o.treeName = tp.name; else o.treeMissing = true; }
+      }
+      list.push(o);
+    }
+    list.sort((x, y) => x.name.localeCompare(y.name, 'es'));
+    return list;
+  }
+
+  // Checks an admin's member edit. Returns { rec } or { status, error }.
+  function memberEdit(id, body, cur) {
+    if (!isPlainObject(body)) return { status: 400, error: 'send { name?, treeId?, email? }' };
+    const account = id ? people.byId(id) : null;
+    const rec = Object.assign({}, cur || { createdAt: new Date().toISOString() });
+    if (body.treeId !== undefined) {
+      if (body.treeId === null || body.treeId === '') delete rec.treeId;
+      else if (typeof body.treeId !== 'string' || !TREE_ID.test(body.treeId)) return { status: 400, error: 'bad tree person' };
+      else {
+        if (tree.get() && !tree.person(body.treeId)) return { status: 400, error: 'that person is not in the tree' };
+        rec.treeId = body.treeId;
+      }
+    }
+    if (body.email !== undefined) {
+      if (body.email === null || body.email === '') delete rec.email;
+      else {
+        const email = access.normEmail(body.email);
+        if (!email) return { status: 400, error: 'that is not an email address' };
+        if (account) { if (email !== account.email) return { status: 400, error: 'they already sign in with their own email' }; }
+        else rec.email = email;
+      }
+    }
+    if (account) delete rec.email;
+    if (body.name !== undefined) {
+      const name = cleanText(body.name, 40);
+      if (!name) return { status: 400, error: 'a name is needed' };
+      rec.name = name;
+    }
+    if (!rec.name) {
+      const t = rec.treeId ? tree.person(rec.treeId) : null;
+      rec.name = account ? account.name : t ? cleanText(t.name, 40) : '';
+      if (!rec.name) return { status: 400, error: 'a name is needed' };
+    }
+    // one member per tree person and per email
+    if (rec.treeId) {
+      const other = entries().find(o => o.treeId === rec.treeId && o.id !== id);
+      if (other) return { status: 409, error: 'that person in the tree is already in the roster' };
+    }
+    if (rec.email) {
+      if (people.all().some(a => a.email === rec.email)) return { status: 409, error: 'that email has already signed in: edit their own entry' };
+      const all = members.all();
+      if (Object.keys(all).some(k => k !== id && all[k].email === rec.email)) return { status: 409, error: 'that email belongs to another member' };
+    }
+    return { rec };
+  }
+
+  // HOOK, off by default (FAMILY_PARENTS_ACT_FOR_KIDS=1 turns it on): may `me`
+  // write the data of member `id`? Only a member who does not sign in, whose
+  // tree person has me's tree person as a parent. Both tree people come from
+  // what an admin set (the roster or an email link), but the parent-child
+  // link itself comes from the tree, which everyone signed in can change:
+  // that is why it stays off until the tree is admin-only to write.
+  function mayActFor(me, id) {
+    if (!parentsActForKids || !me.treeId) return false;
+    const m = members.get(id);
+    if (!m || !m.treeId || people.byId(id)) return false;
+    const kid = tree.person(m.treeId);
+    return !!kid && kid.parents.includes(me.treeId);
   }
 
   function sharedItemApp(item) {
@@ -400,7 +588,7 @@ function createHandler(opts) {
     if (a === 'ping' && n === 2 && method === 'GET') return send(res, 200, { status: 'ok', time: new Date().toISOString() });
 
     if (a === 'me' && n === 2) {
-      if (method === 'GET') return send(res, 200, me);
+      if (method === 'GET') return send(res, 200, meView(me));
       if (method === 'PUT') {
         const r = await readJsonBody(req);
         if (r.error) return send(res, r.error, { error: 'bad request' });
@@ -416,17 +604,49 @@ function createHandler(opts) {
           patch.lang = r.body.lang;
         }
         people.update(me.email, patch);
-        return send(res, 200, meOf(me.email));
+        return send(res, 200, meView(meOf(me.email)));
       }
       return send(res, 405, { error: 'method not allowed' });
     }
 
-    if (a === 'family' && n === 3 && b === 'people' && method === 'GET') {
-      const list = people.all().map(p => me.isAdmin
-        ? { id: p.id, name: p.name, email: p.email, isAdmin: admins.has(p.email), createdAt: p.createdAt }
-        : { id: p.id, name: p.name });
-      list.sort((x, y) => x.name.localeCompare(y.name, 'es'));
-      return send(res, 200, { people: list });
+    // the whole roster: who signs in and who never will
+    if (a === 'family' && n === 3 && b === 'people' && method === 'GET') return send(res, 200, { people: roster(me.isAdmin) });
+
+    // admins add, rename, tie to the tree and remove members
+    if (a === 'family' && b === 'members' && (n === 3 || n === 4)) {
+      if (n === 3 && method !== 'POST') return send(res, 405, { error: 'method not allowed' });
+      if (n === 4 && method !== 'PUT' && method !== 'DELETE') return send(res, 405, { error: 'method not allowed' });
+      if (!me.isAdmin) return send(res, 403, { error: 'only an admin can change the members' });
+      if (n === 4 && !MEMBER_ID.test(c)) return send(res, 404, { error: 'no such member' });
+      if (method === 'DELETE') {
+        if (people.byId(c)) return send(res, 409, { error: 'they sign in: take them out of Cloudflare Access instead' });
+        if (!members.get(c)) return send(res, 404, { error: 'no such member' });
+        members.drop(c);
+        log('[family] a member removed by ' + me.id);
+        return send(res, 200, { people: roster(true) });
+      }
+      const r = await readJsonBody(req);
+      if (r.error) return send(res, r.error, { error: 'bad request' });
+      let id = c;
+      if (method === 'POST') {
+        if (members.count() >= MAX_MEMBERS) return send(res, 400, { error: 'at most ' + MAX_MEMBERS + ' members' });
+        const taken = new Set(people.all().map(p => p.id));
+        do { id = 'p' + crypto.randomBytes(6).toString('hex'); } while (taken.has(id) || members.get(id));
+      } else if (!members.get(id) && !people.byId(id)) return send(res, 404, { error: 'no such member' });
+      const out = memberEdit(method === 'POST' ? null : id, r.body, members.get(id));
+      if (out.error) return send(res, out.status, { error: out.error });
+      members.put(id, out.rec);
+      if (method === 'PUT' && r.body.name !== undefined) people.rename(id, out.rec.name);
+      log('[family] a member ' + (method === 'POST' ? 'added' : 'changed') + ' by ' + me.id);
+      return send(res, 200, { id, people: roster(true) });
+    }
+
+    // admins pick a member's tree person by name
+    if (a === 'family' && n === 3 && b === 'tree-search' && method === 'GET') {
+      if (!me.isAdmin) return send(res, 403, { error: 'only an admin can search here' });
+      const q = cleanText(new URL(req.url || '/', 'http://family.invalid').searchParams.get('q'), 80);
+      const taken = new Map(entries().filter(o => o.treeId).map(o => [o.treeId, o.id]));
+      return send(res, 200, { tree: !!tree.get(), results: tree.search(q, 20).map(t => Object.assign(t, taken.has(t.id) ? { member: taken.get(t.id) } : {})) });
     }
 
     // email -> tree person, set by an admin before someone's first visit
@@ -472,7 +692,7 @@ function createHandler(opts) {
       if (n === 4 && method === 'GET') return send(res, 200, kids.readItem(dataDir, b, c));
       if (n === 4 && method === 'PUT') {
         let opts = {};
-        if (b === me.id) {
+        if (b === me.id || mayActFor(me, b)) {
           const dir = path.join(dataDir, b);
           if (!fs.existsSync(path.join(dir, c + '.json')) && fs.existsSync(dir) &&
               fs.readdirSync(dir).filter(f => f.endsWith('.json')).length >= MAX_ITEMS) {
@@ -589,7 +809,9 @@ function main({ port, dataDir, env, fail }) {
   if (!admins.length) console.warn('[family] FAMILY_ADMINS is empty: nobody can change the settings or delete the tree.');
 
   let handler;
-  try { handler = createHandler({ dataDir, verifier, admins }); }
+  const parentsActForKids = env.FAMILY_PARENTS_ACT_FOR_KIDS === '1';
+  if (parentsActForKids) console.warn('[family] FAMILY_PARENTS_ACT_FOR_KIDS=1: a parent in the tree may save their own kids\' data.');
+  try { handler = createHandler({ dataDir, verifier, admins, parentsActForKids }); }
   catch (e) { return fail(e.message); }
   const server = http.createServer(handler);
   server.on('error', (e) => fail(e.message));

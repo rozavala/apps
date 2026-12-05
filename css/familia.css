@@ -139,6 +139,32 @@
 }
 .fam-people li.me { border-color: var(--fam-green); }
 
+/* ---------- upcoming birthdays ---------- */
+.fam-bdays .fam-h2 { display: flex; align-items: center; gap: 8px; }
+.fam-bdays .fam-h2 svg { flex: none; }
+.fam-bdlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.fam-bday {
+  display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 8px 14px 8px 8px;
+  background: #fff; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+}
+.fam-cal {
+  flex: none; width: 52px; height: 56px; border-radius: 12px; overflow: hidden;
+  display: grid; grid-template-rows: 18px 1fr; text-align: center;
+  background: #FBFAF7; border: 1px solid #E2CDB6;
+}
+.fam-cal small {
+  background: var(--fam-green); color: #fff; font-size: .72rem; font-weight: 800;
+  text-transform: uppercase; letter-spacing: .5px; line-height: 18px;
+}
+.fam-cal b { font-family: var(--font-display); font-size: 1.45rem; font-weight: 800; color: var(--fam-green-dk); line-height: 36px; }
+.fam-bwho { display: grid; min-width: 0; }
+.fam-bwho b { font-size: 1.08rem; overflow-wrap: anywhere; }
+.fam-bwho b i { font-style: normal; font-weight: 700; color: var(--text-muted); }
+.fam-bwho small { color: #5B5446; font-size: .95rem; font-weight: 600; }
+.fam-bday.today { background: #FDF3EA; border-color: #EBC3A6; }
+.fam-bday.today .fam-cal small { background: var(--fam-clay); }
+.fam-bday.today .fam-bwho small { color: var(--fam-clay); font-weight: 800; }
+
 /* ---------- admin ---------- */
 .fam-admin {
   background: #fff; border: 1px solid var(--border-subtle); border-radius: var(--radius);
@@ -171,6 +197,35 @@
 .fam-table td { padding: 8px 6px; border-top: 1px solid var(--border-subtle); vertical-align: top; overflow-wrap: anywhere; }
 .fam-pill { display: inline-block; padding: 2px 9px; border-radius: 99px; background: var(--fam-green); color: #fff; font-size: .75rem; font-weight: 800; }
 
+/* members */
+.fam-mlist { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.fam-mrow {
+  display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs); background: #FBFAF7;
+}
+.fam-mwho { display: grid; gap: 2px; min-width: 0; }
+.fam-mwho b { font-size: 1.02rem; overflow-wrap: anywhere; }
+.fam-mwho small { color: var(--text-muted); font-size: .9rem; font-weight: 600; overflow-wrap: anywhere; }
+.fam-mwho small.warn { color: var(--red); }
+.fam-mform, .fam-mconfirm {
+  display: grid; gap: 8px; padding: 12px; border: 1px solid #D9CFBC; border-radius: var(--radius-xs); background: #fff;
+}
+.fam-mform label { font-size: .9rem; font-weight: 800; color: #5B5446; }
+.fam-mform .fam-input { min-height: 48px; font-size: 1rem; }
+.fam-mform .fam-input[disabled] { background: #F3F0EA; color: var(--text-muted); }
+.fam-mconfirm p, .fam-mtree { margin: 0; }
+.fam-mres { display: grid; gap: 6px; }
+.fam-mres:empty { display: none; }
+.fam-mpick {
+  display: grid; text-align: left; gap: 1px; min-height: 48px; padding: 6px 12px;
+  background: #F6EFE3; border: 1px solid #E9DFCC; border-radius: 12px; color: var(--fam-ink);
+  font: 700 1rem var(--font-body); cursor: pointer;
+}
+.fam-mpick small { color: var(--text-muted); font-weight: 600; font-size: .85rem; }
+.fam-mpick:hover:not([disabled]) { border-color: var(--fam-green); }
+.fam-mpick[disabled] { opacity: .6; cursor: default; }
+.fam-mpick:focus-visible { outline: 3px solid var(--fam-clay); outline-offset: 2px; }
+
 /* ---------- footer ---------- */
 .fam-foot {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
@@ -181,6 +236,9 @@
 /* ---------- iPad and desktop ---------- */
 @media (min-width: 620px) {
   .fam-wrap { padding-left: 24px; padding-right: 24px; }
+  .fam-bdlist { grid-template-columns: 1fr 1fr; }
+  .fam-mrow { grid-template-columns: 1fr auto; align-items: center; }
+  .fam-mrow > .fam-mform, .fam-mrow > .fam-mconfirm { grid-column: 1 / -1; }
   .fam-grid { grid-template-columns: 1fr 1fr; }
   .fam-hello { padding: 26px 26px 24px; }
   .fam-hello h1 { font-size: 2.4rem; }
