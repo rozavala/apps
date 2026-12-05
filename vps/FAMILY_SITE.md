@@ -27,6 +27,14 @@ What the family gets:
   person in the tree beforehand (Árbol → Administrar → Vincular por
   correo), and then the tree starts from that person on their first visit,
   with no question.
+- **Tenis** (`tenis.html`, off until an admin turns it on): the summer
+  doubles tournament. Everyone on the roster is listed; each person says
+  whether they play, their level (1–5), the days they can't and a note,
+  for themselves and their own kids. The organizer makes balanced pairs,
+  groups and a one-court schedule, publishes them, and the players enter
+  the results. While it is on and the tournament is under way or at most
+  14 days off, the hub shows a card with the next match (or "sign up").
+  See "Tenis" below.
 - **An admin panel** on the hub (admins only): turn catalog apps on or off,
   edit the link cards, and the members: add one (search the tree by name;
   the name starts as the tree's), rename, change their tree person,
@@ -54,7 +62,8 @@ before (port 3333, `../data`, tailnet only).
 - **Only what it needs.** `/api/kids…` (sync), `/api/files/arbol/…` (the
   tree's photos, documents and voice notes), `/api/ping`, `/api/me`,
   `/api/family/people`, `/api/family/config`, `/api/family/links`,
-  `/api/family/members` and `/api/family/tree-search`. No media, photo reading,
+  `/api/family/members`, `/api/family/tree-search` and, while Tenis is
+  on, `/api/family/tenis/…`. No media, photo reading,
   diag, calendars, scores, market, `/private` or profiles.
 - **Who may write what.**
   - A person writes only their own bucket (`DATA_DIR/<their id>/`).
@@ -131,9 +140,10 @@ before (port 3333, `../data`, tailnet only).
   _file_owners.json     photo/recording id -> who added it
   _links.json           email -> a person in the tree (admins' links)
   _members.json         the roster's own entries: id -> { name, treeId?, email?, createdAt }
+  _tenis/<year>.json    the tennis tournament of that year (see "Tenis")
   _household/           the shared tree (family_tree*.json) and files/ (photos, recordings)
   p<id>/                each person's own app data
-  .history/             the last 10 copies of each shared item
+  .history/             the last 10 copies of each shared item; _tenis/<year>/: the last 30 of the tournament
 ```
 
 Back it up like `data/`. It is untracked in the checkout (and ignored by
@@ -270,9 +280,80 @@ a terminal.
   `DATA_DIR/.history/_household/`. Copy a manifest (`family_tree`) and its
   pieces with the same `ts` back into `_household/`.
 
+## Tenis
+
+*El campeonato de tenis de dobles de la familia: inscripciones, parejas
+equilibradas, grupos, el programa en una cancha y los resultados.*
+
+**What the organizer does (an admin):**
+
+1. Hub → Ajustes → Apps: turn on "Campeonato de tenis".
+2. Tenis → (first time) "Crear el campeonato": the year, name, place,
+   first and last day, courts (1), the daily playing windows (e.g.
+   10:00–13:30 and 17:00–20:30), minutes and format per category (adults
+   ~45 min, one set to 6; kids ~25 min, one set to 4), a 3rd-place match,
+   the youngest age (4), adults from (18), days kept for the semifinals
+   and final (1). Next year: "Un campeonato nuevo (otro año)"; the old one
+   stays and can be picked by year.
+3. Jugadores: everyone on the roster is there. The category comes from
+   the age on the first day (the tree's date of birth through the roster);
+   someone without a birth year is under "Sin categoría" until the
+   organizer picks one (Editar → Categoría), and the organizer can move
+   anyone (a 3-year-old who already plays, say). Check that everyone
+   said yes or no and has a level.
+4. Parejas, per category: "Armar parejas" (with "Separar hermanos", on by
+   default for kids). With an odd number someone is left over: they sit
+   out, or play with a partner the organizer picks from the roster, or
+   someone else is left over instead. Tap one player and then another to
+   swap them; the lock keeps a pair when drawing again. Then "Armar
+   grupos" (3 or 4 pairs a group; the suggested count fits the court
+   time), "Armar el programa", and "Publicar".
+5. During the tournament: Hoy shows today's matches; the players enter
+   their own results; Programa → Mover moves a match.
+
+**The rules** (in `js/tenis-engine.js`, the same on the server and the
+page): strength = the level (adults) or the level + 0.15 × age, age
+counted from 4 to 14 (kids); no level counts as 3. Pairs: strongest with
+weakest, then swaps that lower the gap between the strongest and the
+weakest pair; siblings (a parent in common in the tree) are kept apart
+when asked, even at some cost in balance. Groups: snake seeding. One
+group: 1st v 4th and 2nd v 3rd; two groups: A1 v B2 and B1 v A2; three:
+the winners and the best runner-up; four: the winners; three pairs: a
+final; two pairs: just the final. Standings: matches won, game
+difference, the match between the tied teams (for three or more, the
+wins and difference among them), games won. Schedule: the group matches
+spread over the days before the finals days, kids first in each window,
+nobody on a day they said they can't, no team twice in a row nor more
+than twice a day when it can be helped; semifinals on the first finals
+day, the final and 3rd place in its last window. Played matches and
+matches moved by hand keep their place when the schedule is made again.
+If something doesn't fit, it says how many matches and what would help.
+The court's clock is America/Santiago.
+
+**Who may do what** (server-side, `vps/family-tennis.js`): everyone
+signed in reads the players and settings, and the draw, schedule and
+results once published. A person changes only their own entry and their
+own kids': roster members whose tree person is a child in a family where
+the person's tree person is the father or mother, and who don't sign in
+or are under the adult age. Their tree person is the one an admin set
+(the roster or an email link). Only admins change the settings, anyone
+else's entry, a category, the draw, the schedule and publishing. A
+result: an admin or a player in that match. The tree can be changed by
+anyone signed in, so someone could make themselves a parent there; the
+most that gives them is another child's participation, level, days and
+note, which the organizer sees before the draw (an entry changed after
+the draw is marked). `FAMILY_PARENTS_ACT_FOR_KIDS` stays off: it is not
+used here.
+
+**Data:** `DATA_DIR/_tenis/<year>.json`, written whole and atomically
+after each change (the copy it replaces goes to
+`.history/_tenis/<year>/`, the last 30). The format is in the header of
+`vps/family-tennis.js`.
+
 ## For developers
 
 - Code: `vps/family-site.js` (routes, people, roster and members, settings, email links, static list),
+  `vps/family-tennis.js` (Tenis: its routes, checks and file) with `js/tenis-engine.js` (its maths, shared with the page),
   `vps/family-tree.js` (the shared tree read on the server: names, birthdays, parents),
   `vps/cf-access.js` (JWT), `vps/kids-store.js` (sync storage, shared with
   the household server).
@@ -287,7 +368,8 @@ a terminal.
 - Tests: `tests/unit/cf-access.spec.js`, `tests/unit/family-site-server.spec.js`,
   `tests/unit/family-members-server.spec.js`, `tests/unit/family-tree.spec.js`,
   `tests/unit/kids-store.spec.js`, `tests/e2e/familia.spec.js`,
-  `tests/e2e/arbol-family.spec.js`.
+  `tests/e2e/arbol-family.spec.js`, `tests/unit/tenis-engine.spec.js`,
+  `tests/unit/family-tennis-server.spec.js`, `tests/e2e/tenis.spec.js`.
   `tests/helpers/fake-access.js` stands in for Cloudflare Access.
 - Árbol's "who am I" (`meId()` in `js/arbol.js`): the tree's own link
   (`cfg.map[<person id>]`) first; on this site, while there is none, the
