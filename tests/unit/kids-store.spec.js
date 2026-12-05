@@ -127,6 +127,9 @@ test.describe('vps/server.js start-up', () => {
       expect(await (await fetch(b + '/api/kids/rodrigo_jr./chess')).json()).toMatchObject({ stars: 2 });
       expect(await (await fetch(b + '/api/kids/nobody/chess')).json()).toBeNull();
       expect((await (await fetch(b + '/api/kids')).json()).kids).toContain('rodrigo_jr.');
+      // the family site's people and names are not here: no /api/me on the household server
+      expect((await fetch(b + '/api/me')).status).toBe(404);
+      expect((await fetch(b + '/api/me', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{"name":"x"}' })).status).toBe(404);
       // no login needed on the household server (the tailnet is its access control), and CORS as before
       expect((await fetch(b + '/api/profiles')).headers.get('access-control-allow-origin')).toBe('*');
       for (const p of ['/api/kids/..%2F..%2Ftmp', '/api/kids/a%5Cb/x', '/api/kids/x/..%2F..%2Fy', '/api/kids/.hidden/x']) {

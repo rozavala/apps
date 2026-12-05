@@ -144,7 +144,7 @@ test('pages carry the signed-in person (no email) and the family-site flag, neve
   expect(r.headers.get('x-frame-options')).toBe('DENY');
 });
 
-test('/api/me: a person is made on the first visit, keeps one id, and changes only their own name and language', async () => {
+test('/api/me: a person is made on the first visit, keeps one id, and changes only their own language, never a name', async () => {
   const a = await me(UNCLE);
   expect(a).toMatchObject({ name: 'Tio', named: false, lang: 'es', email: UNCLE, isAdmin: false });
   expect(a.id).toMatch(/^p[a-f0-9]{12}$/);
@@ -153,21 +153,33 @@ test('/api/me: a person is made on the first visit, keeps one id, and changes on
   expect(admin.isAdmin).toBe(true);
   expect(admin.email).toBe(ADMIN);
 
-  let r = await req('PUT', '/api/me', { as: UNCLE, body: { name: '  Tío   Pedro ', lang: 'en' } });
+  let r = await req('PUT', '/api/me', { as: UNCLE, body: { lang: 'en' } });
   expect(r.status).toBe(200);
-  expect(await r.json()).toMatchObject({ id: a.id, name: 'Tío Pedro', named: true, lang: 'en' });
-  expect((await req('PUT', '/api/me', { as: UNCLE, body: { name: '   ' } })).status).toBe(400);
+  expect(await r.json()).toMatchObject({ id: a.id, name: 'Tio', named: false, lang: 'en' });
+  // a name is an admin's to set: refused, and nothing else in that request is applied either
+  for (const body of [{ name: 'Tío Pedro' }, { name: '   ' }, { name: 'Tío Pedro', lang: 'es' }]) {
+    r = await req('PUT', '/api/me', { as: UNCLE, body });
+    expect(r.status, JSON.stringify(body)).toBe(400);
+    expect(await r.json()).toEqual({ error: 'names are set by an admin' });
+  }
+  expect(await me(UNCLE)).toMatchObject({ name: 'Tio', named: false, lang: 'en' });
+  const stored = JSON.parse(fs.readFileSync(path.join(dataDir, '_people.json'), 'utf8')).people[UNCLE];
+  expect(stored).toMatchObject({ name: 'Tio', named: false, lang: 'en' });
   expect((await req('PUT', '/api/me', { as: UNCLE, body: { lang: 'fr' } })).status).toBe(400);
   expect((await req('PUT', '/api/me', { as: UNCLE, body: 'name=x', headers: { 'content-type': 'application/x-www-form-urlencoded' } })).status).toBe(415);
   // an id or admin flag in the body changes nothing
   await req('PUT', '/api/me', { as: UNCLE, body: { id: admin.id, isAdmin: true, email: ADMIN } });
   expect(await me(UNCLE)).toMatchObject({ id: a.id, isAdmin: false, email: UNCLE });
+  // an admin names them (hub settings), and that is the name from the next request on
+  expect((await req('PUT', '/api/family/members/' + a.id, { as: ADMIN, body: { name: '  Tío   Pedro ' } })).status).toBe(200);
+  expect(await me(UNCLE)).toMatchObject({ id: a.id, name: 'Tío Pedro', named: true });
   // a name is text, wherever it goes
-  await req('PUT', '/api/me', { as: COUSIN, body: { name: '"><script>alert(1)</script>' } });
+  const cousin = await me(COUSIN);
+  await req('PUT', '/api/family/members/' + cousin.id, { as: ADMIN, body: { name: '"><script>alert(1)</script>' } });
   const html = await (await req('GET', '/', { as: COUSIN })).text();
   expect(html).not.toContain('<script>alert(1)');
   expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
-  await req('PUT', '/api/me', { as: COUSIN, body: { name: 'Prima Ana' } });
+  await req('PUT', '/api/family/members/' + cousin.id, { as: ADMIN, body: { name: 'Prima Ana' } });
 });
 
 test('everyone sees who is in the family; only admins see emails', async () => {

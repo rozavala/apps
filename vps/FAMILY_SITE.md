@@ -10,8 +10,9 @@ front of it. It follows the pattern of `casas.rozavala.com`.
 
 What the family gets:
 
-- **A hub page** (`familia.html`, served at `/`): a greeting with their name
-  (they can change it), cards for the apps an admin turned on, link cards
+- **A hub page** (`familia.html`, served at `/`): a greeting with their
+  first given name (the family's own name for them, see **Names**; nobody
+  is asked for one), cards for the apps an admin turned on, link cards
   (Casas, https://casas.rozavala.com, to start), "Próximos cumpleaños"
   (the family's birthdays in the next 30 days, from the tree), and who is
   in the family. Spanish first, English with one tap.
@@ -22,7 +23,7 @@ What the family gets:
   tree (for the birthday).
 - **Árbol familiar**: a family tree that is theirs, not the household's.
   The first time, it asks who they are in the tree, with the search already
-  filled in with the name they gave on the hub (living people first); it
+  filled in with their name (see **Names**; living people first); it
   links only when they tap themselves. An admin can link an email to a
   person in the tree beforehand (Árbol → Administrar → Vincular por
   correo), and then the tree starts from that person on their first visit,
@@ -124,6 +125,24 @@ before (port 3333, `../data`, tailnet only).
   (the member's email, else an email link to the member's tree person),
   and take that member's id: one member, never two. Emails are shown only
   to admins. Who can sign in at all is decided by the Access policy.
+- **Names** come from the family's own data, worked out on every request
+  (`nameOf()` in `vps/family-site.js`), the same in the hub's greeting and
+  people list, the birthdays, Tenis, Árbol and the page's `zs-family` tag:
+  1. the roster member's name (an admin set it, or it is the tree name of
+     the person an admin picked); else
+  2. the tree person the email is linked to (Vincular por correo), as the
+     tree has it (given names and surname); else
+  3. the name stored in `_people.json`: one chosen on the hub before it
+     stopped asking, or one made from the email ("tio.pedro@…" → "Tio").
+  The hub greets with the first given name ("Hola, Pedro"; a family title
+  stays with it: "Hola, Tía Carmen") and lists the full one. Only admins
+  change names (hub → Ajustes → Miembros de la familia → Editar), and the
+  new name shows on that person's next page load. `PUT /api/me` changes
+  only the language: a `name` in it gets a 400 ("names are set by an
+  admin"), so a page from before this change says it was not saved rather
+  than seeming to save. `_people.json` is not rewritten: a name someone
+  chose there stays in the file and shows only while they have neither a
+  member nor an email link.
 - **Birthdays** come from the tree, read on the server
   (`vps/family-tree.js`) and kept in memory until the tree's manifest
   `ts` changes. Only the BIRT event counts; a day and a month are needed
@@ -135,7 +154,7 @@ before (port 3333, `../data`, tailnet only).
 
 ```
 /opt/zavala-sync/data-family/
-  _people.json          email -> { id, name, lang, createdAt }
+  _people.json          email -> { id, name, named, lang, createdAt } (name: see "Names")
   _config.json          apps on/off, link cards
   _file_owners.json     photo/recording id -> who added it
   _links.json           email -> a person in the tree (admins' links)
@@ -257,8 +276,10 @@ a terminal.
    systemctl --user enable --now zavala-family-cloudflared.service
    ```
 
-8. Open https://apps.rozavala.com, sign in, and set your name. As an admin,
-   open Árbol familiar → Administrar to import the family's GEDCOM file.
+8. Open https://apps.rozavala.com and sign in. As an admin, open Árbol
+   familiar → Administrar to import the family's GEDCOM file, then add
+   yourself to the roster (Ajustes → Miembros de la familia) so the hub
+   greets you by your own name rather than one made from your email.
 
 ## Everyday
 

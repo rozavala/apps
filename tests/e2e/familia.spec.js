@@ -40,7 +40,7 @@ async function open(page, o = {}) {
     if (u.pathname === '/api/me' && req.method() === 'PUT') {
       const b = JSON.parse(req.postData() || '{}');
       api.puts.push({ url: u.pathname, body: b });
-      if (b.name !== undefined) { api.me.name = b.name; api.me.named = true; }
+      if (b.name !== undefined) return json(400, { error: 'names are set by an admin' });
       if (b.lang) api.me.lang = b.lang;
       return json(200, api.me);
     }
@@ -109,20 +109,31 @@ test('an app that is turned off has no card; an unsafe link is never drawn', asy
   await expect(page.locator('a[href^="javascript"]')).toHaveCount(0);
 });
 
-test('on the first visit it asks for a name, and saves it', async ({ page }) => {
-  const api = await open(page, { me: { name: 'Tio', named: false } });
-  await expect(page.locator('.fam-hello h1')).toHaveText('¡Bienvenido a la familia!');
-  await page.click('.fam-hello button[type=submit]');
-  await expect(page.locator('.fam-msg.err')).toHaveText('Escribe un nombre.');
-  await page.fill('#fam-name', '  Tío   Pedro ');
-  await page.click('.fam-hello button[type=submit]');
-  await expect(page.locator('.fam-hello h1')).toHaveText('Hola, Tío Pedro');
-  expect(api.puts).toEqual([{ url: '/api/me', body: { name: 'Tío Pedro' } }]);
-  // and can change it later
-  await page.click('[data-act=rename]');
-  await expect(page.locator('#fam-name')).toHaveValue('Tío Pedro');
-  await page.click('[data-act=nocancel]');
-  await expect(page.locator('.fam-hello h1')).toHaveText('Hola, Tío Pedro');
+test('the first visit greets them by their first given name: no name to type, nothing to rename', async ({ page }) => {
+  // the server works the name out (roster member, else linked tree person); this one came from the tree
+  const api = await open(page, { me: { name: 'Pedro José Prueba', named: true }, people: [{ id: 'p0123456789ab', name: 'Pedro José Prueba', signsIn: true }, { id: 'p00000000000a', name: 'Tía Carmen', signsIn: true }] });
+  await expect(page.locator('.fam-hello h1')).toHaveText('Hola, Pedro');
+  await expect(page.locator('.fam-hello')).not.toContainText('Bienvenido');
+  await expect(page.locator('.fam-hello')).not.toContainText('¿Cómo te llamamos?');
+  await expect(page.locator('#fam-name, .fam-hello form, .fam-hello input')).toHaveCount(0);
+  await expect(page.locator('[data-act=rename]')).toHaveCount(0);
+  await expect(page.getByText('Cambiar mi nombre')).toHaveCount(0);
+  // the list keeps the full name
+  await expect(page.locator('.fam-people li.me')).toHaveText('PPedro José Prueba');
+  await page.click('[data-act=lang][data-lang=en]');
+  await expect(page.locator('.fam-hello h1')).toHaveText('Hello, Pedro');
+  await expect(page.getByText('Change my name')).toHaveCount(0);
+  await expect.poll(() => api.puts.length).toBe(1);
+  // the page never sends a name
+  expect(api.puts).toEqual([{ url: '/api/me', body: { lang: 'en' } }]);
+});
+
+test('a family title stays with the name; a name made from the email is greeted as it is', async ({ page }) => {
+  await open(page, { me: { name: 'Tía Carmen Prueba' } });
+  await expect(page.locator('.fam-hello h1')).toHaveText('Hola, Tía Carmen');
+  await open(page, { me: { name: 'Tio', named: false } });
+  await expect(page.locator('.fam-hello h1')).toHaveText('Hola, Tio');
+  await expect(page.locator('#fam-name')).toHaveCount(0);
 });
 
 test('English with one tap, saved with the person', async ({ page }) => {
@@ -137,8 +148,8 @@ test('English with one tap, saved with the person', async ({ page }) => {
 });
 
 test('a name is shown as text, never as markup', async ({ page }) => {
-  await open(page, { me: { name: '<img src=x onerror="window.__x=1">' }, people: [{ id: 'p0123456789ab', name: '<b>x</b>' }] });
-  await expect(page.locator('.fam-hello h1')).toHaveText('Hola, <img src=x onerror="window.__x=1">');
+  await open(page, { me: { name: '<img/src=x/onerror=window.__x=1> Prueba' }, people: [{ id: 'p00000000000f', name: '<b>x</b>' }] });
+  await expect(page.locator('.fam-hello h1')).toHaveText('Hola, <img/src=x/onerror=window.__x=1>');
   await expect(page.locator('.fam-people li').first()).toContainText('<b>x</b>');
   expect(await page.evaluate(() => /** @type {any} */ (window).__x)).toBeUndefined();
   await expect(page.locator('#fam-root img')).toHaveCount(0);
@@ -181,6 +192,9 @@ test('off the family site it only says where it belongs', async ({ page }) => {
   await expect(page.locator('.fam-hello')).toContainText('apps.rozavala.com');
   await expect(page.locator('.fam-hello a')).toHaveAttribute('href', 'index.html');
   await expect(page.locator('.fam-card')).toHaveCount(0);
+  // no greeting, no person, and nothing asked of the API
+  await expect(page.locator('.fam-hello h1')).toHaveText('Familia');
+  await expect(page.locator('#fam-name')).toHaveCount(0);
 });
 
 test('phone width (390 px): nothing scrolls sideways and the tap targets are big', async ({ page }) => {
@@ -190,7 +204,7 @@ test('phone width (390 px): nothing scrolls sideways and the tap targets are big
   await expect(page.locator('.fam-card')).toHaveCount(2);
   const sw = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(sw).toBeLessThanOrEqual(390);
-  for (const sel of ['.fam-card', '.fam-lang button', '[data-act=rename]', '#fam-admin summary', '[data-act=save]']) {
+  for (const sel of ['.fam-card', '.fam-lang button', '#fam-admin summary', '[data-act=save]']) {
     const b = await page.locator(sel).first().boundingBox();
     expect(b && b.height, sel).toBeGreaterThanOrEqual(44);
   }
@@ -353,6 +367,14 @@ test.describe('members (admins)', () => {
     await expect(admin.locator('.fam-msg.ok')).toHaveText('Miembro quitado.');
     await expect(admin.locator('.fam-mrow')).toHaveCount(1);
     expect(api.memberCalls.at(-1)).toEqual({ method: 'DELETE', url: '/api/family/members/p00000000000e', body: null });
+    // an admin who renames themselves is greeted by the new name at once
+    const mine = admin.locator('.fam-mrow[data-id=p0123456789ab]');
+    await mine.locator('[data-act=medit]').click();
+    await page.fill('#fam-mname', 'Abuela Ana Prueba');
+    await mine.locator('[data-act=msave]').click();
+    await expect(admin.locator('.fam-msg.ok')).toHaveText('Miembro guardado.');
+    await expect(page.locator('.fam-hello h1')).toHaveText('Hola, Abuela Ana');
+    await expect(page.locator('.fam-people li.me')).toHaveText('AAbuela Ana Prueba');
   });
 
   test('not an admin: no member editor, and the roster has no emails to show', async ({ page }) => {

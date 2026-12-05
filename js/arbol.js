@@ -333,8 +333,9 @@ var Arbol = (function() {
   }
   function viewUnlinked() {
     if (FAM && st.meq == null) {
-      // start from the name the person gave on the family home; a name still made
-      // from their email is no help: an empty box, ready to type in (see after())
+      // start from the name the family knows them by (their roster member, see
+      // vps/family-site.js nameOf); a name still made from their email is no
+      // help: an empty box, ready to type in (see after())
       var me = typeof zsFamilyMe === 'function' ? zsFamilyMe() : null;
       st.meq = me && me.named ? me.name : '';
       st.mefocus = !st.meq;

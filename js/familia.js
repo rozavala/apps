@@ -4,7 +4,10 @@
    apps.rozavala.com/ (vps/family-site.js serves familia.html there).
    Everyone signs in with their own Google account (Cloudflare Access);
    js/auth.js knows who from the page itself (zsFamilyMe). This page:
-     - greets the person by name, which they can change (PUT /api/me);
+     - greets the person by their first given name. The name is the
+       family's own (the server works it out: their roster member, else
+       the tree person their email is linked to); nobody types it in
+       here, and only an admin renames a member (below);
      - Spanish or English (saved with the person);
      - a card for each app an admin turned on, and the link cards
        (GET /api/family/config);
@@ -33,7 +36,7 @@
 
   var S = {
     me: null, email: '', cfg: null, people: null,
-    edit: false, err: null, nameErr: null, savingName: false,
+    err: null,
     adminOpen: false, draft: null, msg: null, saving: false,
     mf: null, mdel: null, mmsg: null, msaving: false,
     tenis: null
@@ -128,7 +131,6 @@
         '<path d="M55 54c3.5 1 5 4 4.5 9M69 62c-3.5-1-5-4-4.5-9" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>';
     },
     go: '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
-    pencil: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h4L19 9l-4-4L4 16z" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" fill="none"/></svg>',
     gear: '<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3.2" stroke="currentColor" stroke-width="2.2" fill="none"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M5.5 18.5l2.1-2.1M16.4 7.6l2.1-2.1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
     chev: '<svg class="fam-chev" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>'
   };
@@ -146,24 +148,19 @@
       '<button type="button" data-act="lang" data-lang="en" aria-pressed="' + (l === 'en') + '">EN</button></div></header>';
   }
 
+  // The greeting's name: the first given name ("Pedro Prueba" -> "Pedro"); a family
+  // title stays with the name after it ("Tía Carmen", not "Tía"). Lists keep the full name.
+  var TITLE = /^(?:t[ií][oa]|abuel[oa]|abue|tata|non[oa]|prim[oa]|don|doña|grandma|grandpa|granny|uncle|aunt|auntie)$/i;
+  function givenName(name) {
+    var w = String(name || '').trim().split(/\s+/);
+    var t = w[0].normalize ? w[0].normalize('NFC') : w[0];
+    return (w.length > 1 && TITLE.test(t) ? w[0] + ' ' + w[1] : w[0]) || String(name || '');
+  }
+
   function hello() {
-    var me = S.me;
-    var asking = !me.named || S.edit;
-    var h = '<section class="fam-hello">' + ART.hills();
-    if (asking) {
-      h += '<h1>' + esc(me.named ? T('Tu nombre', 'Your name') : T('¡Bienvenido a la familia!', 'Welcome to the family!')) + '</h1>' +
-        '<p>' + esc(me.named ? T('Así te ve el resto de la familia.', 'This is how the rest of the family sees you.') : T('¿Cómo te llamamos? Así te verá el resto de la familia.', 'What should we call you? This is how the rest of the family will see you.')) + '</p>' +
-        '<form data-form="name" novalidate><label for="fam-name">' + esc(T('Tu nombre', 'Your name')) + '</label>' +
-        '<input id="fam-name" class="fam-input" type="text" maxlength="40" autocomplete="given-name" value="' + esc(me.named ? me.name : '') + '" placeholder="' + esc(T('Por ejemplo: Abuela Carmen', 'For example: Grandma Carmen')) + '">' +
-        (S.nameErr ? '<p class="fam-msg err" role="alert">' + esc(S.nameErr) + '</p>' : '') +
-        '<div class="fam-row"><button class="fam-btn" type="submit"' + (S.savingName ? ' disabled' : '') + '>' + esc(S.savingName ? T('Guardando…', 'Saving…') : T('Guardar', 'Save')) + '</button>' +
-        (me.named ? '<button class="fam-btn ghost" type="button" data-act="nocancel">' + esc(T('Cancelar', 'Cancel')) + '</button>' : '') + '</div></form>';
-    } else {
-      h += '<h1>' + esc(T('Hola, ', 'Hello, ') + me.name) + '</h1>' +
-        '<p>' + esc(T('Qué bueno verte por aquí.', 'Good to see you here.')) + '</p>' +
-        '<button class="fam-link" type="button" data-act="rename">' + ART.pencil + esc(T('Cambiar mi nombre', 'Change my name')) + '</button>';
-    }
-    return h + '</section>';
+    return '<section class="fam-hello">' + ART.hills() +
+      '<h1>' + esc(T('Hola, ', 'Hello, ') + givenName(S.me.name)) + '</h1>' +
+      '<p>' + esc(T('Qué bueno verte por aquí.', 'Good to see you here.')) + '</p></section>';
   }
 
   function cards() {
@@ -403,19 +400,14 @@
     if (typeof zsFamilySetMe === 'function') zsFamilySetMe(S.me);
   }
 
-  function saveName(form) {
-    var inp = form.querySelector('#fam-name');
-    var name = String(inp ? inp.value : '').replace(/\s+/g, ' ').trim();
-    if (!name) { S.nameErr = T('Escribe un nombre.', 'Type a name.'); render(); var f = root.querySelector('#fam-name'); if (f) f.focus(); return; }
-    S.savingName = true; S.nameErr = null; render();
-    api('PUT', '/api/me', { name: name }).then(function(d) {
-      setMe(d); S.savingName = false; S.edit = false;
-      if (S.people) S.people.forEach(function(p) { if (p.id === S.me.id) p.name = S.me.name; });
-      render();
-      var h = root.querySelector('.fam-hello h1'); if (h) { h.setAttribute('tabindex', '-1'); h.focus(); }
-    }, function() {
-      S.savingName = false; S.nameErr = T('No se pudo guardar. Inténtalo otra vez.', 'It could not be saved. Try again.'); render();
-    });
+  // The roster, and with it the person's own name: an admin who renames themselves sees it at once
+  function setPeople(list) {
+    S.people = list;
+    var mine = S.me ? list.filter(function(p) { return p.id === S.me.id; })[0] : null;
+    if (mine && typeof mine.name === 'string' && mine.name && mine.name !== S.me.name) {
+      S.me.name = mine.name; S.me.named = true;
+      if (typeof zsFamilySetMe === 'function') zsFamilySetMe(S.me);
+    }
   }
 
   function setLang(l) {
@@ -503,7 +495,7 @@
     var req = F.id ? api('PUT', '/api/family/members/' + encodeURIComponent(F.id), body) : api('POST', '/api/family/members', body);
     req.then(function(d) {
       S.msaving = false;
-      if (d && Array.isArray(d.people)) S.people = d.people;
+      if (d && Array.isArray(d.people)) setPeople(d.people);
       S.mf = null; S.mmsg = { text: T('Miembro guardado.', 'Member saved.') };
       render();
     }, function(e) {
@@ -512,7 +504,7 @@
   }
   function removeMember(id) {
     api('DELETE', '/api/family/members/' + encodeURIComponent(id)).then(function(d) {
-      if (d && Array.isArray(d.people)) S.people = d.people;
+      if (d && Array.isArray(d.people)) setPeople(d.people);
       S.mdel = null; S.mmsg = { text: T('Miembro quitado.', 'Member removed.') }; render();
     }, function(e) {
       S.mdel = null;
@@ -526,8 +518,6 @@
     if (!el || !root.contains(el)) return;
     var act = el.getAttribute('data-act');
     if (act === 'lang') setLang(el.getAttribute('data-lang'));
-    else if (act === 'rename') { S.edit = true; S.nameErr = null; render(); var f = root.querySelector('#fam-name'); if (f) { f.focus(); f.select(); } }
-    else if (act === 'nocancel') { S.edit = false; S.nameErr = null; render(); }
     else if (act === 'reload') location.reload();
     else if (act === 'linkadd' && S.draft && S.draft.links.length < 8) { S.draft.links.push({ title: { es: '', en: '' }, about: { es: '', en: '' }, url: 'https://' }); S.msg = null; render(); }
     else if (act === 'linkdel' && S.draft) { S.draft.links.splice(parseInt(el.getAttribute('data-i'), 10), 1); S.msg = null; render(); }
@@ -541,10 +531,6 @@
     else if (act === 'mdel') { S.mf = null; S.mmsg = null; S.mdel = el.getAttribute('data-id'); render(); }
     else if (act === 'mdelno') { S.mdel = null; render(); }
     else if (act === 'mdelok') removeMember(el.getAttribute('data-id'));
-  });
-  root.addEventListener('submit', function(ev) {
-    var f = ev.target;
-    if (f && f.getAttribute('data-form') === 'name') { ev.preventDefault(); saveName(f); }
   });
   root.addEventListener('input', function(ev) {
     var t = ev.target, D = S.draft;
@@ -582,6 +568,6 @@
     if (c && Array.isArray(c.apps) && Array.isArray(c.links)) { S.cfg = c; S.draft = null; render(); loadTenis(); }
   }, function() { S.cfgErr = 1; render(); });
   api('GET', '/api/family/people').then(function(d) {
-    if (d && Array.isArray(d.people)) { S.people = d.people; render(); }
+    if (d && Array.isArray(d.people)) { setPeople(d.people); render(); }
   }, function() {});
 })();
