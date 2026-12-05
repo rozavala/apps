@@ -56,10 +56,10 @@ test.describe('ages on the day of the play', () => {
 
 test.describe('costumes', () => {
   test('progress of one role: ticked items, what is missing, a role with no list is not complete', () => {
-    expect(E.progress(ROLES[2], { items: { corona: 'listo', capa: 'falta' } })).toEqual({ done: 1, total: 3, complete: false, missing: ['capa roja', 'regalo'] });
+    expect(E.progress(ROLES[2], { items: { corona: 'listo', capa: 'falta' } })).toEqual({ done: 1, total: 3, complete: false, missing: ['capa roja', 'regalo'], closet: [] });
     expect(E.progress(ROLES[2], { items: { corona: 'listo', capa: 'listo', regalo: 'listo' } }).complete).toBe(true);
-    expect(E.progress(ROLES[2], undefined)).toEqual({ done: 0, total: 3, complete: false, missing: ['corona', 'capa roja', 'regalo'] });
-    expect(E.progress(ROLES[3], undefined)).toEqual({ done: 0, total: 0, complete: false, missing: [] });
+    expect(E.progress(ROLES[2], undefined)).toEqual({ done: 0, total: 3, complete: false, missing: ['corona', 'capa roja', 'regalo'], closet: [] });
+    expect(E.progress(ROLES[3], undefined)).toEqual({ done: 0, total: 0, complete: false, missing: [], closet: [] });
     // an item id that is not on the list does not count
     expect(E.progress(ROLES[1], { items: { otro: 'listo' } }).done).toBe(0);
   });
@@ -77,8 +77,35 @@ test.describe('costumes', () => {
         { role: 'rey1', name: 'Rey Melchor', items: ['capa roja', 'regalo'] },
         { role: 'pas2', name: 'Pastor 2', items: ['bastón'] },
         { role: 'ang', name: 'Ángel', items: ['alas'] }
+      ],
+      closet: []
+    });
+  });
+  test('the closet: "Lo saco de …" is not done yet, nor missing; with no closet set it is missing again', () => {
+    const entry = { items: { corona: 'closet', capa: 'listo', regalo: 'falta' } };
+    expect(E.progress(ROLES[2], entry, true)).toEqual({ done: 1, total: 3, complete: false, missing: ['regalo'], closet: ['corona'] });
+    expect(E.progress(ROLES[2], entry, false)).toEqual({ done: 1, total: 3, complete: false, missing: ['corona', 'regalo'], closet: [] });
+    // all from the closet: nothing missing, still not complete
+    const all = { items: { corona: 'closet', capa: 'closet', regalo: 'closet' } };
+    expect(E.progress(ROLES[2], all, true)).toMatchObject({ done: 0, complete: false, missing: [] });
+    const costume = {
+      maria: { items: { velo: 'listo', tunica: 'listo' } },
+      jose: { items: { baston: 'closet' } },
+      rey1: all,
+      pas2: { items: { baston: 'closet' } }
+    };
+    expect(E.summary(ROLES, costume, true)).toEqual({
+      roles: 6, withList: 5, complete: 1,
+      missing: [{ role: 'ang', name: 'Ángel', items: ['alas'] }],
+      closet: [
+        { role: 'jose', name: 'José', items: ['bastón'] },
+        { role: 'rey1', name: 'Rey Melchor', items: ['corona', 'capa roja', 'regalo'] },
+        { role: 'pas2', name: 'Pastor 2', items: ['bastón'] }
       ]
     });
+    const none = E.summary(ROLES, costume, false);
+    expect(none.closet).toEqual([]);
+    expect(none.missing.map(m => m.role)).toEqual(['jose', 'rey1', 'pas2', 'ang']);
   });
 });
 

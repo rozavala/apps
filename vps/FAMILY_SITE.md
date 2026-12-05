@@ -39,7 +39,7 @@ What the family gets:
 - **Navidad** (`navidad.html`, off until an admin turns it on): the
   Christmas nativity play and lunch. The cast like the family's poster
   (round costume pictures by group, "Nombre (edad)" and the role) with
-  each role's costume checklist (falta / listo); the script, with "Mis
+  each role's costume checklist (falta / "lo saco de <closet>" / listo); the script, with "Mis
   líneas" and a practice mode (the cue, then "Ver mi línea"); and the day:
   date, place, program, who comes (sí / no / quizás) and who brings what.
   From 30 days before until the day, the hub shows a card with the
@@ -47,8 +47,10 @@ What the family gets:
   See "Navidad" below.
 - **An admin panel** on the hub (admins only): turn catalog apps on or off,
   edit the link cards, and the members: add one (search the tree by name;
-  the name starts as the tree's), rename, change their tree person,
-  give an email they will sign in with, remove.
+  the name starts as the tree's), rename, give a nickname (what the family
+  calls them, up to 20 characters: shown next to the name in the hub's
+  list, Navidad and Tenis, and found by the member search), change their
+  tree person, give an email they will sign in with, remove.
 
 The household server is unchanged: with `ZS_SITE` unset it starts exactly as
 before (port 3333, `../data`, tailnet only).
@@ -104,7 +106,8 @@ before (port 3333, `../data`, tailnet only).
     theirs in the tree. It is off because the tree itself (who is whose
     parent) can be changed by anyone signed in.
   - `/api/family/people` gives everyone the roster: id, name, `signsIn`,
-    `treeId` and `birthday` (`{ m, d, y? }`). Emails, admin flags and
+    `treeId`, `birthday` (`{ m, d, y? }`) and `nick` (set by an admin; a
+    person's own is in `/api/me` too). Emails, admin flags and
     dates are added for admins only. The birthday is no secret beyond
     the tree, which everyone signed in can already read.
   - Everyone signed in can read everything (shared stats, the tree).
@@ -167,7 +170,7 @@ before (port 3333, `../data`, tailnet only).
   _config.json          apps on/off, link cards
   _file_owners.json     photo/recording id -> who added it
   _links.json           email -> a person in the tree (admins' links)
-  _members.json         the roster's own entries: id -> { name, treeId?, email?, createdAt }
+  _members.json         the roster's own entries: id -> { name, nick?, treeId?, email?, createdAt }
   _tenis/<year>.json    the tennis tournament of that year (see "Tenis")
   _navidad/<year>.json  that year's Christmas play and lunch (see "Navidad")
   _household/           the shared tree (family_tree*.json) and files/ (photos, recordings)
@@ -390,7 +393,9 @@ guion para ensayar) y el almuerzo (quién viene y quién trae qué).*
 
 1. Hub → Ajustes → Apps: turn on "Navidad en familia".
 2. Navidad → (first time) "Preparar la Navidad": title, date, time,
-   place, an https map link and the day's program (time + text). Next
+   place, an https map link, where costumes are kept (optional, e.g.
+   "Casa de los abuelos": then each costume item may also be ticked "Lo
+   saco de Casa de los abuelos") and the day's program (time + text). Next
    year: Ajustes → "Una Navidad nueva (otro año)", which may copy the
    roles and the script (nobody cast, nothing ticked); the old one stays
    and can be picked by year.
@@ -416,8 +421,10 @@ hand edit shows at once and a bad entry is dropped, not served. Make a
 copy of the file first.
 
 **For everyone:** Reparto shows "Tú y tus hijos" first with the checklists
-to tick and a note; the summary says how many costumes are complete and
-what each still lacks. Guion → Ver: one's own and one's kids' lines
+to tick and a note; the summary says how many costumes are complete
+(only "Listo" counts), what each still lacks, and, apart, what will be
+taken from the costume closet. A name shows with its nickname, "Sofía
+«Sofi» (9)". Guion → Ver: one's own and one's kids' lines
 highlighted with how many each has ("Sofía tiene 2 líneas y 1 canción"),
 any person or role, or the whole script; "Imprimir" prints it clean.
 Ensayar: pick a child or a role; the line before (and who says it) in big

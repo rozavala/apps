@@ -8,10 +8,11 @@
      DATA_DIR/_navidad/<year>.json
        { v: 1, id: '2026',
          settings: { title, date: 'YYYY-MM-DD', time: 'HH:MM' | '', place,
-                     mapUrl: 'https://…' | '', program: [{ time: 'HH:MM' | '', text }] },
+                     mapUrl: 'https://…' | '', closet: '' | 'Casa de los abuelos',
+                     program: [{ time: 'HH:MM' | '', text }] },
          roles:    [{ id, name, group, art, member: <member id> | null,
                       costume: [{ id, text }] }],
-         costume:  { <role id>: { items: { <item id>: 'falta' | 'listo' }, note, at, by } },
+         costume:  { <role id>: { items: { <item id>: 'falta' | 'closet' | 'listo' }, note, at, by } },
          script:   [{ id, type: 'scene' | 'stage' | 'line' | 'song',
                       roles: [role ids], groups: [group ids], label, text, lyrics }],
          rsvp:     { <member id>: { status: 'yes' | 'no' | 'maybe', at, by } },
@@ -27,7 +28,10 @@
    makes them; a hand-written file may use readable ones). In a script
    item, `roles`, `groups` and `label` count only for lines and songs, and
    `lyrics` only for songs. A bring item's `owner` is who added it (null:
-   the organizer) and `by` who brings it (null: nobody yet).
+   the organizer) and `by` who brings it (null: nobody yet). `closet` is
+   where costumes are kept ("Casa de los abuelos"): an item ticked 'closet'
+   will be taken from there ("Lo saco de …"); it is offered only while a
+   closet is set, and only 'listo' counts as done.
 
    Why a file of its own (like Tenis): every field is checked here and
    each person may change only some entries. Writes are atomic (a
@@ -61,12 +65,12 @@ const EDITION = /^20\d{2}$/;
 const MEMBER_ID = /^p[a-f0-9]{12}$/;
 const ITEM_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$/;
 const STATUS = ['yes', 'no', 'maybe'];
-const TICK = ['falta', 'listo'];
+const TICK = ['falta', 'closet', 'listo'];
 const GROUP_IDS = E.GROUPS.map(g => g.id);
 const ART_IDS = E.ARTS.map(a => a.id);
 const LIMITS = {
   roles: 100, costume: 20, script: 600, bring: 100, ownBring: 10, program: 30, lineRoles: 40,
-  title: 80, place: 120, url: 500, progText: 120, roleName: 40, itemText: 50, note: 140,
+  title: 80, place: 120, url: 500, closet: 60, progText: 120, roleName: 40, itemText: 50, note: 140,
   text: 600, label: 60, songTitle: 120, lyrics: 4000, bringText: 60, bringNote: 80
 };
 const HISTORY_KEEP = 30;
@@ -97,7 +101,7 @@ function newId(prefix, taken) {
 }
 
 function defaults(ed) {
-  return { title: 'Navidad ' + ed, date: ed + '-12-24', time: '', place: '', mapUrl: '', program: [] };
+  return { title: 'Navidad ' + ed, date: ed + '-12-24', time: '', place: '', mapUrl: '', closet: '', program: [] };
 }
 
 // ---------------------------------------------------------------
@@ -110,6 +114,10 @@ function checkSettings(body, cur) {
   if (body.date !== undefined) { if (!E.validDay(body.date)) return { error: 'date must be a day (YYYY-MM-DD)' }; s.date = body.date; }
   if (body.time !== undefined) { if (body.time !== '' && !E.validTime(body.time)) return { error: 'time is HH:MM (or empty)' }; s.time = body.time; }
   if (body.place !== undefined) { if (!str(body.place)) return { error: 'place is text' }; s.place = cleanText(body.place, LIMITS.place); }
+  if (body.closet !== undefined) {
+    if (!str(body.closet) || cleanText(body.closet, 1000).length > LIMITS.closet) return { error: 'the closet is a short text, at most ' + LIMITS.closet + ' characters' };
+    s.closet = cleanText(body.closet, LIMITS.closet);
+  }
   if (body.mapUrl !== undefined) {
     const u = httpsUrl(body.mapUrl);
     if (u === null) return { error: 'the map link must be an https address' };
@@ -239,6 +247,7 @@ function normalize(ed, d) {
   if (E.validDay(st.date)) settings.date = st.date;
   if (E.validTime(st.time)) settings.time = st.time;
   if (str(st.place)) settings.place = cleanText(st.place, LIMITS.place);
+  if (str(st.closet)) settings.closet = cleanText(st.closet, LIMITS.closet);
   if (httpsUrl(st.mapUrl)) settings.mapUrl = httpsUrl(st.mapUrl);
   if (Array.isArray(st.program)) {
     settings.program = st.program.filter(x => isPlainObject(x) && cleanText(x.text, LIMITS.progText))
@@ -348,7 +357,7 @@ function create(deps) {
     for (const r of deps.roster()) {
       const tp = r.treeId ? deps.person(r.treeId) : null;
       out.set(r.id, {
-        id: r.id, name: r.name, signsIn: !!r.signsIn, treeId: r.treeId || null,
+        id: r.id, name: r.name, nick: r.nick || '', signsIn: !!r.signsIn, treeId: r.treeId || null,
         parents: tp ? tp.parents.slice() : [], age: E.ageOn(r.birthday, day)
       });
     }
@@ -365,6 +374,7 @@ function create(deps) {
     const roles = doc.roles.map(r => {
       const p = r.member ? ps.get(r.member) : null;
       const o = Object.assign({}, r, { costume: r.costume.map(c => Object.assign({}, c)), who: p ? p.name : null, age: shownAge(p) });
+      if (p && p.nick) o.nick = p.nick;
       if (r.member && !p) o.member = null;                      // no longer on the roster
       if (admin || (o.member && mine.has(o.member))) o.edit = true;
       return o;
@@ -372,6 +382,7 @@ function create(deps) {
     const list = [];
     for (const p of ps.values()) {
       const o = { id: p.id, name: p.name };
+      if (p.nick) o.nick = p.nick;
       const a = shownAge(p);
       if (a !== null) o.age = a;
       if (mine.has(p.id)) o.mine = true;
@@ -400,13 +411,16 @@ function create(deps) {
     const mine = editable(me, ps);
     const s = doc.settings;
     const roles = doc.roles.filter(r => r.member && mine.has(r.member)).map(r => {
-      const p = E.progress(r, doc.costume[r.id]);
-      return { id: r.id, name: r.name, art: r.art, group: r.group, member: r.member, who: ps.get(r.member).name, age: shownAge(ps.get(r.member)), done: p.done, total: p.total };
+      const p = E.progress(r, doc.costume[r.id], !!s.closet);
+      const who = ps.get(r.member);
+      return Object.assign({ id: r.id, name: r.name, art: r.art, group: r.group, member: r.member, who: who.name, age: shownAge(who), done: p.done, total: p.total },
+        who.nick ? { nick: who.nick } : {});
     });
     const ids = [...mine].sort((a, b) => (a === me.id ? -1 : b === me.id ? 1 : ps.get(a).name.localeCompare(ps.get(b).name, 'es')));
     return {
       show: true, id: doc.id, title: s.title, date: s.date, time: s.time, place: s.place, left,
-      roles, rsvp: ids.map(id => ({ id, name: ps.get(id).name, status: doc.rsvp[id] ? doc.rsvp[id].status : null }))
+      roles,
+      rsvp: ids.map(id => Object.assign({ id, name: ps.get(id).name, status: doc.rsvp[id] ? doc.rsvp[id].status : null }, ps.get(id).nick ? { nick: ps.get(id).nick } : {}))
     };
   }
 
@@ -562,7 +576,8 @@ function create(deps) {
         if (!isPlainObject(body.items)) return send(res, 400, { error: 'items is { <item id>: falta | listo }' });
         for (const k of Object.keys(body.items)) {
           if (!role.costume.some(x => x.id === k)) return send(res, 400, { error: 'no such costume item' });
-          if (!TICK.includes(body.items[k])) return send(res, 400, { error: 'an item is falta or listo' });
+          if (!TICK.includes(body.items[k])) return send(res, 400, { error: 'an item is falta, closet or listo' });
+          if (body.items[k] === 'closet' && !doc.settings.closet) return send(res, 400, { error: 'no closet is set' });
           c.items[k] = body.items[k];
         }
       }

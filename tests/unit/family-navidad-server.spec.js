@@ -77,7 +77,7 @@ async function start() {
 
 const SETTINGS = {
   title: 'Navidad de prueba', date: '2026-12-24', time: '13:00', place: 'Casa de los abuelos',
-  mapUrl: 'https://maps.example.com/casa', program: [{ time: '12:30', text: 'Llegada y disfraces' }, { time: '13:00', text: 'El pesebre viviente' }, { time: '', text: 'Almuerzo' }]
+  mapUrl: 'https://maps.example.com/casa', closet: '', program: [{ time: '12:30', text: 'Llegada y disfraces' }, { time: '13:00', text: 'El pesebre viviente' }, { time: '', text: 'Almuerzo' }]
 };
 
 test.describe('Navidad on the family site', () => {
@@ -138,6 +138,8 @@ test.describe('Navidad on the family site', () => {
       Object.assign({}, SETTINGS, { program: [{ time: '09:00', text: ' ' }] }),
       Object.assign({}, SETTINGS, { program: Array.from({ length: 31 }, () => ({ time: '', text: 'x' })) }),
       Object.assign({}, SETTINGS, { place: 7 }),
+      Object.assign({}, SETTINGS, { closet: 'x'.repeat(61) }),
+      Object.assign({}, SETTINGS, { closet: ['Casa'] }),
       [1]
     ];
     for (const b of bad) expect((await S.req('PUT', ed('/settings'), { as: ADMIN, body: b })).status, JSON.stringify(b).slice(0, 80)).toBe(400);
@@ -403,7 +405,7 @@ test.describe('Navidad on the family site', () => {
     expect(r.status).toBe(200);
     expect(r.body.editions).toEqual(['2025', '2026']);
     const v = r.body.view;
-    expect(v.settings).toEqual({ title: 'Navidad 2025', date: '2025-12-24', time: '', place: '', mapUrl: '', program: [{ time: '12:00', text: '<b>Llegada</b>' }] });
+    expect(v.settings).toEqual({ title: 'Navidad 2025', date: '2025-12-24', time: '', place: '', mapUrl: '', closet: '', program: [{ time: '12:00', text: '<b>Llegada</b>' }] });
     expect(v.roles.map(x => x.id)).toEqual(['maria', 'rey']);
     expect(v.roles[0].costume).toEqual([{ id: 'velo', text: 'velo' }]);
     expect(v.roles[0].age).toBe(8);                         // Sofía on 24 Dec 2025
@@ -482,5 +484,49 @@ test.describe('Navidad on the family site', () => {
     expect(S.logs.some(l => /navidad 2026: an answer by p[a-f0-9]{12}/.test(l))).toBe(true);
     // emails never reach a member through the app
     expect(JSON.stringify(await view(DAD))).not.toContain('@example.com');
+  });
+
+  test('the costume closet: "Lo saco de …" only while a closet is set; it is not done, nor missing', async () => {
+    S.clock.now = new Date('2026-12-05T15:00:00Z');
+    let v = await view(DAD);
+    const rey = v.roles.find(r => r.id === R.rey);
+    const [corona, capa, regalo] = rey.costume.map(c => c.id);
+    const tick = (items) => S.json('PUT', ed('/costume/' + R.rey), { as: DAD, body: { items } });
+    // no closet yet: the third state is refused
+    expect(v.settings.closet).toBe('');
+    expect((await tick({ [corona]: 'closet' })).status).toBe(400);
+    // an admin names it; it is tidied
+    let r = await S.json('PUT', ed('/settings'), { as: ADMIN, body: { closet: '  Casa  de los\nabuelos ' } });
+    expect(r.body.settings.closet).toBe('Casa de los abuelos');
+    expect((await S.req('PUT', ed('/settings'), { as: DAD, body: { closet: 'Mi casa' } })).status).toBe(403);
+    r = await tick({ [corona]: 'closet', [capa]: 'falta', [regalo]: 'listo' });
+    expect(r.status).toBe(200);
+    expect(r.body.costume[R.rey].items).toMatchObject({ [corona]: 'closet', [capa]: 'falta' });
+    // the hub's progress counts only "listo"
+    const before = (await S.json('GET', N + '/next', { as: DAD })).body.roles.find(x => x.id === R.rey);
+    expect([before.done, before.total]).toEqual([1, 3]);
+    // the file keeps the three states
+    const file = JSON.parse(fs.readFileSync(path.join(S.dataDir, '_navidad', '2026.json'), 'utf8'));
+    expect(file.costume[R.rey].items[corona]).toBe('closet');
+    expect(file.settings.closet).toBe('Casa de los abuelos');
+    // a bad state is still refused
+    expect((await tick({ [corona]: 'armario' })).status).toBe(400);
+    // the closet cleared: what was ticked stays in the file, and counts as missing again (engine)
+    r = await S.json('PUT', ed('/settings'), { as: ADMIN, body: { closet: '' } });
+    expect(r.body.settings.closet).toBe('');
+    expect(r.body.costume[R.rey].items[corona]).toBe('closet');
+    expect((await tick({ [capa]: 'closet' })).status).toBe(400);
+  });
+
+  test('nicknames from the roster: in the view, the people list and the hub card', async () => {
+    expect((await S.req('PUT', '/api/family/members/' + ids.sofia, { as: ADMIN, body: { nick: 'Sofi' } })).status).toBe(200);
+    const v = await view(MOM);
+    expect(v.people.find(p => p.id === ids.sofia)).toMatchObject({ name: 'Sofía Prueba', nick: 'Sofi', age: 9 });
+    expect(v.roles.find(r => r.id === R.maria)).toMatchObject({ who: 'Sofía Prueba', nick: 'Sofi', age: 9 });
+    expect(v.people.find(p => p.id === ids.bruno).nick).toBeUndefined();
+    const n = (await S.json('GET', N + '/next', { as: DAD })).body;
+    expect(n.roles.find(r => r.id === R.maria).nick).toBe('Sofi');
+    expect(n.rsvp.find(x => x.id === ids.sofia).nick).toBe('Sofi');
+    expect(n.rsvp.find(x => x.id === ids.pedro).nick).toBeUndefined();
   });
 });

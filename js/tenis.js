@@ -341,7 +341,7 @@
   }
 
   function playerCard(p, mineList) {
-    var h = '<li class="ten-player' + (p.id === S.me.id ? ' me' : '') + '"><div class="ten-pwho"><b>' + esc(p.name) + (p.id === S.me.id ? ' <i>' + esc(T('(tú)', '(you)')) + '</i>' : '') + '</b>' +
+    var h = '<li class="ten-player' + (p.id === S.me.id ? ' me' : '') + '"><div class="ten-pwho"><b>' + esc(p.name) + (p.nick ? ' <span class="fam-nick">«' + esc(p.nick) + '»</span>' : '') + (p.id === S.me.id ? ' <i>' + esc(T('(tú)', '(you)')) + '</i>' : '') + '</b>' +
       '<small>' + esc(catLine(p)) + '</small>' +
       '<small class="ten-pstate"><span class="ten-st ' + p.status + '">' + esc(W(STATUS[p.status])) + '</span>' + dots(p.level) +
       (p.level ? '<span class="ten-lvtxt">' + esc(levelText(p.cat, p.level)) + '</span>' : '<span class="ten-lvtxt muted">' + esc(T('Falta el nivel', 'Level missing')) + '</span>') + '</small>' +

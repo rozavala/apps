@@ -93,7 +93,16 @@
     var w = String(p.name).trim().split(/\s+/);
     return same > 1 && w.length > 1 ? g + ' ' + w[1].charAt(0) + '.' : g;
   }
-  function nameAge(p) { return p ? shortName(p) + (typeof p.age === 'number' ? ' (' + p.age + ')' : '') : ''; }
+  // "Sofía «Sofi» (9)": the nickname the family uses, and a kid's age on the day
+  function nickTag(p) { return p && p.nick ? ' «' + p.nick + '»' : ''; }
+  function nameAge(p) { return p ? shortName(p) + nickTag(p) + (typeof p.age === 'number' ? ' (' + p.age + ')' : '') : ''; }
+  function nameAgeHtml(p) {
+    return p ? esc(shortName(p)) + (p.nick ? ' <span class="nav-nick">«' + esc(p.nick) + '»</span>' : '') + (typeof p.age === 'number' ? ' (' + p.age + ')' : '') : '';
+  }
+  // How the family calls someone in a sentence: the nickname, else the short name.
+  function callName(p) { return p ? p.nick || shortName(p) : ''; }
+  function closetName() { var v = V(); return v && v.settings.closet ? v.settings.closet : ''; }
+  function fromCloset() { return T('Lo saco de ', 'Getting it from ') + closetName(); }
   function rolesOf(memberId) { return E.rolesOf(V().roles, memberId); }
   // Me and my kids (the server's "mine"), me first.
   function mine() {
@@ -170,7 +179,7 @@
   // Reparto y disfraces
   // ---------------------------------------------------------------
   function pill(r) {
-    var p = E.progress(r, V().costume[r.id]);
+    var p = E.progress(r, V().costume[r.id], !!closetName());
     if (!p.total) return '';
     if (p.complete) return '<span class="nav-pill ok">' + A.icon.check + esc(T('Disfraz listo', 'Costume ready')) + '</span>';
     return '<span class="nav-pill">' + esc(T('Disfraz ', 'Costume ') + p.done + '/' + p.total) + '</span>';
@@ -178,17 +187,19 @@
 
   function checklist(r) {
     var v = V(), c = v.costume[r.id] || { items: {}, note: '' };
-    var h = '<div class="nav-check" data-role="' + esc(r.id) + '">';
+    var h = '<div class="nav-check" data-role="' + esc(r.id) + '">', cl = closetName();
     if (!r.costume.length) h += '<p class="fam-note">' + esc(v.admin ? T('Este papel no tiene lista de disfraz. Agrégala con «Editar papel».', 'This role has no costume list. Add one with "Edit role".') : T('Todavía no hay lista de disfraz.', 'No costume list yet.')) + '</p>';
     else {
       h += '<ul class="nav-items">' + r.costume.map(function (it) {
-        var st = c.items[it.id] === 'listo' ? 'listo' : 'falta';
-        var row = '<li class="nav-item ' + st + '"><span class="nav-itext">' + esc(it.text) + '</span>';
+        var t = c.items[it.id], st = t === 'listo' ? 'listo' : t === 'closet' && cl ? 'closet' : 'falta';
+        var row = '<li class="nav-item ' + st + (cl && r.edit ? ' three' : '') + '"><span class="nav-itext">' + esc(it.text) + '</span>';
+        var btn = function (v, label) {
+          return '<button type="button" data-act="tick" data-role="' + esc(r.id) + '" data-item="' + esc(it.id) + '" data-v="' + v + '" aria-pressed="' + (st === v) + '">' + esc(label) + '</button>';
+        };
         if (r.edit) {
-          row += '<span class="nav-seg" role="group" aria-label="' + esc(it.text) + '">' +
-            '<button type="button" data-act="tick" data-role="' + esc(r.id) + '" data-item="' + esc(it.id) + '" data-v="falta" aria-pressed="' + (st === 'falta') + '">' + esc(T('Falta', 'Missing')) + '</button>' +
-            '<button type="button" data-act="tick" data-role="' + esc(r.id) + '" data-item="' + esc(it.id) + '" data-v="listo" aria-pressed="' + (st === 'listo') + '">' + esc(T('Listo', 'Ready')) + '</button></span>';
-        } else row += '<span class="nav-st ' + st + '">' + (st === 'listo' ? A.icon.check + esc(T('Listo', 'Ready')) : esc(T('Falta', 'Missing'))) + '</span>';
+          row += '<span class="nav-seg" role="group" aria-label="' + esc(it.text) + '">' + btn('falta', T('Falta', 'Missing')) +
+            (cl ? btn('closet', fromCloset()) : '') + btn('listo', T('Listo', 'Ready')) + '</span>';
+        } else row += '<span class="nav-st ' + st + '">' + (st === 'listo' ? A.icon.check + esc(T('Listo', 'Ready')) : st === 'closet' ? esc(fromCloset()) : esc(T('Falta', 'Missing'))) + '</span>';
         return row + '</li>';
       }).join('') + '</ul>';
     }
@@ -206,13 +217,13 @@
     var h = '<li class="nav-role' + (open ? ' open' : '') + (p && p.mine ? ' me' : '') + '">' +
       '<button type="button" class="nav-rbtn" data-act="ropen" data-id="' + esc(r.id) + '" aria-expanded="' + open + '">' +
       '<span class="nav-ring">' + avatarOf(r) + '</span>' +
-      '<b class="nav-rwho">' + esc(p ? nameAge(p) : T('Sin asignar', 'Not cast yet')) + '</b>' +
+      '<b class="nav-rwho">' + (p ? nameAgeHtml(p) : esc(T('Sin asignar', 'Not cast yet'))) + '</b>' +
       '<span class="nav-rname">' + esc(r.name) + '</span>' + pill(r) + '</button>';
     if (open) {
       h += '<div class="nav-rdetail">';
       if (S.roleForm && S.roleForm.id === r.id) h += roleForm();
       else {
-        h += '<p class="nav-rfull"><b>' + esc(r.name) + '</b> · ' + esc(p ? p.name : T('nadie todavía', 'nobody yet')) + '</p>' + checklist(r);
+        h += '<p class="nav-rfull"><b>' + esc(r.name) + '</b> · ' + esc(p ? p.name + nickTag(p) : T('nadie todavía', 'nobody yet')) + '</p>' + checklist(r);
         if (V().admin) h += adminRoleButtons(r);
       }
       h += '</div>';
@@ -257,7 +268,7 @@
   }
 
   function costumeSummary() {
-    var v = V(), s = E.summary(v.roles, v.costume);
+    var v = V(), cl = closetName(), s = E.summary(v.roles, v.costume, !!cl);
     if (!s.withList) return '';
     var pct = Math.round(s.complete / s.withList * 100);
     var h = '<section class="fam-sec nav-sum" aria-labelledby="nav-sum-h"><h2 class="fam-h2" id="nav-sum-h">' + esc(T('Disfraces', 'Costumes')) + '</h2>' +
@@ -268,7 +279,14 @@
         var r = role(m.role), p = r && r.member ? person(r.member) : null;
         return '<li><b>' + esc(m.name) + '</b>' + (p ? ' <span class="nav-mwho">' + esc(nameAge(p)) + '</span>' : '') + ': ' + esc(m.items.join(', ')) + '</li>';
       }).join('') + '</ul></details>';
-    } else h += '<p class="nav-allready">' + A.icon.check + esc(T('¡Todos los disfraces están listos!', 'Every costume is ready!')) + '</p>';
+    }
+    if (s.closet.length) {
+      h += '<details class="nav-missing closet"' + (S.closetOpen ? ' open' : '') + ' data-more="closet"><summary>' + esc(T('Lo que se saca de ' + cl, 'To get from ' + cl)) + ' (' + s.closet.length + ')</summary><ul>' + s.closet.map(function (m) {
+        var r = role(m.role), p = r && r.member ? person(r.member) : null;
+        return '<li><b>' + esc(m.name) + '</b>' + (p ? ' <span class="nav-mwho">' + esc(nameAge(p)) + '</span>' : '') + ': ' + esc(m.items.join(', ')) + '</li>';
+      }).join('') + '</ul></details>';
+    }
+    if (!s.missing.length && !s.closet.length) h += '<p class="nav-allready">' + A.icon.check + esc(T('¡Todos los disfraces están listos!', 'Every costume is ready!')) + '</p>';
     return h + '</section>';
   }
 
@@ -291,7 +309,7 @@
       h += '<section class="fam-sec" aria-labelledby="nav-mine-h"><h2 class="fam-h2" id="nav-mine-h">' + esc(mine().length > 1 ? T('Tú y tus hijos', 'You and your kids') : T('Tu papel', 'Your role')) + '</h2>' +
         '<ul class="nav-mine">' + mineRoles.map(function (r) {
           var p = person(r.member);
-          return '<li class="nav-mrole g-' + esc(r.group) + '"><div class="nav-mhead"><span class="nav-ring">' + avatarOf(r) + '</span><div><b>' + esc(nameAge(p)) + '</b><span>' + esc(r.name) + '</span>' + pill(r) + '</div></div>' + checklist(r) + '</li>';
+          return '<li class="nav-mrole g-' + esc(r.group) + '"><div class="nav-mhead"><span class="nav-ring">' + avatarOf(r) + '</span><div><b>' + nameAgeHtml(p) + '</b><span>' + esc(r.name) + '</span>' + pill(r) + '</div></div>' + checklist(r) + '</li>';
         }).join('') + '</ul></section>';
     }
     h += costumeSummary();
@@ -432,7 +450,7 @@
       var people = sel.people.length ? sel.people : [{ p: null, roleIds: sel.roleIds }];
       h += '<div class="nav-count" role="status">' + people.map(function (x) {
         var n = E.count(v.script, x.roleIds, v.roles);
-        return '<p>' + esc(countText(x.p ? shortName(x.p) : sel.label, n)) + (x.p ? ' <small>' + esc(x.roleIds.map(function (id) { return role(id).name; }).join(', ')) + '</small>' : '') + '</p>';
+        return '<p>' + esc(countText(x.p ? callName(x.p) : sel.label, n)) + (x.p ? ' <small>' + esc(x.roleIds.map(function (id) { return role(id).name; }).join(', ')) + '</small>' : '') + '</p>';
       }).join('') + '</div>';
     }
     h += '<h2 class="nav-print-title">' + esc(v.settings.title) + '</h2>';
@@ -544,7 +562,7 @@
     h += '<section class="fam-sec nav-rsvp" aria-labelledby="nav-rsvp-h"><h2 class="fam-h2" id="nav-rsvp-h">' + esc(T('¿Quién viene?', 'Who is coming?')) + '</h2>';
     if (ms.length) {
       h += '<ul class="nav-rlist mine">' + ms.map(function (p) {
-        return '<li><b>' + esc(p.id === v.me ? T('Tú', 'You') + ' (' + shortName(p) + ')' : nameAge(p)) + '</b>' + rsvpButtons(p.id, v.rsvp[p.id] || null) + '</li>';
+        return '<li><b>' + esc(p.id === v.me ? T('Tú', 'You') + ' (' + callName(p) + ')' : nameAge(p)) + '</b>' + rsvpButtons(p.id, v.rsvp[p.id] || null) + '</li>';
       }).join('') + '</ul>';
     }
     var by = { yes: [], maybe: [], no: [], none: [] };
@@ -557,7 +575,7 @@
       if (!list.length) return;
       if (v.admin) {
         h += '<details class="nav-rall"><summary><b>' + esc(x[1]) + '</b> (' + list.length + ')</summary><ul class="nav-rlist">' + list.map(function (p) {
-          return '<li><span>' + esc(p.name) + '</span>' + rsvpButtons(p.id, v.rsvp[p.id] || null) + '</li>';
+          return '<li><span>' + esc(p.name + nickTag(p)) + '</span>' + rsvpButtons(p.id, v.rsvp[p.id] || null) + '</li>';
         }).join('') + '</ul></details>';
       } else h += '<p class="nav-rnames"><b>' + esc(x[1]) + ':</b> ' + esc(list.map(function (p) { return p.name; }).join(', ')) + '</p>';
     });
@@ -592,7 +610,7 @@
   function setDraft() {
     if (S.set) return S.set;
     var v = V();
-    var s = v && !S.newEd ? v.settings : { title: '', date: '', time: '', place: '', mapUrl: '', program: [] };
+    var s = v && !S.newEd ? v.settings : { title: '', date: '', time: '', place: '', mapUrl: '', closet: v ? v.settings.closet : '', program: [] };
     S.set = JSON.parse(JSON.stringify(s));
     if (!v || S.newEd) {
       var y = new Date().getFullYear() + (v ? 1 : 0);
@@ -611,6 +629,8 @@
     h += '<div class="nav-grid2">' + field(T('Fecha', 'Date'), inp('date', 'date'), 'nav-s-date') + field(T('Hora', 'Time'), inp('time', 'time', ' step="300"'), 'nav-s-time') + '</div>';
     h += field(T('Lugar', 'Place'), inp('place', 'text', ' maxlength="120"'), 'nav-s-place');
     h += field(T('Enlace al mapa (https, opcional)', 'Map link (https, optional)'), inp('mapUrl', 'url', ' maxlength="500" placeholder="https://maps.google.com/…"'), 'nav-s-mapUrl');
+    h += field(T('Dónde hay disfraces guardados (opcional)', 'Where costumes are kept (optional)'), inp('closet', 'text', ' maxlength="60" placeholder="' + esc(T('Por ejemplo: Casa de los abuelos', 'For example: the grandparents\' house')) + '"'), 'nav-s-closet') +
+      '<p class="fam-note">' + esc(T('Con esto, cada cosa del disfraz puede marcarse «Lo saco de …».', 'With it, each costume item can be marked "Getting it from …".')) + '</p>';
     h += '<fieldset class="nav-fs"><legend>' + esc(T('Programa del día', 'The day\'s program')) + '</legend><ul class="nav-plist">' + D.program.map(function (p, i) {
       return '<li><input class="fam-input nav-ptime" type="time" step="300" data-p="' + i + '" data-pk="time" value="' + esc(p.time) + '" aria-label="' + esc(T('Hora', 'Time')) + '">' +
         '<input class="fam-input" type="text" maxlength="120" data-p="' + i + '" data-pk="text" value="' + esc(p.text) + '" aria-label="' + esc(T('Qué pasa', 'What happens')) + '">' +
@@ -733,7 +753,7 @@
     var D = setDraft(), v = V(), creating = !v || S.newEd;
     if (!E.validDay(D.date)) { S.msg = { err: 1, text: T('Falta la fecha.', 'The date is missing.') }; render(); return; }
     var ed = D.date.slice(0, 4);
-    var body = { title: D.title, date: D.date, time: D.time || '', place: D.place || '', mapUrl: D.mapUrl || '', program: D.program.filter(function (p) { return String(p.text).trim(); }).map(function (p) { return { time: p.time || '', text: p.text }; }) };
+    var body = { title: D.title, date: D.date, time: D.time || '', place: D.place || '', mapUrl: D.mapUrl || '', closet: D.closet || '', program: D.program.filter(function (p) { return String(p.text).trim(); }).map(function (p) { return { time: p.time || '', text: p.text }; }) };
     if (creating && v && D.copy) body.copyFrom = v.id;
     var url = '/api/family/navidad/' + (creating ? ed : encodeURIComponent(v.id)) + '/settings';
     if (S.busy) return;
@@ -890,6 +910,7 @@
   root.addEventListener('toggle', function (ev) {
     var t = ev.target;
     if (t && t.getAttribute && t.getAttribute('data-more') === 'missing') S.missingOpen = t.open;
+    if (t && t.getAttribute && t.getAttribute('data-more') === 'closet') S.closetOpen = t.open;
   }, true);
 
   // ---------------------------------------------------------------

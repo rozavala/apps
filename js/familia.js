@@ -195,7 +195,7 @@
     if (!S.people || !S.people.length) return '';
     return '<section class="fam-sec" aria-labelledby="fam-people-h"><h2 class="fam-h2" id="fam-people-h">' + esc(T('En la familia', 'In the family')) + '</h2>' +
       '<ul class="fam-people">' + S.people.map(function(p) {
-        return '<li' + (p.id === S.me.id ? ' class="me"' : '') + '><i aria-hidden="true">' + esc(String(p.name || '?').charAt(0).toUpperCase()) + '</i>' + esc(p.name) + '</li>';
+        return '<li' + (p.id === S.me.id ? ' class="me"' : '') + '><i aria-hidden="true">' + esc(String(p.name || '?').charAt(0).toUpperCase()) + '</i>' + esc(p.name) + (p.nick ? ' <span class="fam-nick">«' + esc(p.nick) + '»</span>' : '') + '</li>';
       }).join('') + '</ul></section>';
   }
 
@@ -284,7 +284,7 @@
       '<p class="fam-tcta">' + esc(left) + '</p></div><span class="fam-go">' + ART.go + '</span></a>';
     if (Array.isArray(n.roles) && n.roles.length) {
       h += '<ul class="fam-nroles">' + n.roles.map(function(r) {
-        var given = String(r.who || '').trim().split(/\s+/)[0];
+        var given = String(r.who || '').trim().split(/\s+/)[0] + (r.nick ? ' «' + r.nick + '»' : '');
         var prog = r.total ? (r.done === r.total ? T('Disfraz listo', 'Costume ready') : T('Disfraz ' + r.done + '/' + r.total, 'Costume ' + r.done + '/' + r.total)) : '';
         return '<li><span class="fam-nav-av">' + (NA ? NA.avatar(r.art, { group: r.group }) : '') + '</span><span><b>' + esc(given + (typeof r.age === 'number' ? ' (' + r.age + ')' : '')) + '</b> ' + esc(r.name) +
           (prog ? '<small class="' + (r.done === r.total ? 'ok' : '') + '">' + esc(prog) + '</small>' : '') + '</span></li>';
@@ -292,7 +292,7 @@
     }
     if (Array.isArray(n.rsvp) && n.rsvp.length) {
       h += '<div class="fam-nrsvp"><p class="fam-nq">' + esc(n.rsvp.length > 1 ? T('¿Vienen?', 'Coming?') : T('¿Vienes?', 'Are you coming?')) + '</p><ul>' + n.rsvp.map(function(x) {
-        var nm = x.id === S.me.id ? T('Tú', 'You') : String(x.name || '').trim().split(/\s+/)[0];
+        var nm = x.id === S.me.id ? T('Tú', 'You') : x.nick || String(x.name || '').trim().split(/\s+/)[0];
         return '<li><span>' + esc(nm) + '</span><span class="fam-nseg" role="group" aria-label="' + esc(T('¿Viene ', 'Is ') + nm + T('?', ' coming?')) + '">' + [['yes', T('Sí', 'Yes')], ['maybe', T('Quizás', 'Maybe')], ['no', T('No', 'No')]].map(function(o) {
           return '<button type="button" data-act="navrsvp" data-id="' + esc(x.id) + '" data-v="' + o[0] + '" aria-pressed="' + (x.status === o[0]) + '"' + (S.navBusy ? ' disabled' : '') + '>' + esc(o[1]) + '</button>';
         }).join('') + '</span></li>';
@@ -330,7 +330,7 @@
   function memberRow(p) {
     var status = p.signsIn ? T('Entra con su cuenta', 'Signs in') : p.email ? T('Todavía no ha entrado', 'Has not signed in yet') : T('No entra', 'Does not sign in');
     var tree = p.treeId ? (p.treeName ? T('Árbol: ', 'Tree: ') + p.treeName : p.treeMissing ? T('Ya no está en el árbol', 'No longer in the tree') : T('En el árbol', 'In the tree')) : T('Sin persona del árbol', 'No one in the tree yet');
-    var h = '<li class="fam-mrow" data-id="' + esc(p.id) + '"><div class="fam-mwho"><b>' + esc(p.name) + (p.isAdmin ? ' <span class="fam-pill">' + esc(T('admin', 'admin')) + '</span>' : '') + '</b>' +
+    var h = '<li class="fam-mrow" data-id="' + esc(p.id) + '"><div class="fam-mwho"><b>' + esc(p.name) + (p.nick ? ' <i class="fam-nick">«' + esc(p.nick) + '»</i>' : '') + (p.isAdmin ? ' <span class="fam-pill">' + esc(T('admin', 'admin')) + '</span>' : '') + '</b>' +
       '<small>' + esc(status) + (p.email ? ' · ' + esc(p.email) : '') + '</small>' +
       '<small' + (p.treeMissing ? ' class="warn"' : '') + '>' + esc(tree) + (validBday(p.birthday) ? ' · ' + esc(T('cumple el ', 'birthday ') + dayName(p.birthday.m, p.birthday.d)) : '') + '</small></div>';
     if (S.mf && S.mf.id === p.id) return h + memberForm() + '</li>';
@@ -353,7 +353,7 @@
       var taken = r.member && r.member !== F.id;
       var years = r.by ? (r.dead ? r.by + '–' + (r.dy || '?') : T('n. ', 'b. ') + r.by) : '';
       return '<button class="fam-mpick" type="button" data-act="mpick" data-tid="' + esc(r.id) + '" data-name="' + esc(r.name) + '"' + (taken ? ' disabled' : '') + '>' +
-        '<b>' + esc(r.name) + '</b><small>' + esc(years) + (taken ? (years ? ' · ' : '') + esc(T('ya está en la lista', 'already on the list')) : '') + '</small></button>';
+        '<b>' + esc(r.name) + (r.nick ? ' «' + esc(r.nick) + '»' : '') + '</b><small>' + esc(years) + (taken ? (years ? ' · ' : '') + esc(T('ya está en la lista', 'already on the list')) : '') + '</small></button>';
     }).join('');
   }
 
@@ -368,6 +368,8 @@
         : esc(T('Persona del árbol: ninguna todavía', 'Person in the tree: none yet'))) + '</p>' +
       '<label for="fam-mname">' + esc(T('Nombre', 'Name')) + '</label>' +
       '<input id="fam-mname" class="fam-input" type="text" maxlength="40" autocomplete="off" value="' + esc(F.name) + '">' +
+      '<label for="fam-mnick">' + esc(T('Apodo (opcional)', 'Nickname (optional)')) + '</label>' +
+      '<input id="fam-mnick" class="fam-input" type="text" maxlength="20" autocomplete="off" value="' + esc(F.nick) + '" placeholder="' + esc(T('Cómo le dice la familia, por ejemplo: Chispa', 'What the family calls them, for example: Chispa')) + '">' +
       '<label for="fam-mmail">' + esc(T('Correo (si va a entrar)', 'Email (if they will sign in)')) + '</label>' +
       '<input id="fam-mmail" class="fam-input" type="email" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="254" value="' + esc(F.email) + '"' + (F.account ? ' disabled' : '') + ' placeholder="' + esc(T('opcional', 'optional')) + '">' +
       '<p class="fam-note">' + esc(F.account ? T('Ya entra con este correo.', 'They already sign in with this email.') : T('Si alguien entra con este correo, es este mismo miembro, no uno nuevo.', 'If someone signs in with this email, they are this same member, not a new one.')) + '</p>' +
@@ -496,8 +498,8 @@
   function openMember(id) {
     var p = id ? findPerson(id) : null;
     S.mdel = null; S.mmsg = null;
-    S.mf = p ? { id: p.id, name: p.name, email: p.email || '', account: !!p.signsIn, treeId: p.treeId || null, treeName: p.treeName || '', q: '', results: null }
-             : { id: null, name: '', email: '', account: false, treeId: null, treeName: '', q: '', results: null };
+    S.mf = p ? { id: p.id, name: p.name, nick: p.nick || '', email: p.email || '', account: !!p.signsIn, treeId: p.treeId || null, treeName: p.treeName || '', q: '', results: null }
+             : { id: null, name: '', nick: '', email: '', account: false, treeId: null, treeName: '', q: '', results: null };
     render();
     var f = root.querySelector('#fam-mq'); if (f) f.focus();
   }
@@ -532,6 +534,7 @@
   function memberError(e) {
     if (e && e.status === 403) return T('Solo un administrador puede cambiar los miembros.', 'Only an admin can change the members.');
     if (e && e.status === 409) return /email/.test(e.message) ? T('Ese correo ya es de otro miembro, o ya entró: edita su fila.', 'That email is another member’s, or has already signed in: edit their row.') : T('Esa persona del árbol ya está en la lista.', 'That person in the tree is already on the list.');
+    if (e && e.status === 400 && /nickname/.test(e.message)) return T('El apodo puede tener hasta 20 letras.', 'A nickname is at most 20 characters.');
     if (e && e.status === 400 && /email/.test(e.message)) return T('Ese correo no sirve. Revísalo.', 'That email does not look right. Check it.');
     if (e && e.status === 400 && /name/.test(e.message)) return T('Escribe un nombre o elige a alguien del árbol.', 'Type a name or pick someone from the tree.');
     if (e && e.status === 400 && /tree/.test(e.message)) return T('Esa persona ya no está en el árbol. Búscala otra vez.', 'That person is no longer in the tree. Search again.');
@@ -545,6 +548,7 @@
     if (email && !F.account && !/^[^\s@]+@[^\s@]+$/.test(email)) { F.err = T('Ese correo no sirve. Revísalo.', 'That email does not look right. Check it.'); render(); return; }
     var body = { treeId: F.treeId || null };
     if (name) body.name = name;
+    body.nick = String(F.nick || '').replace(/\s+/g, ' ').trim() || null;
     if (!F.account) body.email = email || null;
     S.msaving = true; F.err = null; render();
     var req = F.id ? api('PUT', '/api/family/members/' + encodeURIComponent(F.id), body) : api('POST', '/api/family/members', body);
@@ -590,8 +594,9 @@
   });
   root.addEventListener('input', function(ev) {
     var t = ev.target, D = S.draft;
-    if (t && S.mf && (t.id === 'fam-mq' || t.id === 'fam-mname' || t.id === 'fam-mmail')) {
+    if (t && S.mf && (t.id === 'fam-mq' || t.id === 'fam-mname' || t.id === 'fam-mmail' || t.id === 'fam-mnick')) {
       if (t.id === 'fam-mname') S.mf.name = t.value;
+      else if (t.id === 'fam-mnick') S.mf.nick = t.value;
       else if (t.id === 'fam-mmail') S.mf.email = t.value;
       else { S.mf.q = t.value; clearTimeout(searchTimer); searchTimer = setTimeout(searchTree, 250); }
       return;

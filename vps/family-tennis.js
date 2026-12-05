@@ -227,7 +227,7 @@ function create(deps) {
       const c = E.categoryOf(r.birthday, e.cat, { first: ref, minKidAge: s.minKidAge, adultAge: s.adultAge });
       const tp = r.treeId ? deps.person(r.treeId) : null;
       out.set(r.id, {
-        id: r.id, name: r.name, signsIn: !!r.signsIn, treeId: r.treeId || null, parents: tp ? tp.parents.slice() : [],
+        id: r.id, name: r.name, nick: r.nick || '', signsIn: !!r.signsIn, treeId: r.treeId || null, parents: tp ? tp.parents.slice() : [],
         cat: c.cat, age: c.age, auto: c.auto, e,
         s: E.strength(e.level, c.age, c.cat === 'kid' ? 'kid' : 'adult')
       });
@@ -274,6 +274,7 @@ function create(deps) {
         id: p.id, name: p.name, cat: p.cat, auto: p.auto, status: p.e.status, level: p.e.level,
         away: p.e.away.filter(d => ds.includes(d)), note: p.e.note, s: p.s
       };
+      if (p.nick) o.nick = p.nick;
       if (p.cat !== 'adult' || me.isAdmin) o.age = p.age;
       if (mine.has(p.id) || me.isAdmin) o.edit = true;
       if (mine.has(p.id) && p.id !== me.id) o.kid = true;

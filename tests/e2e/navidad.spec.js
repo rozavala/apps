@@ -352,6 +352,52 @@ test.describe('Navidad', () => {
     await shot(page, '4-hub-card-phone.png');
   });
 
+  test('nicknames and the costume closet: "Sofía «Sofi» (9)", and "Lo saco de …" as a third state', async ({ page }) => {
+    await S.call('PUT', '/api/family/members/' + S.ids.sofia, ADMIN, { nick: 'Sofi' });
+    await page.setViewportSize({ width: 360, height: 800 });
+    await S.open(page, DAD);
+    const sofia = page.locator('.nav-mrole').filter({ hasText: 'María' });
+    await expect(sofia.locator('.nav-mhead b')).toHaveText('Sofía «Sofi» (9)');
+    await expect(page.locator('.nav-poster .nav-rbtn', { hasText: 'María' }).locator('.nav-rwho')).toHaveText('Sofía «Sofi» (9)');
+    // no closet set: two states only
+    await expect(sofia.locator('.nav-item').first().locator('button')).toHaveText(['Falta', 'Listo']);
+    // the organizer names the closet
+    await S.call('PUT', '/api/family/navidad/2026/settings', ADMIN, { closet: 'Casa de los abuelos' });
+    await page.reload();
+    const item = sofia.locator('.nav-item', { hasText: 'túnica blanca' });
+    await expect(item.locator('button')).toHaveText(['Falta', 'Lo saco de Casa de los abuelos', 'Listo']);
+    await item.getByRole('button', { name: 'Lo saco de Casa de los abuelos' }).click();
+    await expect(item.getByRole('button', { name: 'Lo saco de Casa de los abuelos' })).toHaveAttribute('aria-pressed', 'true');
+    const doc = S.doc();
+    const tunica = doc.roles.find(r => r.id === S.R.maria).costume[1].id;
+    expect(doc.costume[S.R.maria].items[tunica]).toBe('closet');
+    // not done: the pill still says 0/2; the summary lists it apart from what is missing
+    await expect(sofia.locator('.nav-pill')).toHaveText('Disfraz 0/2');
+    await expect(page.locator('.nav-sumline')).toHaveText('0 de 8 completos');
+    const closet = page.locator('.nav-missing.closet');
+    await expect(closet.locator('summary')).toHaveText('Lo que se saca de Casa de los abuelos (1)');
+    await closet.locator('summary').click();
+    await expect(closet.locator('li')).toHaveText(['María Sofía «Sofi» (9): túnica blanca']);
+    await page.locator('.nav-missing:not(.closet) summary').click();
+    await expect(page.locator('.nav-missing:not(.closet) li', { hasText: 'María' })).toContainText(': velo azul');
+    // three buttons fit a phone
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    await shot(page, '5-closet-phone.png');
+    // someone else's kid's card reads "Lo saco de …"
+    await S.call('PUT', '/api/family/navidad/2026/costume/' + S.R.jose, MOM, { items: { [doc.roles.find(r => r.id === S.R.jose).costume[0].id]: 'closet' } });
+    await page.reload();
+    await page.locator('.nav-poster .nav-rbtn', { hasText: 'José' }).click();
+    await expect(page.locator('.nav-rdetail .nav-st').first()).toHaveText('Lo saco de Casa de los abuelos');
+    // English
+    await page.getByRole('button', { name: 'EN', exact: true }).click();
+    await expect(item.locator('button')).toHaveText(['Missing', 'Getting it from Casa de los abuelos', 'Ready']);
+    // the hub: the nickname on the card and in the people list
+    await S.open(page, DAD, '/familia.html');
+    await expect(page.locator('.fam-navidad .fam-nroles li').first()).toContainText('Sofía «Sofi» (9)');
+    await expect(page.locator('.fam-navidad .fam-nrsvp li', { hasText: 'Sofi' }).locator('span').first()).toHaveText('Sofi');
+    await expect(page.locator('.fam-people li', { hasText: 'Sofía' }).locator('.fam-nick')).toHaveText('«Sofi»');
+  });
+
   test('every costume avatar draws, in every group colour', async ({ page }) => {
     await page.route(/tail57521e\.ts\.net/, r => r.abort());
     await page.goto('/familia.html');

@@ -17,8 +17,11 @@
        of a group in `groups` ("Todos los ángeles"); `label` is how the
        script names who speaks when the role names won't do
        ("Pastores restantes").
-     - a role's costume entry ({ items: { <item id>: 'falta'|'listo' },
+     - a role's costume entry ({ items: { <item id>: 'falta'|'closet'|'listo' },
        note }) ticks its checklist; an item not ticked yet is 'falta'.
+       'closet' means it will be taken from the family's costume closet
+       (settings.closet, e.g. the grandparents' house): not done yet, but
+       not missing either. Only 'listo' counts as done.
    ================================================================ */
 (function (root) {
   'use strict';
@@ -96,32 +99,39 @@
   // Costumes
   // ---------------------------------------------------------------
   /**
-   * How far a role's costume is: { done, total, complete, missing: [item texts] }.
-   * A role with no checklist has total 0 and is not complete (nothing to tick yet).
+   * How far a role's costume is: { done, total, complete, missing: [item texts], closet: [item texts] }.
+   * `closet`: items to be taken from the costume closet; with `useCloset` false
+   * (no closet set) they count as missing. A role with no checklist has total 0
+   * and is not complete (nothing to tick yet).
    */
-  function progress(role, entry) {
+  function progress(role, entry, useCloset) {
     var items = (role && role.costume) || [];
     var ticks = (entry && entry.items) || {};
-    var done = 0, missing = [];
+    var done = 0, missing = [], closet = [];
     for (var i = 0; i < items.length; i++) {
-      if (ticks[items[i].id] === 'listo') done++;
+      var t = ticks[items[i].id];
+      if (t === 'listo') done++;
+      else if (t === 'closet' && useCloset !== false) closet.push(items[i].text);
       else missing.push(items[i].text);
     }
-    return { done: done, total: items.length, complete: items.length > 0 && done === items.length, missing: missing };
+    return { done: done, total: items.length, complete: items.length > 0 && done === items.length, missing: missing, closet: closet };
   }
 
   /**
-   * All the costumes: { roles, withList, complete, missing: [{ role: id, name, items: [texts] }] }.
-   * `withList` counts the roles that have a checklist; `complete` those all ticked.
+   * All the costumes: { roles, withList, complete, missing: [{ role: id, name, items: [texts] }], closet: [same] }.
+   * `withList` counts the roles that have a checklist; `complete` those all ticked
+   * 'listo'. `missing` lists what nobody has yet; `closet` what will be taken from
+   * the closet (with `useCloset` false, those are missing too).
    */
-  function summary(roles, costume) {
-    var out = { roles: roles.length, withList: 0, complete: 0, missing: [] };
+  function summary(roles, costume, useCloset) {
+    var out = { roles: roles.length, withList: 0, complete: 0, missing: [], closet: [] };
     for (var i = 0; i < roles.length; i++) {
-      var r = roles[i], p = progress(r, costume && costume[r.id]);
+      var r = roles[i], p = progress(r, costume && costume[r.id], useCloset);
       if (!p.total) continue;
       out.withList++;
       if (p.complete) out.complete++;
-      else out.missing.push({ role: r.id, name: r.name, items: p.missing });
+      if (p.missing.length) out.missing.push({ role: r.id, name: r.name, items: p.missing });
+      if (p.closet.length) out.closet.push({ role: r.id, name: r.name, items: p.closet });
     }
     return out;
   }

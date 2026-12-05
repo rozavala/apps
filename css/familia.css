@@ -178,6 +178,9 @@
 .fam-tenis .fam-tcta { color: var(--fam-clay); font-weight: 800; }
 .fam-tenis .fam-go { color: var(--fam-green); }
 
+/* ---------- nicknames ("Sofía «Sofi»") ---------- */
+.fam-nick { font-style: normal; font-weight: 700; color: var(--fam-clay); }
+
 /* ---------- the Christmas play's card ---------- */
 .fam-navidad {
   padding: 14px 16px; border-radius: var(--radius);
