@@ -14,7 +14,8 @@
        any routing. The person is the verified email, never a header.
      - Only what the family site needs is here: sync (/api/kids…), the
        tree's photos and voice notes (/api/files/arbol/…), /api/ping,
-       /api/me and /api/family/…. Nothing else of the household server
+       /api/me and /api/family/… (the tennis tournament's own routes,
+       /api/family/tenis/…, in vps/family-tennis.js). Nothing else of the household server
        (media, photo reading, diag, calendars, scores, market, /private,
        profiles) exists in this mode.
      - Writes: a person writes only their own bucket (their id), plus the
@@ -45,6 +46,7 @@ const kids = require('./kids-store');
 const familyFiles = require('./family-files');
 const access = require('./cf-access');
 const familyTree = require('./family-tree');
+const familyTennis = require('./family-tennis');
 
 const ROOT = path.join(__dirname, '..');
 const HOUSEHOLD_DATA = path.join(__dirname, '..', 'data');
@@ -64,6 +66,15 @@ const CATALOG = [
     about: { es: 'Abuelos, bisabuelos y de dónde venimos. Fotos, documentos y voces.', en: 'Grandparents, great-grandparents and where we come from. Photos, records and voices.' },
     shared: [/^family_tree(?:_[1-9]\d{0,2})?$/],   // js/arbol-db.js: the manifest and its pieces
     on: true
+  },
+  {
+    // the summer doubles tournament: its data is its own, checked field by field (vps/family-tennis.js)
+    id: 'tenis',
+    page: 'tenis.html',
+    title: { es: 'Campeonato de tenis', en: 'Tennis tournament' },
+    about: { es: 'Inscripciones, parejas equilibradas, grupos, horarios y resultados.', en: 'Sign-ups, balanced pairs, groups, the schedule and the results.' },
+    shared: [],
+    on: false
   }
 ];
 
@@ -393,7 +404,7 @@ function injectPage(html, me) {
 // The request handler
 // ---------------------------------------------------------------
 /**
- * opts: { dataDir, rootDir?, verifier, admins: string[], log?, parentsActForKids? }
+ * opts: { dataDir, rootDir?, verifier, admins: string[], log?, parentsActForKids?, now? }
  * Returns a plain Node (req, res) handler.
  */
 function createHandler(opts) {
@@ -415,6 +426,12 @@ function createHandler(opts) {
   const parentsActForKids = !!opts.parentsActForKids;
   const files = staticIndex(rootDir);
   const fileHandlers = familyFiles.handlers(familyFiles.create(dataDir));
+  // the tennis tournament: the roster as everyone sees it, and the tree's parents (see vps/family-tennis.js)
+  const tennis = familyTennis.create({
+    dataDir, send, readJsonBody, log, now: opts.now,
+    roster: () => roster(false),
+    person: (treeId) => tree.person(treeId)
+  });
   const history = { dir: path.join(dataDir, '.history'), keep: 10 };
   const catalogById = Object.fromEntries(CATALOG.map(a => [a.id, a]));
 
@@ -716,6 +733,12 @@ function createHandler(opts) {
         return send(res, w.status, w.body);
       }
       return send(res, 405, { error: 'method not allowed' });
+    }
+
+    // the tennis tournament, there only while the app is turned on
+    if (a === 'family' && b === 'tenis') {
+      if (!config.enabled('tenis')) return send(res, 404, { error: 'not found' });
+      return tennis.handle(req, res, segs.slice(3), me);
     }
 
     if (a === 'files' && b === 'arbol' && n === 4) {

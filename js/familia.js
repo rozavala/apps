@@ -12,6 +12,10 @@
        members who never sign in included);
      - "Próximos cumpleaños": the roster's birthdays in the next 30 days
        (the server reads them from the tree);
+     - the tennis tournament's card, while Tenis is on and the
+       tournament is under way or at most 14 days off: the next match,
+       or "sign up / check your level" before the draw is published
+       (GET /api/family/tenis/next; the server decides when it shows);
      - for admins only: turn catalog apps on or off and edit the link
        cards (PUT /api/family/config), and the members: add, rename,
        tie to a person in the tree (searched by name,
@@ -31,7 +35,8 @@
     me: null, email: '', cfg: null, people: null,
     edit: false, err: null, nameErr: null, savingName: false,
     adminOpen: false, draft: null, msg: null, saving: false,
-    mf: null, mdel: null, mmsg: null, msaving: false
+    mf: null, mdel: null, mmsg: null, msaving: false,
+    tenis: null
   };
   var BDAY_DAYS = 30;
   var MON_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -113,12 +118,21 @@
         '<rect x="15" y="15" width="3.4" height="10" rx="1.5" fill="#5E9C5A"/><rect x="22.3" y="13" width="3.4" height="12" rx="1.5" fill="#2C6B41"/><rect x="29.6" y="15" width="3.4" height="10" rx="1.5" fill="#5E9C5A"/>' +
         '<path d="M16.7 13.5c-1.6-1.6-.4-3.4 0-4.5.6 1.3 1.8 2.8 0 4.5zM24 11.5c-1.6-1.6-.4-3.4 0-4.5.6 1.3 1.8 2.8 0 4.5zM31.3 13.5c-1.6-1.6-.4-3.4 0-4.5.6 1.3 1.8 2.8 0 4.5z" fill="#F2C14E"/></svg>';
     },
+    racket: function(px) {
+      return '<svg width="' + px + '" height="' + px + '" viewBox="0 0 84 84" aria-hidden="true" focusable="false">' +
+        '<ellipse cx="42" cy="74" rx="26" ry="5" fill="#CFE0C6"/>' +
+        '<g transform="rotate(-35 40 38)"><ellipse cx="40" cy="28" rx="15" ry="19" fill="#FFF8EE" stroke="#2C6B41" stroke-width="4"/>' +
+        '<path d="M30 20h20M28 28h24M30 36h20M34 13v30M40 10v36M46 13v30" stroke="#B9CDB2" stroke-width="1.4"/>' +
+        '<rect x="37" y="46" width="6" height="24" rx="3" fill="#B4532A"/></g>' +
+        '<circle cx="62" cy="58" r="9" fill="#D8E96B" stroke="#9AA83A" stroke-width="1.2"/>' +
+        '<path d="M55 54c3.5 1 5 4 4.5 9M69 62c-3.5-1-5-4-4.5-9" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>';
+    },
     go: '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
     pencil: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h4L19 9l-4-4L4 16z" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" fill="none"/></svg>',
     gear: '<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3.2" stroke="currentColor" stroke-width="2.2" fill="none"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M5.5 18.5l2.1-2.1M16.4 7.6l2.1-2.1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
     chev: '<svg class="fam-chev" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>'
   };
-  var APP_ART = { arbol: ART.tree };
+  var APP_ART = { arbol: ART.tree, tenis: ART.racket };
   function linkArt(url) { return /^https:\/\/casas\./i.test(url) ? ART.house(64) : ART.sign(64); }
 
   // ---------------------------------------------------------------
@@ -221,6 +235,41 @@
         '<span class="fam-bwho"><b>' + esc(x.p.name) + (mine ? ' <i>' + esc(T('(tú)', '(you)')) + '</i>' : '') + '</b>' +
         '<small>' + esc(dayName(x.m, x.d)) + ' · ' + esc(when) + (age ? ' · ' + esc(age) : '') + '</small></span></li>';
     }).join('') + '</ul></section>';
+  }
+
+  // ---------------------------------------------------------------
+  // The tennis tournament's card
+  // ---------------------------------------------------------------
+  var DOW_ES = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'], DOW_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  function isoDay(s) { var r = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '')); return r ? new Date(Date.UTC(+r[1], +r[2] - 1, +r[3])) : null; }
+  function shortDay(s) {
+    var d = isoDay(s);
+    if (!d) return '';
+    return T(DOW_ES[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + MON3_ES[d.getUTCMonth()], DOW_EN[d.getUTCDay()] + ' ' + MON3_EN[d.getUTCMonth()] + ' ' + d.getUTCDate());
+  }
+  function tenis() {
+    var t = S.tenis;
+    if (!t || !t.show) return '';
+    var a = isoDay(t.first), b = isoDay(t.last);
+    var when = a && b ? T(a.getUTCDate() + ' ' + MON3_ES[a.getUTCMonth()] + ' – ' + b.getUTCDate() + ' ' + MON3_ES[b.getUTCMonth()], MON3_EN[a.getUTCMonth()] + ' ' + a.getUTCDate() + ' – ' + MON3_EN[b.getUTCMonth()] + ' ' + b.getUTCDate()) : '';
+    var h = '<section class="fam-sec" aria-labelledby="fam-ten-h"><a class="fam-tenis" href="tenis.html"><div class="fam-art">' + ART.racket(64) + '</div><div>' +
+      '<h2 id="fam-ten-h">' + esc(t.name) + '</h2><p class="fam-tmeta">' + esc([t.place, when].filter(Boolean).join(' · ')) + '</p>';
+    if (!t.published) {
+      var st = t.mine ? ({ yes: T('Estás inscrito', 'You are signed up'), no: T('Dijiste que no juegas', 'You said you are not playing'), maybe: T('Todavía no confirmas', 'You have not confirmed yet') })[t.mine.status] : '';
+      h += '<p class="fam-tcta">' + esc(T('Inscríbete y revisa tu nivel', 'Sign up and check your level')) + '</p>' + (st ? '<p>' + esc(st + (t.mine.level ? T(' · nivel ', ' · level ') + t.mine.level : '')) + '</p>' : '');
+    } else if (t.next) {
+      var n = t.next, teams = Array.isArray(n.teams) ? n.teams.map(function(x) { return (x || []).join(T(' y ', ' & ')); }).join(T(' contra ', ' vs ')) : '';
+      h += '<p class="fam-tcta">' + esc(T('Próximo partido', 'Next match') + (n.mine ? T(' (juegas tú)', ' (you play)') : '')) + '</p>' +
+        '<p><b>' + esc(shortDay(n.day) + ' · ' + n.start) + '</b>' + (teams ? ' · ' + esc(teams) : '') + '</p>';
+    } else {
+      h += '<p class="fam-tcta">' + esc(T('Mira los resultados', 'See the results')) + '</p>';
+    }
+    return h + '</div><span class="fam-go">' + ART.go + '</span></a></section>';
+  }
+  function loadTenis() {
+    var on = S.cfg && S.cfg.apps.some(function(a) { return a.id === 'tenis' && a.enabled; });
+    if (!on) { S.tenis = null; return; }
+    api('GET', '/api/family/tenis/next').then(function(d) { S.tenis = d && typeof d === 'object' ? d : null; render(); }, function() {});
   }
 
   // ---------------------------------------------------------------
@@ -335,7 +384,7 @@
         : '<p class="fam-loading">' + esc(T('Cargando…', 'Loading…')) + '</p>';
       return;
     }
-    root.innerHTML = top() + hello() + birthdays() + cards() + people() + admin() + foot();
+    root.innerHTML = top() + hello() + tenis() + birthdays() + cards() + people() + admin() + foot();
   }
 
   function elsewhere() {
@@ -387,6 +436,7 @@
     api('PUT', '/api/family/config', body).then(function(cfg) {
       S.cfg = cfg; S.draft = draftFrom(cfg); S.saving = false;
       S.msg = { text: T('Ajustes guardados.', 'Settings saved.') }; render();
+      loadTenis();
     }, function(e) {
       S.saving = false;
       S.msg = { err: 1, text: e && e.status === 403 ? T('Solo un administrador puede cambiar los ajustes.', 'Only an admin can change the settings.') : T('No se pudo guardar: ', 'It could not be saved: ') + (e && e.message || '') };
@@ -529,7 +579,7 @@
 
   api('GET', '/api/me').then(function(d) { setMe(d); render(); }, function() { if (!S.me) { S.err = 1; render(); } });
   api('GET', '/api/family/config').then(function(c) {
-    if (c && Array.isArray(c.apps) && Array.isArray(c.links)) { S.cfg = c; S.draft = null; render(); }
+    if (c && Array.isArray(c.apps) && Array.isArray(c.links)) { S.cfg = c; S.draft = null; render(); loadTenis(); }
   }, function() { S.cfgErr = 1; render(); });
   api('GET', '/api/family/people').then(function(d) {
     if (d && Array.isArray(d.people)) { S.people = d.people; render(); }

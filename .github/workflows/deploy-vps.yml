@@ -9,6 +9,7 @@ on:
       # straight from this checkout: its pages and the files they load
       - 'familia.html'
       - 'arbol-familiar.html'
+      - 'tenis.html'
       - 'js/**'
       - 'css/**'
       - 'icons/**'
