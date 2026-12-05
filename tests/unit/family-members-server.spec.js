@@ -160,11 +160,14 @@ test.describe('the family roster', () => {
     expect(list.filter(p => p.treeId === 'T2')).toHaveLength(1);
     expect(list.find(p => p.id === ids.pedro)).toMatchObject({ signsIn: true, email: UNCLE, member: true });
     expect(list).toHaveLength(6);
-    // they rename themselves; an admin may rename them too; their login email is not an admin's to change
-    await S.req('PUT', '/api/me', { as: UNCLE, body: { name: 'Pedro' } });
-    expect((await people(ADMIN)).find(p => p.id === ids.pedro).name).toBe('Pedro');
+    // they do not rename themselves; an admin does, and it shows on their next load (no restart);
+    // their login email is not an admin's to change
+    expect((await S.req('PUT', '/api/me', { as: UNCLE, body: { name: 'Pedro' } })).status).toBe(400);
+    expect((await people(ADMIN)).find(p => p.id === ids.pedro).name).toBe('Tío Pedro');
     expect((await S.req('PUT', '/api/family/members/' + ids.pedro, { as: ADMIN, body: { name: 'Tío Pedro P.' } })).status).toBe(200);
-    expect((await S.json('GET', '/api/me', { as: UNCLE })).body.name).toBe('Tío Pedro P.');
+    expect((await S.json('GET', '/api/me', { as: UNCLE })).body).toMatchObject({ name: 'Tío Pedro P.', named: true });
+    expect(await (await S.req('GET', '/', { as: UNCLE })).text()).toContain('&quot;name&quot;:&quot;Tío Pedro P.&quot;');
+    expect((await people('otra.prima@example.com')).find(p => p.id === ids.pedro).name).toBe('Tío Pedro P.');
     expect((await S.req('PUT', '/api/family/members/' + ids.pedro, { as: ADMIN, body: { email: 'otro@example.com' } })).status).toBe(400);
     // someone who signs in is not removed here (Cloudflare Access decides who comes in)
     expect((await S.req('DELETE', '/api/family/members/' + ids.pedro, { as: ADMIN })).status).toBe(409);
@@ -226,6 +229,74 @@ test.describe('the family roster', () => {
     t.P.T3.e = [['BIRT', '13 JUN 2018']];
     writeTree(S.dataDir, t, 2000);
     expect((await people(COUSIN)).find(p => p.id === ids.sofia).birthday).toEqual({ m: 6, d: 13, y: 2018 });
+  });
+});
+
+test.describe('names: the roster member, else the linked tree person, else what is stored, else the email', () => {
+  // _people.json as the hub left it while it still asked "what should we call you?":
+  // everyone here once chose a name of their own (named: true)
+  const SEEDED = {
+    'mem@example.com': { id: 'p0000000000a1', name: 'Mi Propio Nombre', named: true, lang: 'es', createdAt: '2026-11-01T00:00:00.000Z' },
+    'link@example.com': { id: 'p0000000000a2', name: 'Lolita', named: true, lang: 'en', createdAt: '2026-11-01T00:00:00.000Z' },
+    'own@example.com': { id: 'p0000000000a3', name: 'Pablito', named: true, lang: 'es', createdAt: '2026-11-01T00:00:00.000Z' },
+    'gone@example.com': { id: 'p0000000000a4', name: 'Gonzalo', named: true, lang: 'es', createdAt: '2026-11-01T00:00:00.000Z' }
+  };
+  /** @type {any} */ let S;
+  test.beforeAll(async () => {
+    S = await start();
+    const put = (f, o) => fs.writeFileSync(path.join(S.dataDir, f), JSON.stringify(o));
+    put('_people.json', { v: 1, people: SEEDED });
+    put('_members.json', { v: 1, members: { p0000000000a1: { name: 'Abuela Ana', treeId: 'T1', createdAt: '2026-11-02T00:00:00.000Z' } } });
+    put('_links.json', { v: 1, links: { 'link@example.com': { treeId: 'T5', at: '' }, 'gone@example.com': { treeId: 'T99', at: '' } } });
+  });
+  test.afterAll(async () => { await S.close(); });
+  const me = async (as) => (await S.json('GET', '/api/me', { as })).body;
+  const roster = async () => Object.fromEntries((await S.json('GET', '/api/family/people', { as: 'own@example.com' })).body.people.map(p => [p.id, p.name]));
+
+  test('each source in turn, the same in /api/me, the page tag and the roster; _people.json is left as it was', async () => {
+    const want = {
+      'mem@example.com': { id: 'p0000000000a1', name: 'Abuela Ana', named: true },        // 1. the member (admin-set)
+      'link@example.com': { id: 'p0000000000a2', name: 'Lola Ejemplo', named: true, lang: 'en' },  // 2. the linked tree person
+      'own@example.com': { id: 'p0000000000a3', name: 'Pablito', named: true },          // 3. stored (self-chosen)
+      'gone@example.com': { id: 'p0000000000a4', name: 'Gonzalo', named: true },         // 3. the link points at nobody in the tree
+      'nueva.prima@example.com': { name: 'Nueva', named: false }                        // 4. made from the email
+    };
+    for (const [email, w] of Object.entries(want)) {
+      const m = await me(email);
+      expect(m, email).toMatchObject(w);
+      const html = await (await S.req('GET', '/', { as: email })).text();
+      expect(html, email).toContain('&quot;name&quot;:&quot;' + w.name + '&quot;,&quot;named&quot;:' + w.named + ',');
+      expect((await roster())[m.id], email).toBe(w.name);
+    }
+    // the stored names stay in the file, untouched
+    const file = JSON.parse(fs.readFileSync(path.join(S.dataDir, '_people.json'), 'utf8')).people;
+    for (const email of Object.keys(SEEDED)) expect(file[email], email).toEqual(SEEDED[email]);
+  });
+
+  test('the name follows the data: a new tree, an admin rename, a removed link', async () => {
+    const t = JSON.parse(JSON.stringify(TREE));
+    t.P.T5.g = 'Dolores';
+    writeTree(S.dataDir, t, 3000);
+    expect((await me('link@example.com')).name).toBe('Dolores Ejemplo');
+    // an admin's edit makes a member, and the member's name wins from the next load on
+    await me(ADMIN);
+    const r = await S.json('PUT', '/api/family/members/p0000000000a2', { as: ADMIN, body: { name: 'Tía Lola' } });
+    expect(r.status).toBe(200);
+    expect(r.body.people.find(p => p.id === 'p0000000000a2')).toMatchObject({ name: 'Tía Lola', treeId: 'T5', member: true });
+    expect((await me('link@example.com')).name).toBe('Tía Lola');
+    // an admin's edit with no name keeps the name they are seen by now (the tree's, not the old self-chosen one)
+    await S.req('PUT', '/api/family/links', { as: ADMIN, body: { email: 'own@example.com', treeId: 'T6' } });
+    expect((await me('own@example.com')).name).toBe('Pablo Ejemplo');
+    expect((await S.json('PUT', '/api/family/members/p0000000000a3', { as: ADMIN, body: { treeId: 'T6' } })).status).toBe(200);
+    expect((await me('own@example.com')).name).toBe('Pablo Ejemplo');
+    await S.req('PUT', '/api/family/links', { as: ADMIN, body: { email: 'own@example.com', treeId: null } });
+    expect((await me('own@example.com')).name).toBe('Pablo Ejemplo');     // the member stays
+    // with no link and no member, the stored name is back
+    await S.req('PUT', '/api/family/links', { as: ADMIN, body: { email: 'gone@example.com', treeId: null } });
+    expect((await me('gone@example.com')).name).toBe('Gonzalo');
+    // and nobody names themselves
+    expect((await S.req('PUT', '/api/me', { as: 'gone@example.com', body: { name: 'Gonzalito' } })).status).toBe(400);
+    expect((await me('gone@example.com')).name).toBe('Gonzalo');
   });
 });
 
