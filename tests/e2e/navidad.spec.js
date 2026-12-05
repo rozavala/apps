@@ -391,6 +391,11 @@ test.describe('Navidad', () => {
     // English
     await page.getByRole('button', { name: 'EN', exact: true }).click();
     await expect(item.locator('button')).toHaveText(['Missing', 'Getting it from Casa de los abuelos', 'Ready']);
+    // the script's "Ver" picker names her the same way
+    await page.getByRole('button', { name: 'ES', exact: true }).click();
+    await page.getByRole('button', { name: 'Guion' }).click();
+    await expect(page.locator('#nav-who-who option', { hasText: 'Sofía' })).toHaveText('Sofía «Sofi» (9)');
+    await expect(page.locator('.nav-count p').last()).toHaveText(/^Sofi tiene 2 líneas y 1 canción\./);
     // the hub: the nickname on the card and in the people list
     await S.open(page, DAD, '/familia.html');
     await expect(page.locator('.fam-navidad .fam-nroles li').first()).toContainText('Sofía «Sofi» (9)');
