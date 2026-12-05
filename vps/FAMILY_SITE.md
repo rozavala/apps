@@ -12,8 +12,14 @@ What the family gets:
 
 - **A hub page** (`familia.html`, served at `/`): a greeting with their name
   (they can change it), cards for the apps an admin turned on, link cards
-  (Casas, https://casas.rozavala.com, to start), and who else is in the
-  family space. Spanish first, English with one tap.
+  (Casas, https://casas.rozavala.com, to start), "Próximos cumpleaños"
+  (the family's birthdays in the next 30 days, from the tree), and who is
+  in the family. Spanish first, English with one tap.
+- **One family roster**: everyone in the family, whether they sign in or
+  not (the grandchildren too), so an app can sign everyone up (a summer
+  tennis tournament, say). Each member has a stable id (`p` + 12 hex
+  digits) that apps key their data by, and may be tied to a person in the
+  tree (for the birthday).
 - **Árbol familiar**: a family tree that is theirs, not the household's.
   The first time, it asks who they are in the tree, with the search already
   filled in with the name they gave on the hub (living people first); it
@@ -22,7 +28,9 @@ What the family gets:
   correo), and then the tree starts from that person on their first visit,
   with no question.
 - **An admin panel** on the hub (admins only): turn catalog apps on or off,
-  edit the link cards, see who has signed in.
+  edit the link cards, and the members: add one (search the tree by name;
+  the name starts as the tree's), rename, change their tree person,
+  give an email they will sign in with, remove.
 
 The household server is unchanged: with `ZS_SITE` unset it starts exactly as
 before (port 3333, `../data`, tailnet only).
@@ -45,7 +53,8 @@ before (port 3333, `../data`, tailnet only).
   server where the family one was meant to run).
 - **Only what it needs.** `/api/kids…` (sync), `/api/files/arbol/…` (the
   tree's photos, documents and voice notes), `/api/ping`, `/api/me`,
-  `/api/family/people`, `/api/family/config` and `/api/family/links`. No media, photo reading,
+  `/api/family/people`, `/api/family/config`, `/api/family/links`,
+  `/api/family/members` and `/api/family/tree-search`. No media, photo reading,
   diag, calendars, scores, market, `/private` or profiles.
 - **Who may write what.**
   - A person writes only their own bucket (`DATA_DIR/<their id>/`).
@@ -62,6 +71,23 @@ before (port 3333, `../data`, tailnet only).
     nobody else's email ever reaches them. Emails follow the login's rule
     (trimmed, lower case, one `@`, no spaces, at most 254 characters), a tree
     id is 1–40 letters, digits, `_` or `-`, and there are at most 500 links.
+  - The members (`POST /api/family/members`, `PUT`/`DELETE
+    /api/family/members/<id>`) and the tree search behind them are for
+    admins only. Someone who signs in is not removed there (that is
+    Cloudflare Access's job), and their login email is not changed there.
+    One member per tree person and per email.
+  - Nobody writes a member's data but the member themselves (when they
+    sign in). A hook for "a parent may act for their own kids" is in
+    `mayActFor()` in `vps/family-site.js`, off unless the service has
+    `FAMILY_PARENTS_ACT_FOR_KIDS=1`: then a member who does not sign in
+    may have their data written by a signed-in person whose tree person
+    (as an admin set it: the roster or an email link) is a parent of
+    theirs in the tree. It is off because the tree itself (who is whose
+    parent) can be changed by anyone signed in.
+  - `/api/family/people` gives everyone the roster: id, name, `signsIn`,
+    `treeId` and `birthday` (`{ m, d, y? }`). Emails, admin flags and
+    dates are added for admins only. The birthday is no secret beyond
+    the tree, which everyone signed in can already read.
   - Everyone signed in can read everything (shared stats, the tree).
 - **Names are checked** (`vps/kids-store.js`, both servers): a kid or app
   name never has `/`, `\`, NUL, a control character or `..`, and never
@@ -84,8 +110,17 @@ before (port 3333, `../data`, tailnet only).
   invisible to this process.
 - **People.** The account is the verified email. `DATA_DIR/_people.json`
   maps it to a stable id (`p` + 12 hex digits), a display name and a
-  language; a person is added on their first visit. Emails are shown only
+  language; a person is added on their first visit. On that first visit
+  they become a member an admin added before, if there is one for them
+  (the member's email, else an email link to the member's tree person),
+  and take that member's id: one member, never two. Emails are shown only
   to admins. Who can sign in at all is decided by the Access policy.
+- **Birthdays** come from the tree, read on the server
+  (`vps/family-tree.js`) and kept in memory until the tree's manifest
+  `ts` changes. Only the BIRT event counts; a day and a month are needed
+  (the year is optional). "About" dates keep the day and month; before,
+  after, between, a year alone, or a date like 03/06/1986 that reads two
+  ways give none.
 
 ## Data
 
@@ -95,6 +130,7 @@ before (port 3333, `../data`, tailnet only).
   _config.json          apps on/off, link cards
   _file_owners.json     photo/recording id -> who added it
   _links.json           email -> a person in the tree (admins' links)
+  _members.json         the roster's own entries: id -> { name, treeId?, email?, createdAt }
   _household/           the shared tree (family_tree*.json) and files/ (photos, recordings)
   p<id>/                each person's own app data
   .history/             the last 10 copies of each shared item
@@ -221,6 +257,11 @@ a terminal.
   tree?" question, link their email to their person in Árbol → Administrar →
   Vincular por correo before they come (it can be changed or removed there;
   a link they or an admin later make in the tree itself wins).
+- **The roster:** hub → Ajustes → Miembros de la familia. Add everyone,
+  grandchildren included: search their name in the tree and save. For
+  someone who will sign in, add the email they use; when they first come
+  in, they are that member. Tie yourself and anyone who already signed in
+  to their tree person with Editar, so their birthday shows.
 - **Someone leaves:** remove them from the Access policy. Their data stays.
 - **A new admin:** add the email to `FAMILY_ADMINS`, restart the service.
 - **Turn the site off:** `systemctl --user stop zavala-family-cloudflared.service`
@@ -231,7 +272,8 @@ a terminal.
 
 ## For developers
 
-- Code: `vps/family-site.js` (routes, people, settings, email links, static list),
+- Code: `vps/family-site.js` (routes, people, roster and members, settings, email links, static list),
+  `vps/family-tree.js` (the shared tree read on the server: names, birthdays, parents),
   `vps/cf-access.js` (JWT), `vps/kids-store.js` (sync storage, shared with
   the household server).
 - The catalog of apps the site can offer is `CATALOG` in
@@ -243,6 +285,7 @@ a terminal.
   `js/nav.js` (home is `/`), `js/pwa.js` (no service worker),
   `js/timer.js` and `js/off-hours.js` (off), `js/familia.js` (the hub).
 - Tests: `tests/unit/cf-access.spec.js`, `tests/unit/family-site-server.spec.js`,
+  `tests/unit/family-members-server.spec.js`, `tests/unit/family-tree.spec.js`,
   `tests/unit/kids-store.spec.js`, `tests/e2e/familia.spec.js`,
   `tests/e2e/arbol-family.spec.js`.
   `tests/helpers/fake-access.js` stands in for Cloudflare Access.
@@ -252,3 +295,7 @@ a terminal.
   is not copied into the tree: that would push the whole tree as the person
   on their first visit, just to repeat what the server knows, and a changed
   or removed email link would no longer take effect.
+- Árbol's tree may hold people and families added by hand (`man: 1`).
+  `merge()` in `js/arbol-store.js` keeps them across a GEDCOM re-import,
+  with their ids, and puts their links back on both sides; see its
+  comment.

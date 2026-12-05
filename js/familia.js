@@ -8,10 +8,15 @@
      - Spanish or English (saved with the person);
      - a card for each app an admin turned on, and the link cards
        (GET /api/family/config);
-     - who else is in the family space (GET /api/family/people);
+     - who is in the family (GET /api/family/people: the whole roster,
+       members who never sign in included);
+     - "Próximos cumpleaños": the roster's birthdays in the next 30 days
+       (the server reads them from the tree);
      - for admins only: turn catalog apps on or off and edit the link
-       cards (PUT /api/family/config, which the server also keeps to
-       admins).
+       cards (PUT /api/family/config), and the members: add, rename,
+       tie to a person in the tree (searched by name,
+       /api/family/tree-search) and remove (/api/family/members). The
+       server keeps all of it to admins too.
    Off the family site it just says where it belongs.
    Everything from the server is drawn through esc(); link addresses
    are https only (the server checks too).
@@ -25,8 +30,14 @@
   var S = {
     me: null, email: '', cfg: null, people: null,
     edit: false, err: null, nameErr: null, savingName: false,
-    adminOpen: false, draft: null, msg: null, saving: false
+    adminOpen: false, draft: null, msg: null, saving: false,
+    mf: null, mdel: null, mmsg: null, msaving: false
   };
+  var BDAY_DAYS = 30;
+  var MON_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  var MON_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  var MON3_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  var MON3_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   // ---------------------------------------------------------------
   // Helpers
@@ -93,6 +104,14 @@
         '<path d="M58 120c52-32 112-36 202-16v16z" fill="#A9C99E"/>' +
         '<path d="M176 88v-12M176 80l-4-3" stroke="#6E4A31" stroke-width="2.4" stroke-linecap="round"/><circle cx="176" cy="70" r="8" fill="#5E9C5A"/>' +
         '<path d="M222 96v-10" stroke="#6E4A31" stroke-width="2.4" stroke-linecap="round"/><circle cx="222" cy="80" r="7" fill="#4C8A4A"/></svg>';
+    },
+    cake: function(px) {
+      return '<svg width="' + px + '" height="' + px + '" viewBox="0 0 48 48" aria-hidden="true" focusable="false">' +
+        '<ellipse cx="24" cy="42" rx="18" ry="3.2" fill="#EBD3C3"/>' +
+        '<rect x="9" y="25" width="30" height="15" rx="4" fill="#F6EFE3" stroke="#B4532A" stroke-width="2"/>' +
+        '<path d="M9 31c4 3 7.5 3 11 0s7.5-3 11 0 6 3 8 1" stroke="#E9874F" stroke-width="2.4" stroke-linecap="round" fill="none"/>' +
+        '<rect x="15" y="15" width="3.4" height="10" rx="1.5" fill="#5E9C5A"/><rect x="22.3" y="13" width="3.4" height="12" rx="1.5" fill="#2C6B41"/><rect x="29.6" y="15" width="3.4" height="10" rx="1.5" fill="#5E9C5A"/>' +
+        '<path d="M16.7 13.5c-1.6-1.6-.4-3.4 0-4.5.6 1.3 1.8 2.8 0 4.5zM24 11.5c-1.6-1.6-.4-3.4 0-4.5.6 1.3 1.8 2.8 0 4.5zM31.3 13.5c-1.6-1.6-.4-3.4 0-4.5.6 1.3 1.8 2.8 0 4.5z" fill="#F2C14E"/></svg>';
     },
     go: '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
     pencil: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h4L19 9l-4-4L4 16z" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" fill="none"/></svg>',
@@ -164,6 +183,109 @@
       }).join('') + '</ul></section>';
   }
 
+  // ---------------------------------------------------------------
+  // Birthdays
+  // ---------------------------------------------------------------
+  function leap(y) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }
+  function validBday(b) { return !!b && b.m >= 1 && b.m <= 12 && b.d >= 1 && b.d <= 31; }
+  function dayName(m, d) { return T(d + ' de ' + MON_ES[m - 1], MON_EN[m - 1] + ' ' + d); }
+  // The roster's birthdays from today (the device's own date) to BDAY_DAYS ahead, soonest first.
+  // A 29 February is kept on the 28th in other years.
+  function upcoming(list, now) {
+    var t0 = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()), out = [];
+    (list || []).forEach(function(p) {
+      var b = p.birthday;
+      if (!validBday(b)) return;
+      for (var y = now.getFullYear(); y <= now.getFullYear() + 1; y++) {
+        var d = b.m === 2 && b.d === 29 && !leap(y) ? 28 : b.d;
+        var days = Math.round((Date.UTC(y, b.m - 1, d) - t0) / 864e5);
+        if (days < 0) continue;
+        if (days <= BDAY_DAYS) out.push({ p: p, days: days, m: b.m, d: d, age: typeof b.y === 'number' && y - b.y > 0 ? y - b.y : null });
+        break;
+      }
+    });
+    return out.sort(function(a, b) { return a.days - b.days || String(a.p.name).localeCompare(String(b.p.name), 'es'); });
+  }
+
+  function birthdays() {
+    if (!S.people || !S.people.some(function(p) { return validBday(p.birthday); })) return '';
+    var list = upcoming(S.people, new Date());
+    var h = '<section class="fam-sec fam-bdays" aria-labelledby="fam-bday-h"><h2 class="fam-h2" id="fam-bday-h">' + ART.cake(34) + '<span>' + esc(T('Próximos cumpleaños', 'Upcoming birthdays')) + '</span></h2>';
+    if (!list.length) return h + '<p class="fam-empty">' + esc(T('Nadie cumple años en los próximos 30 días.', 'No birthdays in the next 30 days.')) + '</p></section>';
+    return h + '<ul class="fam-bdlist">' + list.map(function(x) {
+      var when = x.days === 0 ? T('¡Hoy!', 'Today!') : x.days === 1 ? T('Mañana', 'Tomorrow') : T('En ' + x.days + ' días', 'In ' + x.days + ' days');
+      var age = x.age ? T((x.days === 0 ? 'cumple ' : 'cumplirá ') + x.age, (x.days === 0 ? 'turns ' : 'will turn ') + x.age) : '';
+      var mine = S.me && x.p.id === S.me.id;
+      return '<li class="fam-bday' + (x.days === 0 ? ' today' : '') + '">' +
+        '<span class="fam-cal" aria-hidden="true"><small>' + esc(T(MON3_ES[x.m - 1], MON3_EN[x.m - 1])) + '</small><b>' + x.d + '</b></span>' +
+        '<span class="fam-bwho"><b>' + esc(x.p.name) + (mine ? ' <i>' + esc(T('(tú)', '(you)')) + '</i>' : '') + '</b>' +
+        '<small>' + esc(dayName(x.m, x.d)) + ' · ' + esc(when) + (age ? ' · ' + esc(age) : '') + '</small></span></li>';
+    }).join('') + '</ul></section>';
+  }
+
+  // ---------------------------------------------------------------
+  // Members (admins)
+  // ---------------------------------------------------------------
+  function memberRow(p) {
+    var status = p.signsIn ? T('Entra con su cuenta', 'Signs in') : p.email ? T('Todavía no ha entrado', 'Has not signed in yet') : T('No entra', 'Does not sign in');
+    var tree = p.treeId ? (p.treeName ? T('Árbol: ', 'Tree: ') + p.treeName : p.treeMissing ? T('Ya no está en el árbol', 'No longer in the tree') : T('En el árbol', 'In the tree')) : T('Sin persona del árbol', 'No one in the tree yet');
+    var h = '<li class="fam-mrow" data-id="' + esc(p.id) + '"><div class="fam-mwho"><b>' + esc(p.name) + (p.isAdmin ? ' <span class="fam-pill">' + esc(T('admin', 'admin')) + '</span>' : '') + '</b>' +
+      '<small>' + esc(status) + (p.email ? ' · ' + esc(p.email) : '') + '</small>' +
+      '<small' + (p.treeMissing ? ' class="warn"' : '') + '>' + esc(tree) + (validBday(p.birthday) ? ' · ' + esc(T('cumple el ', 'birthday ') + dayName(p.birthday.m, p.birthday.d)) : '') + '</small></div>';
+    if (S.mf && S.mf.id === p.id) return h + memberForm() + '</li>';
+    if (S.mdel === p.id) {
+      return h + '<div class="fam-mconfirm" role="group"><p>' + esc(T('¿Quitar a ' + p.name + ' de la lista? Lo que las apps guardaron de esta persona se queda.', 'Take ' + p.name + ' off the list? What the apps saved for them stays.')) + '</p>' +
+        '<div class="fam-row"><button class="fam-btn small danger" type="button" data-act="mdelok" data-id="' + esc(p.id) + '">' + esc(T('Sí, quitar', 'Yes, remove')) + '</button>' +
+        '<button class="fam-btn small ghost" type="button" data-act="mdelno">' + esc(T('No', 'No')) + '</button></div></div></li>';
+    }
+    return h + '<div class="fam-row"><button class="fam-btn small ghost" type="button" data-act="medit" data-id="' + esc(p.id) + '">' + esc(T('Editar', 'Edit')) + '</button>' +
+      (p.signsIn ? '' : '<button class="fam-btn small danger" type="button" data-act="mdel" data-id="' + esc(p.id) + '">' + esc(T('Quitar', 'Remove')) + '</button>') + '</div></li>';
+  }
+
+  function memberResults() {
+    var F = S.mf;
+    if (!F || !F.q) return '';
+    if (F.searching && !F.results) return '<p class="fam-note">' + esc(T('Buscando…', 'Searching…')) + '</p>';
+    if (F.noTree) return '<p class="fam-note">' + esc(T('Todavía no hay un árbol en el sitio.', 'There is no tree on the site yet.')) + '</p>';
+    if (!F.results || !F.results.length) return '<p class="fam-note">' + esc(T('Nadie con ese nombre en el árbol.', 'Nobody by that name in the tree.')) + '</p>';
+    return F.results.map(function(r) {
+      var taken = r.member && r.member !== F.id;
+      var years = r.by ? (r.dead ? r.by + '–' + (r.dy || '?') : T('n. ', 'b. ') + r.by) : '';
+      return '<button class="fam-mpick" type="button" data-act="mpick" data-tid="' + esc(r.id) + '" data-name="' + esc(r.name) + '"' + (taken ? ' disabled' : '') + '>' +
+        '<b>' + esc(r.name) + '</b><small>' + esc(years) + (taken ? (years ? ' · ' : '') + esc(T('ya está en la lista', 'already on the list')) : '') + '</small></button>';
+    }).join('');
+  }
+
+  function memberForm() {
+    var F = S.mf;
+    return '<div class="fam-mform">' +
+      '<label for="fam-mq">' + esc(T('Buscar en el árbol', 'Search the tree')) + '</label>' +
+      '<input id="fam-mq" class="fam-input" type="search" autocomplete="off" maxlength="80" value="' + esc(F.q) + '" placeholder="' + esc(T('Nombre…', 'Name…')) + '">' +
+      '<div class="fam-mres" id="fam-mres">' + memberResults() + '</div>' +
+      '<p class="fam-mtree">' + (F.treeId
+        ? esc(T('Persona del árbol: ', 'Person in the tree: ')) + '<b>' + esc(F.treeName || F.treeId) + '</b> <button class="fam-link" type="button" data-act="mtreeclear">' + esc(T('Quitar', 'Clear')) + '</button>'
+        : esc(T('Persona del árbol: ninguna todavía', 'Person in the tree: none yet'))) + '</p>' +
+      '<label for="fam-mname">' + esc(T('Nombre', 'Name')) + '</label>' +
+      '<input id="fam-mname" class="fam-input" type="text" maxlength="40" autocomplete="off" value="' + esc(F.name) + '">' +
+      '<label for="fam-mmail">' + esc(T('Correo (si va a entrar)', 'Email (if they will sign in)')) + '</label>' +
+      '<input id="fam-mmail" class="fam-input" type="email" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="254" value="' + esc(F.email) + '"' + (F.account ? ' disabled' : '') + ' placeholder="' + esc(T('opcional', 'optional')) + '">' +
+      '<p class="fam-note">' + esc(F.account ? T('Ya entra con este correo.', 'They already sign in with this email.') : T('Si alguien entra con este correo, es este mismo miembro, no uno nuevo.', 'If someone signs in with this email, they are this same member, not a new one.')) + '</p>' +
+      (F.err ? '<p class="fam-msg err" role="alert">' + esc(F.err) + '</p>' : '') +
+      '<div class="fam-row"><button class="fam-btn small" type="button" data-act="msave"' + (S.msaving ? ' disabled' : '') + '>' + esc(S.msaving ? T('Guardando…', 'Saving…') : T('Guardar', 'Save')) + '</button>' +
+      '<button class="fam-btn small ghost" type="button" data-act="mcancel">' + esc(T('Cancelar', 'Cancel')) + '</button></div></div>';
+  }
+
+  function membersAdmin() {
+    if (!S.people || !S.people.length || S.people[0].isAdmin === undefined) return '';
+    var h = '<div class="fam-members"><h3>' + esc(T('Miembros de la familia', 'Family members')) + '</h3>' +
+      '<p class="fam-note">' + esc(T('Todos los de la familia, entren o no (los nietos también). Las apps anotan a cada uno por esta lista; el cumpleaños sale de su persona en el árbol.', 'Everyone in the family, whether they sign in or not (the grandchildren too). The apps sign each one up from this list; the birthday comes from their person in the tree.')) + '</p>' +
+      '<ul class="fam-mlist">' + S.people.map(memberRow).join('') + '</ul>';
+    if (S.mf && !S.mf.id) h += '<h3>' + esc(T('Un miembro nuevo', 'A new member')) + '</h3>' + memberForm();
+    else h += '<p><button class="fam-btn small ghost" type="button" data-act="madd">' + esc(T('Agregar un miembro', 'Add a member')) + '</button></p>';
+    if (S.mmsg) h += '<p class="fam-msg ' + (S.mmsg.err ? 'err' : 'ok') + '" role="status">' + esc(S.mmsg.text) + '</p>';
+    return h + '<p class="fam-note">' + esc(T('Quién puede entrar se decide en Cloudflare Access; los administradores, en el servidor (FAMILY_ADMINS).', 'Who can sign in is set in Cloudflare Access; the admins, on the server (FAMILY_ADMINS).')) + '</p></div>';
+  }
+
   function draftFrom(cfg) {
     var apps = {};
     cfg.apps.forEach(function(a) { apps[a.id] = !!a.enabled; });
@@ -195,11 +317,7 @@
       (D.links.length < 8 ? '<p><button class="fam-btn small ghost" type="button" data-act="linkadd">' + esc(T('Agregar un enlace', 'Add a link')) + '</button></p>' : '') + '</div>';
     h += '<div class="fam-row"><button class="fam-btn" type="button" data-act="save"' + (S.saving ? ' disabled' : '') + '>' + esc(S.saving ? T('Guardando…', 'Saving…') : T('Guardar ajustes', 'Save settings')) + '</button></div>' +
       (S.msg ? '<p class="fam-msg ' + (S.msg.err ? 'err' : 'ok') + '" role="status">' + esc(S.msg.text) + '</p>' : '');
-    if (S.people && S.people.length && S.people[0].email !== undefined) {
-      h += '<div><h3>' + esc(T('Quién ha entrado', 'Who has signed in')) + '</h3><table class="fam-table"><tbody>' + S.people.map(function(p) {
-        return '<tr><td><b>' + esc(p.name) + '</b>' + (p.isAdmin ? ' <span class="fam-pill">' + esc(T('admin', 'admin')) + '</span>' : '') + '</td><td>' + esc(p.email) + '</td></tr>';
-      }).join('') + '</tbody></table><p class="fam-note">' + esc(T('Quién puede entrar se decide en Cloudflare Access; los administradores, en el servidor (FAMILY_ADMINS).', 'Who can sign in is set in Cloudflare Access; the admins, on the server (FAMILY_ADMINS).')) + '</p></div>';
-    }
+    h += membersAdmin();
     return h + '</div></details>';
   }
 
@@ -217,7 +335,7 @@
         : '<p class="fam-loading">' + esc(T('Cargando…', 'Loading…')) + '</p>';
       return;
     }
-    root.innerHTML = top() + hello() + cards() + people() + admin() + foot();
+    root.innerHTML = top() + hello() + birthdays() + cards() + people() + admin() + foot();
   }
 
   function elsewhere() {
@@ -276,6 +394,83 @@
     });
   }
 
+  // ---- members (admins) ----
+  function findPerson(id) { return (S.people || []).filter(function(p) { return p.id === id; })[0] || null; }
+  function openMember(id) {
+    var p = id ? findPerson(id) : null;
+    S.mdel = null; S.mmsg = null;
+    S.mf = p ? { id: p.id, name: p.name, email: p.email || '', account: !!p.signsIn, treeId: p.treeId || null, treeName: p.treeName || '', q: '', results: null }
+             : { id: null, name: '', email: '', account: false, treeId: null, treeName: '', q: '', results: null };
+    render();
+    var f = root.querySelector('#fam-mq'); if (f) f.focus();
+  }
+  var searchTimer = null, searchSeq = 0;
+  function searchTree() {
+    var F = S.mf;
+    if (!F) return;
+    var q = String(F.q || '').trim(), seq = ++searchSeq;
+    F.searching = true; F.results = null; F.noTree = false;
+    var box = root.querySelector('#fam-mres');
+    if (!q) { F.searching = false; if (box) box.innerHTML = ''; return; }
+    api('GET', '/api/family/tree-search?q=' + encodeURIComponent(q)).then(function(d) {
+      if (seq !== searchSeq || S.mf !== F) return;
+      F.searching = false; F.noTree = !d.tree; F.results = Array.isArray(d.results) ? d.results : [];
+      var b = root.querySelector('#fam-mres'); if (b) b.innerHTML = memberResults();
+    }, function() {
+      if (seq !== searchSeq || S.mf !== F) return;
+      F.searching = false; F.results = [];
+      var b = root.querySelector('#fam-mres'); if (b) b.innerHTML = '<p class="fam-msg err">' + esc(T('No se pudo buscar. Inténtalo otra vez.', 'The search did not work. Try again.')) + '</p>';
+    });
+    if (box) box.innerHTML = memberResults();
+  }
+  function pickTree(tid, name) {
+    var F = S.mf;
+    if (!F) return;
+    // the name follows the tree while it is empty or still the last tree name
+    if (!String(F.name).trim() || F.name === F.treeName) F.name = String(name).slice(0, 40);
+    F.treeId = tid; F.treeName = name; F.q = ''; F.results = null; F.err = null;
+    render();
+    var n = root.querySelector('#fam-mname'); if (n) n.focus();
+  }
+  function memberError(e) {
+    if (e && e.status === 403) return T('Solo un administrador puede cambiar los miembros.', 'Only an admin can change the members.');
+    if (e && e.status === 409) return /email/.test(e.message) ? T('Ese correo ya es de otro miembro, o ya entró: edita su fila.', 'That email is another member’s, or has already signed in: edit their row.') : T('Esa persona del árbol ya está en la lista.', 'That person in the tree is already on the list.');
+    if (e && e.status === 400 && /email/.test(e.message)) return T('Ese correo no sirve. Revísalo.', 'That email does not look right. Check it.');
+    if (e && e.status === 400 && /name/.test(e.message)) return T('Escribe un nombre o elige a alguien del árbol.', 'Type a name or pick someone from the tree.');
+    if (e && e.status === 400 && /tree/.test(e.message)) return T('Esa persona ya no está en el árbol. Búscala otra vez.', 'That person is no longer in the tree. Search again.');
+    return T('No se pudo guardar. Inténtalo otra vez.', 'It could not be saved. Try again.');
+  }
+  function saveMember() {
+    var F = S.mf;
+    if (!F || S.msaving) return;
+    var name = String(F.name || '').replace(/\s+/g, ' ').trim(), email = String(F.email || '').trim().toLowerCase();
+    if (!name && !F.treeId) { F.err = T('Escribe un nombre o elige a alguien del árbol.', 'Type a name or pick someone from the tree.'); render(); return; }
+    if (email && !F.account && !/^[^\s@]+@[^\s@]+$/.test(email)) { F.err = T('Ese correo no sirve. Revísalo.', 'That email does not look right. Check it.'); render(); return; }
+    var body = { treeId: F.treeId || null };
+    if (name) body.name = name;
+    if (!F.account) body.email = email || null;
+    S.msaving = true; F.err = null; render();
+    var req = F.id ? api('PUT', '/api/family/members/' + encodeURIComponent(F.id), body) : api('POST', '/api/family/members', body);
+    req.then(function(d) {
+      S.msaving = false;
+      if (d && Array.isArray(d.people)) S.people = d.people;
+      S.mf = null; S.mmsg = { text: T('Miembro guardado.', 'Member saved.') };
+      render();
+    }, function(e) {
+      S.msaving = false; F.err = memberError(e); render();
+    });
+  }
+  function removeMember(id) {
+    api('DELETE', '/api/family/members/' + encodeURIComponent(id)).then(function(d) {
+      if (d && Array.isArray(d.people)) S.people = d.people;
+      S.mdel = null; S.mmsg = { text: T('Miembro quitado.', 'Member removed.') }; render();
+    }, function(e) {
+      S.mdel = null;
+      S.mmsg = { err: 1, text: e && e.status === 409 ? T('Esa persona entra con su cuenta: se quita en Cloudflare Access.', 'That person signs in: remove them in Cloudflare Access.') : T('No se pudo quitar. Inténtalo otra vez.', 'It could not be removed. Try again.') };
+      render();
+    });
+  }
+
   root.addEventListener('click', function(ev) {
     var el = ev.target.closest ? ev.target.closest('[data-act]') : null;
     if (!el || !root.contains(el)) return;
@@ -287,6 +482,15 @@
     else if (act === 'linkadd' && S.draft && S.draft.links.length < 8) { S.draft.links.push({ title: { es: '', en: '' }, about: { es: '', en: '' }, url: 'https://' }); S.msg = null; render(); }
     else if (act === 'linkdel' && S.draft) { S.draft.links.splice(parseInt(el.getAttribute('data-i'), 10), 1); S.msg = null; render(); }
     else if (act === 'save') saveSettings();
+    else if (act === 'madd') openMember(null);
+    else if (act === 'medit') openMember(el.getAttribute('data-id'));
+    else if (act === 'mcancel') { S.mf = null; render(); }
+    else if (act === 'mpick' && !el.disabled) pickTree(el.getAttribute('data-tid'), el.getAttribute('data-name') || '');
+    else if (act === 'mtreeclear' && S.mf) { S.mf.treeId = null; S.mf.treeName = ''; render(); }
+    else if (act === 'msave') saveMember();
+    else if (act === 'mdel') { S.mf = null; S.mmsg = null; S.mdel = el.getAttribute('data-id'); render(); }
+    else if (act === 'mdelno') { S.mdel = null; render(); }
+    else if (act === 'mdelok') removeMember(el.getAttribute('data-id'));
   });
   root.addEventListener('submit', function(ev) {
     var f = ev.target;
@@ -294,6 +498,12 @@
   });
   root.addEventListener('input', function(ev) {
     var t = ev.target, D = S.draft;
+    if (t && S.mf && (t.id === 'fam-mq' || t.id === 'fam-mname' || t.id === 'fam-mmail')) {
+      if (t.id === 'fam-mname') S.mf.name = t.value;
+      else if (t.id === 'fam-mmail') S.mf.email = t.value;
+      else { S.mf.q = t.value; clearTimeout(searchTimer); searchTimer = setTimeout(searchTree, 250); }
+      return;
+    }
     if (!D || !t) return;
     var i = t.getAttribute('data-link'), f = t.getAttribute('data-f');
     if (i !== null && f && D.links[+i]) {

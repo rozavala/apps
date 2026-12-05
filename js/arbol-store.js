@@ -14,8 +14,9 @@
        (trim: 0 everything, 1 shorter notes, 2 no notes and fewer events, 3 births, deaths and marriages only)
        P: { <id>: { g, s, x, k, z, lv, ft, e:[[type,date,place,lat,lon]], n:[text],
                     fc:['F1', 'F2|adop'], fs:['F3'], sc:<source count>,
-                    a: { ... kid-added content ... }, gone:1 } },
-       F: { <id>: { h, w, c:[ids], e:[[type,date,place]], n:[text] } },
+                    a: { ... kid-added content ... }, gone:1, man:1 } },
+       F: { <id>: { h, w, c:[ids], e:[[type,date,place]], n:[text], man:1 } },
+       (man:1 marks a person or family added by hand, not from the GEDCOM: a re-import keeps it)
        cfg: { map:{ <kidKey>: <personId> }, notes:0|1, living:0|1 } }
 
    The GEDCOM facts (everything but "a") are replaced on each import. "a" holds
@@ -137,12 +138,19 @@
   //     content ("a"), the kids' links and the settings survive;
   //   - everything that comes from the GEDCOM is replaced;
   //   - a stored person who is no longer in the file is dropped, unless they carry
-  //     kid-added content: then they stay (marked gone) so nothing is lost.
+  //     kid-added content: then they stay (marked gone) so nothing is lost;
+  //   - people and families added by hand (man: 1, not in the GEDCOM) stay as they
+  //     are, ids included: a GEDCOM id that is the same as one of theirs is stored
+  //     as id~n instead. Their links are put back on both sides (a hand-added child
+  //     in a GEDCOM family's c, a hand-added family's h in that person's fs), and
+  //     links to records that are no longer there are dropped. A hand-added person
+  //     the GEDCOM now has (the same FamilySearch tree id) becomes the GEDCOM's.
   function merge(existing, parsed, opts) {
     opts = opts || {};
     var budget = opts.budget || BUDGET, old = existing && existing.P ? existing : empty();
-    var report = { added: 0, updated: 0, unchanged: 0, removed: 0, kept: 0, renamed: 0, trim: 0, size: 0 };
-    var byFt = {}, claimed = {}, idMap = {}, id, x, p, target, n, fidMap = {};
+    var report = { added: 0, updated: 0, unchanged: 0, removed: 0, kept: 0, renamed: 0, manual: 0, manualFams: 0, trim: 0, size: 0 };
+    var byFt = {}, claimed = {}, idMap = {}, id, x, p, target, n, k, c, fidMap = {};
+    var oldF = old.F || {};
 
     for (id in old.P) if (old.P[id].ft && !byFt[old.P[id].ft]) byFt[old.P[id].ft] = id;
 
@@ -151,7 +159,13 @@
       p = parsed.people[xr];
       target = null;
       if (p.ft && byFt[p.ft] && !claimed[byFt[p.ft]]) target = byFt[p.ft];
-      else if (old.P[xr] && !claimed[xr] && !(p.ft && old.P[xr].ft && p.ft !== old.P[xr].ft) && sameEnough(old.P[xr], p)) target = xr;
+      else {
+        // the file's own id, or the id~n it was stored as because a hand-added person has that id
+        for (c = xr, k = 1; old.P[c]; c = xr + '~' + (k++)) {
+          if (!old.P[c].man && !claimed[c] && !(p.ft && old.P[c].ft && p.ft !== old.P[c].ft) && sameEnough(old.P[c], p)) { target = c; break; }
+          if (!old.P[c].man) break;
+        }
+      }
       if (!target) {
         target = xr; n = 1;
         while (old.P[target] || claimed[target]) target = xr + '~' + (n++);
@@ -159,14 +173,22 @@
       claimed[target] = 1;
       idMap[xr] = target;
     });
-    var m = { p: function(x) { return idMap[x] || x; }, f: function(x) { return x; } };
+    // a GEDCOM family never takes a hand-added family's id
+    var fused = {};
+    Object.keys(parsed.families).forEach(function(fid) {
+      var t = fid; n = 1;
+      while ((oldF[t] && oldF[t].man) || fused[t] || (t !== fid && parsed.families[t])) t = fid + '~' + (n++);
+      fused[t] = 1;
+      fidMap[fid] = t;
+    });
+    var m = { p: function(x) { return idMap[x] || x; }, f: function(x) { return fidMap[x] || x; } };
 
     var store = { v: 1, imp: null, P: {}, F: {}, cfg: old.cfg || empty().cfg };
     var level, out, tooBig = true;
     for (level = 0; level <= 3 && tooBig; level++) {
       out = { P: {}, F: {} };
       xrefs.forEach(function(xr) { out.P[idMap[xr]] = compactPerson(parsed.people[xr], level, m); });
-      Object.keys(parsed.families).forEach(function(fid) { out.F[fid] = compactFamily(parsed.families[fid], level, m); });
+      Object.keys(parsed.families).forEach(function(fid) { out.F[fidMap[fid]] = compactFamily(parsed.families[fid], level, m); });
       tooBig = size(out) > budget;
       report.trim = level;
     }
@@ -185,9 +207,11 @@
     });
     for (id in old.P) {
       if (claimed[id]) continue;
+      if (old.P[id].man) { store.P[id] = clone(old.P[id]); report.manual++; continue; }
       if (old.P[id].a) { store.P[id] = { g: old.P[id].g, s: old.P[id].s, z: old.P[id].z, lv: old.P[id].lv, e: old.P[id].e, a: old.P[id].a, gone: 1 }; report.kept++; }
       else report.removed++;
     }
+    keepManual(store, old, report);
     store.imp = {
       ts: opts.now || Date.now(), file: String(opts.file || '').slice(0, 80), ver: parsed.version || '', software: String(parsed.software || '').slice(0, 40),
       people: Object.keys(parsed.people).length, fams: Object.keys(parsed.families).length, trim: report.trim,
@@ -197,6 +221,78 @@
     return { store: store, report: report };
   }
   function strip(p) { var c = {}, k; for (k in p) if (k !== 'a' && k !== 'gone') c[k] = p[k]; return c; }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+  // Hand-added families back into a re-imported store (the hand-added people are
+  // already there), and every link of a hand-added record put back on both sides.
+  function keepManual(store, old, report) {
+    var P = store.P, F = store.F, oldF = old.F || {}, id, fid, f, p;
+    function live(pid) { return typeof pid === 'string' && P[pid] && !P[pid].gone; }
+    function fam(ref) { return String(ref).split('|')[0]; }
+    function addTo(list, v) { if (list.indexOf(v) < 0) list.push(v); return list; }
+    function hasFc(q, f2) { return (q.fc || []).some(function(r) { return fam(r) === f2; }); }
+    for (fid in oldF) {
+      if (!oldF[fid].man) continue;
+      F[fid] = clone(oldF[fid]);
+      report.manualFams++;
+    }
+    // a hand-added family: only the people still there, and each of them lists it back
+    for (fid in F) {
+      f = F[fid];
+      if (!f.man) continue;
+      if (f.h && !live(f.h)) delete f.h;
+      if (f.w && !live(f.w)) delete f.w;
+      if (f.c) { f.c = f.c.filter(live); if (!f.c.length) delete f.c; }
+      if (f.h) P[f.h].fs = addTo(P[f.h].fs || [], fid);
+      if (f.w) P[f.w].fs = addTo(P[f.w].fs || [], fid);
+      (f.c || []).forEach(function(cid) {
+        if (hasFc(P[cid], fid)) return;
+        // the old link may have said adopted, fostered…
+        var was = old.P[cid] && (old.P[cid].fc || []).filter(function(r) { return fam(r) === fid; })[0];
+        P[cid].fc = (P[cid].fc || []).concat([was || fid]);
+      });
+    }
+    // The GEDCOM family a hand-added person's link meant: the same id while its
+    // spouses are the same people (an export may number its families anew), else
+    // the family of those spouses, else none.
+    function isMan(pid) { return !!(old.P[pid] && old.P[pid].man); }
+    function match(of, nf) {
+      return ['h', 'w'].every(function(r) { var o = of[r]; return o && !isMan(o) ? nf[r] === o : !nf[r] || nf[r] === o; });
+    }
+    var seen = {};
+    function resolve(fx) {
+      if (seen.hasOwnProperty(fx)) return seen[fx];
+      var of = oldF[fx], k2, out = null;
+      if (of && of.man) out = F[fx] ? fx : null;
+      else if (of && F[fx] && !F[fx].man && match(of, F[fx])) out = fx;
+      else if (of && ((of.h && !isMan(of.h)) || (of.w && !isMan(of.w)))) {
+        for (k2 in F) if (!F[k2].man && match(of, F[k2])) { out = k2; break; }
+      }
+      return (seen[fx] = out);
+    }
+    // a hand-added person: only families still there, and each of them lists the person back
+    for (id in P) {
+      p = P[id];
+      if (!p.man || p.gone) continue;
+      if (p.fc) {
+        p.fc = p.fc.map(function(r) { var t = resolve(fam(r)); return t ? t + String(r).slice(fam(r).length) : null; })
+          .filter(function(r, i, a) { return r && a.indexOf(r) === i; });
+        p.fc.forEach(function(r) { var f2 = F[fam(r)]; f2.c = addTo(f2.c || [], id); });
+        if (!p.fc.length) delete p.fc;
+      }
+      if (p.fs) {
+        p.fs = p.fs.map(function(f3) { var t = resolve(f3); return t ? [t, f3] : null; }).filter(Boolean).filter(function(pair) {
+          var g = F[pair[0]], was = oldF[pair[1]] || {};
+          if (g.h === id || g.w === id) return true;
+          // a GEDCOM family that had this person as a spouse: back into the same place, if it is free
+          var role = was.h === id ? 'h' : was.w === id ? 'w' : p.z === 'F' ? 'w' : 'h';
+          if (!g[role]) { g[role] = id; return true; }
+          return false;
+        }).map(function(pair) { return pair[0]; }).filter(function(f4, i, a) { return a.indexOf(f4) === i; });
+        if (!p.fs.length) delete p.fs;
+      }
+    }
+  }
 
   // ---------------------------------------------------------------
   // Who is living?
