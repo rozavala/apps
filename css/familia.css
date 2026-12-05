@@ -178,6 +178,41 @@
 .fam-tenis .fam-tcta { color: var(--fam-clay); font-weight: 800; }
 .fam-tenis .fam-go { color: var(--fam-green); }
 
+/* ---------- the Christmas play's card ---------- */
+.fam-navidad {
+  padding: 14px 16px; border-radius: var(--radius);
+  background: linear-gradient(160deg, #EEF2FA 0%, #FFFBF2 100%); border: 2px solid #DCD5E6; box-shadow: var(--mod-shadow);
+}
+.fam-nhead { display: grid; grid-template-columns: 84px 1fr 24px; align-items: center; gap: 14px; color: var(--fam-ink); text-decoration: none; border-radius: 14px; }
+.fam-nhead:focus-visible { outline: 3px solid var(--fam-clay); outline-offset: 2px; }
+.fam-nhead .fam-art { width: 84px; height: 84px; border-radius: 18px; display: grid; place-items: center; background: #fff; }
+.fam-nhead h2 { margin: 0 0 2px; font-family: var(--font-display); font-weight: 800; font-size: 1.2rem; line-height: 1.15; color: #2C4F7C; overflow-wrap: anywhere; }
+.fam-nhead p { margin: 0; font-size: .98rem; overflow-wrap: anywhere; }
+.fam-nhead .fam-tmeta { color: var(--text-muted); font-weight: 700; font-size: .9rem; margin-bottom: 4px; }
+.fam-nhead .fam-tcta { color: var(--fam-clay); font-weight: 800; }
+.fam-nhead .fam-go { color: #2C4F7C; }
+.fam-nroles { list-style: none; margin: 12px 0 0; padding: 10px 0 0; border-top: 1px dashed #DCD5E6; display: grid; gap: 8px; }
+.fam-nroles li { display: grid; grid-template-columns: 48px 1fr; gap: 10px; align-items: center; }
+.fam-nav-av { width: 48px; height: 48px; border-radius: 50%; overflow: hidden; border: 2px solid #fff; box-shadow: 0 0 0 2px #E3D3B5; }
+.fam-nav-av svg { display: block; width: 100%; height: 100%; }
+.fam-nroles small { display: block; color: var(--fam-clay); font-weight: 800; }
+.fam-nroles small.ok { color: var(--fam-green); }
+.fam-nrsvp { margin-top: 12px; padding-top: 10px; border-top: 1px dashed #DCD5E6; }
+.fam-nq { margin: 0 0 6px; font-weight: 800; color: #2C4F7C; }
+.fam-nrsvp ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.fam-nrsvp li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.fam-nrsvp li > span:first-child { font-weight: 800; }
+.fam-nseg { display: inline-grid; grid-auto-flow: column; gap: 4px; }
+.fam-nseg button {
+  min-height: 44px; min-width: 64px; padding: 0 10px; border-radius: 12px; border: 2px solid #D9CFBC; background: #fff;
+  font: 800 .95rem var(--font-body); color: var(--fam-ink); cursor: pointer;
+}
+.fam-nseg button[aria-pressed="true"] { background: #2C4F7C; border-color: #2C4F7C; color: #fff; }
+.fam-nseg button[data-v="yes"][aria-pressed="true"] { background: var(--fam-green); border-color: var(--fam-green); }
+.fam-nseg button[data-v="no"][aria-pressed="true"] { background: var(--fam-clay); border-color: var(--fam-clay); }
+.fam-nseg button:focus-visible { outline: 3px solid var(--fam-clay); outline-offset: 2px; }
+.fam-nseg button[disabled] { opacity: .6; }
+
 /* ---------- admin ---------- */
 .fam-admin {
   background: #fff; border: 1px solid var(--border-subtle); border-radius: var(--radius);

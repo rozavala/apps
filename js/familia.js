@@ -19,6 +19,11 @@
        tournament is under way or at most 14 days off: the next match,
        or "sign up / check your level" before the draw is published
        (GET /api/family/tenis/next; the server decides when it shows);
+     - the Christmas play's card, while Navidad is on and the day is at
+       most 30 days off (and on the day): date, time and place, the roles
+       of the person and their kids with how far each costume is, and
+       "¿Vienes?" with a quick answer for each of them
+       (GET /api/family/navidad/next, PUT …/rsvp/<member id>);
      - for admins only: turn catalog apps on or off and edit the link
        cards (PUT /api/family/config), and the members: add, rename,
        tie to a person in the tree (searched by name,
@@ -39,7 +44,7 @@
     err: null,
     adminOpen: false, draft: null, msg: null, saving: false,
     mf: null, mdel: null, mmsg: null, msaving: false,
-    tenis: null
+    tenis: null, navidad: null, navBusy: false
   };
   var BDAY_DAYS = 30;
   var MON_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -134,7 +139,7 @@
     gear: '<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3.2" stroke="currentColor" stroke-width="2.2" fill="none"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M5.5 18.5l2.1-2.1M16.4 7.6l2.1-2.1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
     chev: '<svg class="fam-chev" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>'
   };
-  var APP_ART = { arbol: ART.tree, tenis: ART.racket };
+  var APP_ART = { arbol: ART.tree, tenis: ART.racket, navidad: function(px) { return window.NavidadArt ? window.NavidadArt.icon.stable(px) : ART.sign(px); } };
   function linkArt(url) { return /^https:\/\/casas\./i.test(url) ? ART.house(64) : ART.sign(64); }
 
   // ---------------------------------------------------------------
@@ -263,6 +268,56 @@
     }
     return h + '</div><span class="fam-go">' + ART.go + '</span></a></section>';
   }
+  // ---------------------------------------------------------------
+  // Navidad: the Christmas play's card
+  // ---------------------------------------------------------------
+  var NAV_DOW = [['domingo', 'Sunday'], ['lunes', 'Monday'], ['martes', 'Tuesday'], ['miércoles', 'Wednesday'], ['jueves', 'Thursday'], ['viernes', 'Friday'], ['sábado', 'Saturday']];
+  function navidad() {
+    var n = S.navidad;
+    if (!n || !n.show) return '';
+    var d = isoDay(n.date), NA = window.NavidadArt;
+    var when = d ? T(NAV_DOW[d.getUTCDay()][0] + ' ' + d.getUTCDate() + ' de ' + MON_ES[d.getUTCMonth()], NAV_DOW[d.getUTCDay()][1] + ', ' + MON_EN[d.getUTCMonth()] + ' ' + d.getUTCDate()) : '';
+    var left = n.left === 0 ? T('¡Es hoy!', 'It\'s today!') : n.left === 1 ? T('Es mañana', 'It\'s tomorrow') : T('Faltan ' + n.left + ' días', n.left + ' days to go');
+    var h = '<section class="fam-sec" aria-labelledby="fam-nav-h"><div class="fam-navidad">' +
+      '<a class="fam-nhead" href="navidad.html"><div class="fam-art">' + APP_ART.navidad(64) + '</div><div>' +
+      '<h2 id="fam-nav-h">' + esc(n.title) + '</h2><p class="fam-tmeta">' + esc([when, n.time, n.place].filter(Boolean).join(' · ')) + '</p>' +
+      '<p class="fam-tcta">' + esc(left) + '</p></div><span class="fam-go">' + ART.go + '</span></a>';
+    if (Array.isArray(n.roles) && n.roles.length) {
+      h += '<ul class="fam-nroles">' + n.roles.map(function(r) {
+        var given = String(r.who || '').trim().split(/\s+/)[0];
+        var prog = r.total ? (r.done === r.total ? T('Disfraz listo', 'Costume ready') : T('Disfraz ' + r.done + '/' + r.total, 'Costume ' + r.done + '/' + r.total)) : '';
+        return '<li><span class="fam-nav-av">' + (NA ? NA.avatar(r.art, { group: r.group }) : '') + '</span><span><b>' + esc(given + (typeof r.age === 'number' ? ' (' + r.age + ')' : '')) + '</b> ' + esc(r.name) +
+          (prog ? '<small class="' + (r.done === r.total ? 'ok' : '') + '">' + esc(prog) + '</small>' : '') + '</span></li>';
+      }).join('') + '</ul>';
+    }
+    if (Array.isArray(n.rsvp) && n.rsvp.length) {
+      h += '<div class="fam-nrsvp"><p class="fam-nq">' + esc(n.rsvp.length > 1 ? T('¿Vienen?', 'Coming?') : T('¿Vienes?', 'Are you coming?')) + '</p><ul>' + n.rsvp.map(function(x) {
+        var nm = x.id === S.me.id ? T('Tú', 'You') : String(x.name || '').trim().split(/\s+/)[0];
+        return '<li><span>' + esc(nm) + '</span><span class="fam-nseg" role="group" aria-label="' + esc(T('¿Viene ', 'Is ') + nm + T('?', ' coming?')) + '">' + [['yes', T('Sí', 'Yes')], ['maybe', T('Quizás', 'Maybe')], ['no', T('No', 'No')]].map(function(o) {
+          return '<button type="button" data-act="navrsvp" data-id="' + esc(x.id) + '" data-v="' + o[0] + '" aria-pressed="' + (x.status === o[0]) + '"' + (S.navBusy ? ' disabled' : '') + '>' + esc(o[1]) + '</button>';
+        }).join('') + '</span></li>';
+      }).join('') + '</ul></div>';
+    }
+    return h + '</div></section>';
+  }
+  function loadNavidad() {
+    var on = S.cfg && S.cfg.apps.some(function(a) { return a.id === 'navidad' && a.enabled; });
+    if (!on) { S.navidad = null; return; }
+    api('GET', '/api/family/navidad/next').then(function(d) { S.navidad = d && typeof d === 'object' ? d : null; render(); }, function() {});
+  }
+  function navRsvp(id, v) {
+    var n = S.navidad;
+    if (!n || S.navBusy) return;
+    var cur = (n.rsvp || []).filter(function(x) { return x.id === id; })[0];
+    S.navBusy = true; render();
+    api('PUT', '/api/family/navidad/' + encodeURIComponent(n.id) + '/rsvp/' + encodeURIComponent(id), { status: cur && cur.status === v ? null : v }).then(function() {
+      return api('GET', '/api/family/navidad/next');
+    }).then(function(d) {
+      S.navBusy = false; S.navidad = d; render();
+      var b = root.querySelector('[data-act="navrsvp"][data-id="' + id + '"][data-v="' + v + '"]'); if (b) b.focus();
+    }, function() { S.navBusy = false; render(); });
+  }
+
   function loadTenis() {
     var on = S.cfg && S.cfg.apps.some(function(a) { return a.id === 'tenis' && a.enabled; });
     if (!on) { S.tenis = null; return; }
@@ -381,7 +436,7 @@
         : '<p class="fam-loading">' + esc(T('Cargando…', 'Loading…')) + '</p>';
       return;
     }
-    root.innerHTML = top() + hello() + tenis() + birthdays() + cards() + people() + admin() + foot();
+    root.innerHTML = top() + hello() + navidad() + tenis() + birthdays() + cards() + people() + admin() + foot();
   }
 
   function elsewhere() {
@@ -428,7 +483,7 @@
     api('PUT', '/api/family/config', body).then(function(cfg) {
       S.cfg = cfg; S.draft = draftFrom(cfg); S.saving = false;
       S.msg = { text: T('Ajustes guardados.', 'Settings saved.') }; render();
-      loadTenis();
+      loadTenis(); loadNavidad();
     }, function(e) {
       S.saving = false;
       S.msg = { err: 1, text: e && e.status === 403 ? T('Solo un administrador puede cambiar los ajustes.', 'Only an admin can change the settings.') : T('No se pudo guardar: ', 'It could not be saved: ') + (e && e.message || '') };
@@ -531,6 +586,7 @@
     else if (act === 'mdel') { S.mf = null; S.mmsg = null; S.mdel = el.getAttribute('data-id'); render(); }
     else if (act === 'mdelno') { S.mdel = null; render(); }
     else if (act === 'mdelok') removeMember(el.getAttribute('data-id'));
+    else if (act === 'navrsvp') navRsvp(el.getAttribute('data-id'), el.getAttribute('data-v'));
   });
   root.addEventListener('input', function(ev) {
     var t = ev.target, D = S.draft;
@@ -565,7 +621,7 @@
 
   api('GET', '/api/me').then(function(d) { setMe(d); render(); }, function() { if (!S.me) { S.err = 1; render(); } });
   api('GET', '/api/family/config').then(function(c) {
-    if (c && Array.isArray(c.apps) && Array.isArray(c.links)) { S.cfg = c; S.draft = null; render(); loadTenis(); }
+    if (c && Array.isArray(c.apps) && Array.isArray(c.links)) { S.cfg = c; S.draft = null; render(); loadTenis(); loadNavidad(); }
   }, function() { S.cfgErr = 1; render(); });
   api('GET', '/api/family/people').then(function(d) {
     if (d && Array.isArray(d.people)) { setPeople(d.people); render(); }

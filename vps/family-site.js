@@ -15,7 +15,8 @@
      - Only what the family site needs is here: sync (/api/kids…), the
        tree's photos and voice notes (/api/files/arbol/…), /api/ping,
        /api/me and /api/family/… (the tennis tournament's own routes,
-       /api/family/tenis/…, in vps/family-tennis.js). Nothing else of the household server
+       /api/family/tenis/…, in vps/family-tennis.js; the Christmas play's,
+       /api/family/navidad/…, in vps/family-navidad.js). Nothing else of the household server
        (media, photo reading, diag, calendars, scores, market, /private,
        profiles) exists in this mode.
      - Writes: a person writes only their own bucket (their id), plus the
@@ -50,6 +51,7 @@ const familyFiles = require('./family-files');
 const access = require('./cf-access');
 const familyTree = require('./family-tree');
 const familyTennis = require('./family-tennis');
+const familyNavidad = require('./family-navidad');
 
 const ROOT = path.join(__dirname, '..');
 const HOUSEHOLD_DATA = path.join(__dirname, '..', 'data');
@@ -76,6 +78,15 @@ const CATALOG = [
     page: 'tenis.html',
     title: { es: 'Campeonato de tenis', en: 'Tennis tournament' },
     about: { es: 'Inscripciones, parejas equilibradas, grupos, horarios y resultados.', en: 'Sign-ups, balanced pairs, groups, the schedule and the results.' },
+    shared: [],
+    on: false
+  },
+  {
+    // the Christmas play and lunch: its data is its own, checked field by field (vps/family-navidad.js)
+    id: 'navidad',
+    page: 'navidad.html',
+    title: { es: 'Navidad en familia', en: 'Christmas together' },
+    about: { es: 'El pesebre viviente: reparto y disfraces, el guion para ensayar, y el día: quién viene y quién trae qué.', en: 'The nativity play: cast and costumes, the script to practise, and the day: who comes and who brings what.' },
     shared: [],
     on: false
   }
@@ -435,6 +446,12 @@ function createHandler(opts) {
     roster: () => roster(false),
     person: (treeId) => tree.person(treeId)
   });
+  // the Christmas play: the same roster and tree parents (see vps/family-navidad.js)
+  const navidad = familyNavidad.create({
+    dataDir, send, readJsonBody, log, now: opts.now,
+    roster: () => roster(false),
+    person: (treeId) => tree.person(treeId)
+  });
   const history = { dir: path.join(dataDir, '.history'), keep: 10 };
   const catalogById = Object.fromEntries(CATALOG.map(a => [a.id, a]));
 
@@ -769,6 +786,11 @@ function createHandler(opts) {
     if (a === 'family' && b === 'tenis') {
       if (!config.enabled('tenis')) return send(res, 404, { error: 'not found' });
       return tennis.handle(req, res, segs.slice(3), me);
+    }
+    // the Christmas play, likewise
+    if (a === 'family' && b === 'navidad') {
+      if (!config.enabled('navidad')) return send(res, 404, { error: 'not found' });
+      return navidad.handle(req, res, segs.slice(3), me);
     }
 
     if (a === 'files' && b === 'arbol' && n === 4) {

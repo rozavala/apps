@@ -38,7 +38,8 @@
        person is a child in a family where the editor's tree person is
        the father or the mother (the tree index's `parents`), and who
        do not sign in or are under the adult age. The editor's tree
-       person is the one an admin set (the roster or an email link).
+       person is the one an admin set (the roster or an email link);
+       the rule is shared with Navidad (vps/family-kin.js).
        Residual risk: anyone signed in can edit the tree, so someone
        could make themselves a "parent" there; the most that gives them
        is changing that child's participation, level, days and note,
@@ -54,6 +55,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const E = require('../js/tenis-engine.js');
+const kin = require('./family-kin.js');
 
 const EDITION = /^20\d{2}$/;
 const MEMBER_ID = /^p[a-f0-9]{12}$/;
@@ -233,18 +235,8 @@ function create(deps) {
     return out;
   }
 
-  // The members `me` may change: themselves and their own kids (see the header).
-  function editable(me, doc, ps) {
-    const ids = new Set();
-    if (ps.has(me.id)) ids.add(me.id);
-    if (me.treeId) {
-      for (const p of ps.values()) {
-        if (p.id === me.id || !p.treeId || !p.parents.includes(me.treeId)) continue;
-        if (!p.signsIn || (p.age !== null && p.age < doc.settings.adultAge)) ids.add(p.id);
-      }
-    }
-    return ids;
-  }
+  // The members `me` may change: themselves and their own kids (see the header; vps/family-kin.js).
+  function editable(me, doc, ps) { return kin.ownAndKids(me, ps.values(), doc.settings.adultAge); }
 
   function teamsOf(doc) {
     const t = {};
