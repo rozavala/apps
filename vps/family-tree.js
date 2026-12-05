@@ -19,7 +19,8 @@
 
    Birthdays come from the BIRT event, whatever form the date was typed
    in: 1986-06-03, 12 June 2000, 12 JUN 2000, 05 Oct 1990, 10 de enero de
-   1928, June 12, 2000, 12 JUN (no year). A month and a day are needed;
+   1928, June 12, 2000, and a day and month alone (21 April, 21 de abril,
+   21 APR). A month and a day are needed;
    the year is optional. ABT/EST/CAL keep the day and month and drop the
    year; BEF, AFT, BET, FROM/TO, a year alone or anything unclear give no
    birthday at all (better none than a wrong one).
