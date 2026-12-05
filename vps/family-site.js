@@ -15,7 +15,8 @@
      - Only what the family site needs is here: sync (/api/kids…), the
        tree's photos and voice notes (/api/files/arbol/…), /api/ping,
        /api/me and /api/family/… (the tennis tournament's own routes,
-       /api/family/tenis/…, in vps/family-tennis.js). Nothing else of the household server
+       /api/family/tenis/…, in vps/family-tennis.js; the Christmas play's,
+       /api/family/navidad/…, in vps/family-navidad.js). Nothing else of the household server
        (media, photo reading, diag, calendars, scores, market, /private,
        profiles) exists in this mode.
      - Writes: a person writes only their own bucket (their id), plus the
@@ -50,6 +51,7 @@ const familyFiles = require('./family-files');
 const access = require('./cf-access');
 const familyTree = require('./family-tree');
 const familyTennis = require('./family-tennis');
+const familyNavidad = require('./family-navidad');
 
 const ROOT = path.join(__dirname, '..');
 const HOUSEHOLD_DATA = path.join(__dirname, '..', 'data');
@@ -76,6 +78,15 @@ const CATALOG = [
     page: 'tenis.html',
     title: { es: 'Campeonato de tenis', en: 'Tennis tournament' },
     about: { es: 'Inscripciones, parejas equilibradas, grupos, horarios y resultados.', en: 'Sign-ups, balanced pairs, groups, the schedule and the results.' },
+    shared: [],
+    on: false
+  },
+  {
+    // the Christmas play and lunch: its data is its own, checked field by field (vps/family-navidad.js)
+    id: 'navidad',
+    page: 'navidad.html',
+    title: { es: 'Navidad en familia', en: 'Christmas together' },
+    about: { es: 'El pesebre viviente: reparto y disfraces, el guion para ensayar, y el día: quién viene y quién trae qué.', en: 'The nativity play: cast and costumes, the script to practise, and the day: who comes and who brings what.' },
     shared: [],
     on: false
   }
@@ -311,9 +322,12 @@ function linksStore(dataDir) {
 // not that member ever signs in. When a member's email (or an email an
 // admin linked to the member's tree person) signs in for the first time,
 // that account takes the member's id: one member, never two.
-//   _members.json  { v:1, members: { <id>: { name, treeId?, email?, createdAt } } }
+//   _members.json  { v:1, members: { <id>: { name, nick?, treeId?, email?, createdAt } } }
+// `nick` is what the family calls them ("Sofi"), at most 20 characters; an
+// admin sets it, everyone signed in sees it.
 const MEMBER_ID = /^p[a-f0-9]{12}$/;
 const MAX_MEMBERS = 1000;
+const NICK_MAX = 20;
 function membersStore(dataDir) {
   const file = path.join(dataDir, '_members.json');
   let db = null;
@@ -328,6 +342,8 @@ function membersStore(dataDir) {
         const name = cleanText(m.name, 40);
         if (!name) continue;
         const rec = { name, createdAt: typeof m.createdAt === 'string' ? m.createdAt : '' };
+        const nick = typeof m.nick === 'string' ? cleanText(m.nick, NICK_MAX) : '';
+        if (nick) rec.nick = nick;
         if (typeof m.treeId === 'string' && TREE_ID.test(m.treeId)) rec.treeId = m.treeId;
         if (typeof m.email === 'string' && access.normEmail(m.email) === m.email) rec.email = m.email;
         db.members[id] = rec;
@@ -435,6 +451,12 @@ function createHandler(opts) {
     roster: () => roster(false),
     person: (treeId) => tree.person(treeId)
   });
+  // the Christmas play: the same roster and tree parents (see vps/family-navidad.js)
+  const navidad = familyNavidad.create({
+    dataDir, send, readJsonBody, log, now: opts.now,
+    roster: () => roster(false),
+    person: (treeId) => tree.person(treeId)
+  });
   const history = { dir: path.join(dataDir, '.history'), keep: 10 };
   const catalogById = Object.fromEntries(CATALOG.map(a => [a.id, a]));
 
@@ -491,6 +513,8 @@ function createHandler(opts) {
     const me = { id: p.id, name: n.name, named: n.named, lang: LANGS.includes(p.lang) ? p.lang : 'es', email, isAdmin: admins.has(email) };
     const treeId = treeIdOf(p.id, email);
     if (treeId) me.treeId = treeId;
+    const m = members.get(p.id);
+    if (m && m.nick) me.nick = m.nick;
     return me;
   }
   // /api/me's answer: the person, with their birthday from the tree
@@ -518,6 +542,7 @@ function createHandler(opts) {
     for (const e of entries()) {
       const treeId = e.treeId;
       const o = { id: e.id, name: nameOf(e, ix).name, signsIn: !!e.account };
+      if (e.member && e.member.nick) o.nick = e.member.nick;
       if (treeId) o.treeId = treeId;
       const b = birthdayOf(treeId, ix);
       if (b) o.birthday = b;
@@ -537,7 +562,7 @@ function createHandler(opts) {
 
   // Checks an admin's member edit. Returns { rec } or { status, error }.
   function memberEdit(id, body, cur) {
-    if (!isPlainObject(body)) return { status: 400, error: 'send { name?, treeId?, email? }' };
+    if (!isPlainObject(body)) return { status: 400, error: 'send { name?, nick?, treeId?, email? }' };
     const account = id ? people.byId(id) : null;
     const rec = Object.assign({}, cur || { createdAt: new Date().toISOString() });
     if (body.treeId !== undefined) {
@@ -558,6 +583,11 @@ function createHandler(opts) {
       }
     }
     if (account) delete rec.email;
+    if (body.nick !== undefined) {
+      if (body.nick === null || body.nick === '') delete rec.nick;
+      else if (typeof body.nick !== 'string' || cleanText(body.nick, 1000).length > NICK_MAX) return { status: 400, error: 'a nickname is at most ' + NICK_MAX + ' characters' };
+      else { const nick = cleanText(body.nick, NICK_MAX); if (nick) rec.nick = nick; else delete rec.nick; }
+    }
     if (body.name !== undefined) {
       const name = cleanText(body.name, 40);
       if (!name) return { status: 400, error: 'a name is needed' };
@@ -692,8 +722,20 @@ function createHandler(opts) {
     if (a === 'family' && n === 3 && b === 'tree-search' && method === 'GET') {
       if (!me.isAdmin) return send(res, 403, { error: 'only an admin can search here' });
       const q = cleanText(new URL(req.url || '/', 'http://family.invalid').searchParams.get('q'), 80);
-      const taken = new Map(entries().filter(o => o.treeId).map(o => [o.treeId, o.id]));
-      return send(res, 200, { tree: !!tree.get(), results: tree.search(q, 20).map(t => Object.assign(t, taken.has(t.id) ? { member: taken.get(t.id) } : {})) });
+      const all = entries();
+      const taken = new Map(all.filter(o => o.treeId).map(o => [o.treeId, o.id]));
+      const results = tree.search(q, 20);
+      // a nickname ("Sofi") finds the member's tree person too
+      const fold = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+      const fq = fold(q);
+      if (fq) {
+        for (const o of all) {
+          if (results.length >= 20 || !o.treeId || !o.member || !o.member.nick || !fold(o.member.nick).includes(fq) || results.some(r => r.id === o.treeId)) continue;
+          const tp = tree.person(o.treeId);
+          if (tp) results.push({ id: o.treeId, name: tp.name, by: tp.by, dy: tp.dy, dead: tp.dead, nick: o.member.nick });
+        }
+      }
+      return send(res, 200, { tree: !!tree.get(), results: results.map(t => Object.assign(t, taken.has(t.id) ? { member: taken.get(t.id) } : {})) });
     }
 
     // email -> tree person, set by an admin before someone's first visit
@@ -769,6 +811,11 @@ function createHandler(opts) {
     if (a === 'family' && b === 'tenis') {
       if (!config.enabled('tenis')) return send(res, 404, { error: 'not found' });
       return tennis.handle(req, res, segs.slice(3), me);
+    }
+    // the Christmas play, likewise
+    if (a === 'family' && b === 'navidad') {
+      if (!config.enabled('navidad')) return send(res, 404, { error: 'not found' });
+      return navidad.handle(req, res, segs.slice(3), me);
     }
 
     if (a === 'files' && b === 'arbol' && n === 4) {

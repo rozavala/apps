@@ -36,10 +36,21 @@ What the family gets:
   the results. While it is on and the tournament is under way or at most
   14 days off, the hub shows a card with the next match (or "sign up").
   See "Tenis" below.
+- **Navidad** (`navidad.html`, off until an admin turns it on): the
+  Christmas nativity play and lunch. The cast like the family's poster
+  (round costume pictures by group, "Nombre (edad)" and the role) with
+  each role's costume checklist (falta / "lo saco de <closet>" / listo); the script, with "Mis
+  líneas" and a practice mode (the cue, then "Ver mi línea"); and the day:
+  date, place, program, who comes (sí / no / quizás) and who brings what.
+  From 30 days before until the day, the hub shows a card with the
+  person's and their kids' roles, costume progress and a quick answer.
+  See "Navidad" below.
 - **An admin panel** on the hub (admins only): turn catalog apps on or off,
   edit the link cards, and the members: add one (search the tree by name;
-  the name starts as the tree's), rename, change their tree person,
-  give an email they will sign in with, remove.
+  the name starts as the tree's), rename, give a nickname (what the family
+  calls them, up to 20 characters: shown next to the name in the hub's
+  list, Navidad and Tenis, and found by the member search), change their
+  tree person, give an email they will sign in with, remove.
 
 The household server is unchanged: with `ZS_SITE` unset it starts exactly as
 before (port 3333, `../data`, tailnet only).
@@ -64,7 +75,7 @@ before (port 3333, `../data`, tailnet only).
   tree's photos, documents and voice notes), `/api/ping`, `/api/me`,
   `/api/family/people`, `/api/family/config`, `/api/family/links`,
   `/api/family/members`, `/api/family/tree-search` and, while Tenis is
-  on, `/api/family/tenis/…`. No media, photo reading,
+  on, `/api/family/tenis/…` (while Navidad is on, `/api/family/navidad/…`). No media, photo reading,
   diag, calendars, scores, market, `/private` or profiles.
 - **Who may write what.**
   - A person writes only their own bucket (`DATA_DIR/<their id>/`).
@@ -95,7 +106,8 @@ before (port 3333, `../data`, tailnet only).
     theirs in the tree. It is off because the tree itself (who is whose
     parent) can be changed by anyone signed in.
   - `/api/family/people` gives everyone the roster: id, name, `signsIn`,
-    `treeId` and `birthday` (`{ m, d, y? }`). Emails, admin flags and
+    `treeId`, `birthday` (`{ m, d, y? }`) and `nick` (set by an admin; a
+    person's own is in `/api/me` too). Emails, admin flags and
     dates are added for admins only. The birthday is no secret beyond
     the tree, which everyone signed in can already read.
   - Everyone signed in can read everything (shared stats, the tree).
@@ -158,11 +170,12 @@ before (port 3333, `../data`, tailnet only).
   _config.json          apps on/off, link cards
   _file_owners.json     photo/recording id -> who added it
   _links.json           email -> a person in the tree (admins' links)
-  _members.json         the roster's own entries: id -> { name, treeId?, email?, createdAt }
+  _members.json         the roster's own entries: id -> { name, nick?, treeId?, email?, createdAt }
   _tenis/<year>.json    the tennis tournament of that year (see "Tenis")
+  _navidad/<year>.json  that year's Christmas play and lunch (see "Navidad")
   _household/           the shared tree (family_tree*.json) and files/ (photos, recordings)
   p<id>/                each person's own app data
-  .history/             the last 10 copies of each shared item; _tenis/<year>/: the last 30 of the tournament
+  .history/             the last 10 copies of each shared item; _tenis/<year>/ and _navidad/<year>/: the last 30
 ```
 
 Back it up like `data/`. It is untracked in the checkout (and ignored by
@@ -371,10 +384,82 @@ after each change (the copy it replaces goes to
 `.history/_tenis/<year>/`, the last 30). The format is in the header of
 `vps/family-tennis.js`.
 
+## Navidad
+
+*La Navidad de la familia: el pesebre viviente (reparto, disfraces y
+guion para ensayar) y el almuerzo (quién viene y quién trae qué).*
+
+**What the organizer does (an admin):**
+
+1. Hub → Ajustes → Apps: turn on "Navidad en familia".
+2. Navidad → (first time) "Preparar la Navidad": title, date, time,
+   place, an https map link, where costumes are kept (optional, e.g.
+   "Casa de los abuelos": then each costume item may also be ticked "Lo
+   saco de Casa de los abuelos") and the day's program (time + text). Next
+   year: Ajustes → "Una Navidad nueva (otro año)", which may copy the
+   roles and the script (nobody cast, nothing ticked); the old one stays
+   and can be picked by year.
+3. Reparto → "Agregar papel": one role per part (María, Rey Melchor,
+   Pastor 2…), its group (Sagrada Familia, Reyes Magos, Pastores, Ángeles,
+   Animales, Posaderos, Otros), its picture (the costume kind), who plays
+   it (anyone on the roster; a role may wait for someone, a person may
+   have several) and the costume checklist ("corona", "capa roja"…).
+   Open a card for "Editar papel", the arrows (order within the group) and
+   "Quitar".
+4. Guion → "Editar el guion": add scene headings, stage directions
+   (shown in italics), lines and songs, below any item; a line or song
+   belongs to roles and/or whole groups, and may be named its own way
+   ("Pastores restantes"). Song lyrics are typed in by the organizer
+   (none ship with the app). The arrows move an item, "Quitar" removes it.
+5. El día: add what is needed ("Ensaladas", "Hielo"); anyone says "Lo
+   llevo yo" or adds something they will bring.
+
+The cast and the script can also be written straight into
+`DATA_DIR/_navidad/<year>.json` (format in the header of
+`vps/family-navidad.js`); it is read and checked on every request, so a
+hand edit shows at once and a bad entry is dropped, not served. Make a
+copy of the file first.
+
+**For everyone:** Reparto shows "Tú y tus hijos" first with the checklists
+to tick and a note; the summary says how many costumes are complete
+(only "Listo" counts), what each still lacks, and, apart, what will be
+taken from the costume closet. A name shows with its nickname, "Sofía
+«Sofi» (9)". Guion → Ver: one's own and one's kids' lines
+highlighted with how many each has ("Sofía tiene 2 líneas y 1 canción"),
+any person or role, or the whole script; "Imprimir" prints it clean.
+Ensayar: pick a child or a role; the line before (and who says it) in big
+type, "Escuchar" reads it aloud in Spanish when the device has a voice,
+and "Ver mi línea" shows theirs. El día: the details, "¿Quién viene?"
+for oneself and one's kids, the counts and who has not answered.
+
+**Ages** are on the day of the play, from the tree's date of birth
+(none without a birth year); only under-18s show one.
+
+**Who may do what** (server-side, `vps/family-navidad.js`): everyone
+signed in reads everything. A person answers for themselves and their
+own kids, ticks the costume and note of roles played by themselves or
+their own kids, claims or lets go a bring item for themselves, and adds
+items they bring (theirs to change or delete). "Own kids" is Tenis's rule,
+shared in `vps/family-kin.js`: a child in the tree of the person's tree
+person, under 18 on the day or not signing in. Only admins change the
+settings, roles, cast, costume lists, script and songs, the organizer's
+bring items, and anything for anyone. The same residual risk as Tenis
+(the tree is editable by anyone signed in): the most a false "parent"
+gets is ticking a child's costume or answering for them.
+
+**Data:** `DATA_DIR/_navidad/<year>.json`, written whole and atomically
+(the copy it replaces goes to `.history/_navidad/<year>/`, the last 30).
+Limits: 100 roles (20 costume items each), 600 script items, 100 bring
+items (10 of one's own), 30 program items. "Today" for the hub card is
+America/Santiago.
+
 ## For developers
 
 - Code: `vps/family-site.js` (routes, people, roster and members, settings, email links, static list),
   `vps/family-tennis.js` (Tenis: its routes, checks and file) with `js/tenis-engine.js` (its maths, shared with the page),
+  `vps/family-navidad.js` (Navidad) with `js/navidad-engine.js` (ages, costume progress, lines and cues, shared with the page)
+  and `js/navidad-art.js` (the costume pictures, also on the hub's card),
+  `vps/family-kin.js` (who may act for whom: oneself and one's own kids; Tenis and Navidad),
   `vps/family-tree.js` (the shared tree read on the server: names, birthdays, parents),
   `vps/cf-access.js` (JWT), `vps/kids-store.js` (sync storage, shared with
   the household server).
@@ -390,7 +475,9 @@ after each change (the copy it replaces goes to
   `tests/unit/family-members-server.spec.js`, `tests/unit/family-tree.spec.js`,
   `tests/unit/kids-store.spec.js`, `tests/e2e/familia.spec.js`,
   `tests/e2e/arbol-family.spec.js`, `tests/unit/tenis-engine.spec.js`,
-  `tests/unit/family-tennis-server.spec.js`, `tests/e2e/tenis.spec.js`.
+  `tests/unit/family-tennis-server.spec.js`, `tests/e2e/tenis.spec.js`,
+  `tests/unit/navidad-engine.spec.js` (with the kin rule), `tests/unit/family-navidad-server.spec.js`,
+  `tests/e2e/navidad.spec.js` (`NAVIDAD_SHOTS=<folder>` also saves screenshots).
   `tests/helpers/fake-access.js` stands in for Cloudflare Access.
 - Árbol's "who am I" (`meId()` in `js/arbol.js`): the tree's own link
   (`cfg.map[<person id>]`) first; on this site, while there is none, the

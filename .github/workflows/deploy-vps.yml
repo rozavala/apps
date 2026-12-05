@@ -10,6 +10,7 @@ on:
       - 'familia.html'
       - 'arbol-familiar.html'
       - 'tenis.html'
+      - 'navidad.html'
       - 'js/**'
       - 'css/**'
       - 'icons/**'

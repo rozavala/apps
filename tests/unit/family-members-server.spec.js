@@ -325,3 +325,75 @@ test.describe('the hook: a parent acts for their own kids (FAMILY_PARENTS_ACT_FO
     } finally { await S.close(); }
   });
 });
+
+test.describe('nicknames: what the family calls someone (invented ones here)', () => {
+  test('an admin sets, changes and clears a nickname; it is checked; everyone signed in sees it; the tree search finds it', async () => {
+    const S = await start();
+    try {
+      await S.json('GET', '/api/me', { as: ADMIN });
+      await S.json('GET', '/api/me', { as: OTHER });
+      // a kid who does not sign in, and a cousin who will
+      let r = await S.json('POST', '/api/family/members', { as: ADMIN, body: { treeId: 'T3', nick: '  Sofi   ta ' } });
+      expect(r.status).toBe(200);
+      const sofia = r.body.id;
+      expect(r.body.people.find(p => p.id === sofia)).toMatchObject({ name: 'Sofía Prueba', nick: 'Sofi ta' });
+      r = await S.json('POST', '/api/family/members', { as: ADMIN, body: { treeId: 'T5', email: COUSIN, nick: 'Lolo' } });
+      const lola = r.body.id;
+      expect(JSON.parse(fs.readFileSync(path.join(S.dataDir, '_members.json'), 'utf8')).members[sofia].nick).toBe('Sofi ta');
+
+      // only admins change it
+      expect((await S.req('PUT', '/api/family/members/' + sofia, { as: OTHER, body: { nick: 'Otra' } })).status).toBe(403);
+      expect((await S.req('POST', '/api/family/members', { as: OTHER, body: { name: 'X', nick: 'Y' } })).status).toBe(403);
+
+      // checked: a string of at most 20 characters
+      for (const nick of ['x'.repeat(21), 12, ['Sofi'], { a: 1 }, true]) {
+        expect((await S.req('PUT', '/api/family/members/' + sofia, { as: ADMIN, body: { nick } })).status, JSON.stringify(nick)).toBe(400);
+      }
+      const bad = await S.json('PUT', '/api/family/members/' + sofia, { as: ADMIN, body: { nick: 'x'.repeat(21) } });
+      expect(bad.body.error).toMatch(/nickname/);
+      expect((await S.req('PUT', '/api/family/members/' + sofia, { as: ADMIN, body: { nick: 'x'.repeat(20) } })).status).toBe(200);
+      expect((await S.req('PUT', '/api/family/members/' + sofia, { as: ADMIN, body: { nick: 'Sofi' } })).status).toBe(200);
+
+      // everyone signed in sees it in the roster
+      const roster = (await S.json('GET', '/api/family/people', { as: OTHER })).body.people;
+      expect(roster.find(p => p.id === sofia)).toEqual({ id: sofia, name: 'Sofía Prueba', nick: 'Sofi', signsIn: false, treeId: 'T3', birthday: { m: 6, d: 12, y: 2018 } });
+      expect(roster.find(p => p.id === lola).nick).toBe('Lolo');
+      // a member with no nickname has none
+      expect(roster.filter(p => p.id !== sofia && p.id !== lola).some(p => 'nick' in p)).toBe(false);
+
+      // the member who signs in sees their own in /api/me, under the member's id
+      const me = (await S.json('GET', '/api/me', { as: COUSIN })).body;
+      expect(me).toMatchObject({ id: lola, name: 'Lola Ejemplo', nick: 'Lolo' });
+      expect((await S.json('GET', '/api/me', { as: OTHER })).body.nick).toBeUndefined();
+
+      // an admin's tree search finds the member by nickname too
+      const found = (await S.json('GET', '/api/family/tree-search?q=sofi', { as: ADMIN })).body.results;
+      expect(found.find(t => t.id === 'T3')).toMatchObject({ member: sofia });
+      const byNick = (await S.json('GET', '/api/family/tree-search?q=lolo', { as: ADMIN })).body.results;
+      expect(byNick).toEqual([{ id: 'T5', name: 'Lola Ejemplo', by: 2001, dy: null, dead: false, nick: 'Lolo', member: lola }]);
+
+      // cleared with null or ''; other edits leave it alone
+      expect((await S.req('PUT', '/api/family/members/' + lola, { as: ADMIN, body: { name: 'Lola' } })).status).toBe(200);
+      expect((await S.json('GET', '/api/me', { as: COUSIN })).body.nick).toBe('Lolo');
+      expect((await S.req('PUT', '/api/family/members/' + lola, { as: ADMIN, body: { nick: '' } })).status).toBe(200);
+      expect((await S.req('PUT', '/api/family/members/' + sofia, { as: ADMIN, body: { nick: null } })).status).toBe(200);
+      const after = (await S.json('GET', '/api/family/people', { as: OTHER })).body.people;
+      expect(after.some(p => 'nick' in p)).toBe(false);
+      expect((await S.json('GET', '/api/me', { as: COUSIN })).body.nick).toBeUndefined();
+      expect(JSON.parse(fs.readFileSync(path.join(S.dataDir, '_members.json'), 'utf8')).members[sofia].nick).toBeUndefined();
+    } finally { await S.close(); }
+  });
+
+  test('a nickname in the file is tidied on read, a bad one dropped', async () => {
+    const S = await start();
+    try {
+      fs.writeFileSync(path.join(S.dataDir, '_members.json'), JSON.stringify({ v: 1, members: {
+        p0000000000b1: { name: 'Uno', nick: '  Uni\u0000to  ', createdAt: '' },
+        p0000000000b2: { name: 'Dos', nick: 42, createdAt: '' },
+        p0000000000b3: { name: 'Tres', nick: 'y'.repeat(40), createdAt: '' }
+      } }));
+      const roster = Object.fromEntries((await S.json('GET', '/api/family/people', { as: OTHER })).body.people.map(p => [p.name, p.nick]));
+      expect(roster).toMatchObject({ Uno: 'Uni to', Dos: undefined, Tres: 'y'.repeat(20) });
+    } finally { await S.close(); }
+  });
+});

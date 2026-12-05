@@ -68,6 +68,7 @@ async function open(page, o = {}) {
       } else if (req.method() === 'PUT') {
         const p = api.people.find(x => x.id === id);
         if (body.name) p.name = body.name;
+        if (body.nick !== undefined) p.nick = body.nick || undefined;
         if (body.treeId !== undefined) { const t = api.tree.find(x => x.id === body.treeId); p.treeId = body.treeId || undefined; p.treeName = t && t.name; }
         if (body.email !== undefined) p.email = body.email || undefined;
       } else if (req.method() === 'DELETE') {
@@ -317,7 +318,7 @@ test.describe('members (admins)', () => {
     await page.fill('#fam-mmail', '');
     await admin.locator('[data-act=msave]').click();
     await expect(admin.locator('.fam-msg.ok')).toHaveText('Miembro guardado.');
-    expect(api.memberCalls).toEqual([{ method: 'POST', url: '/api/family/members', body: { treeId: 'T3', name: 'Sofía Prueba', email: null } }]);
+    expect(api.memberCalls).toEqual([{ method: 'POST', url: '/api/family/members', body: { treeId: 'T3', name: 'Sofía Prueba', nick: null, email: null } }]);
     await expect(rows).toHaveCount(3);
     const sofia = rows.filter({ hasText: 'Sofía Prueba' });
     await expect(sofia).toContainText('No entra');
@@ -343,9 +344,14 @@ test.describe('members (admins)', () => {
     await expect(row.locator('.fam-mtree')).toContainText('ninguna todavía');
     await expect(page.locator('#fam-mname')).toHaveValue('Sofi');
     await page.fill('#fam-mmail', 'sofi@example.com');
+    // a nickname: what the family calls her (an invented one)
+    await expect(page.locator('#fam-mnick')).toHaveValue('');
+    await page.fill('#fam-mnick', '  Chispa ');
     await row.locator('[data-act=msave]').click();
     await expect(admin.locator('.fam-msg.ok')).toHaveText('Miembro guardado.');
-    expect(api.memberCalls[0]).toEqual({ method: 'PUT', url: '/api/family/members/p00000000000e', body: { treeId: null, name: 'Sofi', email: 'sofi@example.com' } });
+    expect(api.memberCalls[0]).toEqual({ method: 'PUT', url: '/api/family/members/p00000000000e', body: { treeId: null, name: 'Sofi', nick: 'Chispa', email: 'sofi@example.com' } });
+    await expect(row.locator('.fam-nick')).toHaveText('«Chispa»');
+    await expect(page.locator('.fam-people li', { hasText: 'Sofi' }).locator('.fam-nick')).toHaveText('«Chispa»');
     await expect(row).toContainText('Todavía no ha entrado · sofi@example.com');
     await expect(row).toContainText('Sin persona del árbol');
     // a server refusal is said plainly, and the form stays
