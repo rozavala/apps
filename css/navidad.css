@@ -44,6 +44,11 @@
 }
 .nav-tabs button.on { background: var(--nav-night); border-color: var(--nav-night); color: #fff; }
 .nav-tabs button:focus-visible { outline: 3px solid var(--fam-clay); outline-offset: 2px; }
+/* a phone: the five tabs share the row (an admin's sixth scrolls into view) */
+@media (max-width: 440px) {
+  .nav-tabs { gap: 4px; padding-left: 12px; padding-right: 12px; }
+  .nav-tabs button { flex: 1 0 auto; min-height: 44px; padding: 0 9px; font-size: .9rem; }
+}
 .nav-msg { margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; background: #fff; border: 1px solid var(--border-subtle); }
 
 /* ---------- shared bits ---------- */
@@ -243,6 +248,17 @@
   .nav-ring { width: 112px; height: 112px; }
   .nav-hero > svg { width: 150px; }
 }
+
+/* Afiche: the year's poster, the first tab */
+.nav-flyer { display: grid; gap: 12px; justify-items: center; text-align: center; }
+.nav-flyer-img { display: block; width: 100%; max-width: 560px; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--border-subtle); box-shadow: var(--mod-shadow); background: #fff; }
+.nav-flyer-img img { display: block; width: 100%; height: auto; }
+.nav-flyer-img:focus-visible { outline: 3px solid var(--nav-red); outline-offset: 3px; }
+.nav-flyer .fam-row { justify-content: center; }
+.nav-flyer .nav-confirm { width: 100%; max-width: 560px; text-align: left; }
+.nav-file { position: relative; overflow: hidden; }
+.nav-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
+.nav-file:focus-within { outline: 3px solid var(--nav-red); outline-offset: 2px; }
 
 /* ---------- print: the script (or the cast) on paper ---------- */
 @media print {
