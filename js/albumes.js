@@ -436,8 +436,10 @@
       S.busy = false;
       F.preview = d; F.step = 2; F.link = d.url;
       if (d.title && !F.title) F.title = d.title;
+      var dp = d.date && !F.year ? E.dateParts(d.date) : null;
+      if (dp) { F.year = String(dp.y); F.month = dp.m ? String(dp.m) : ''; F.day = dp.d ? String(dp.d) : ''; }
       renderAll();
-      refocus(d.title ? '#al-f-year' : '#al-f-title');
+      refocus(!d.title ? '#al-f-title' : dp ? '#al-f-place' : '#al-f-year');
     }, function (e) {
       S.busy = false;
       S.msg = { err: 1, text: errText(e) };

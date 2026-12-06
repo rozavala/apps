@@ -325,6 +325,7 @@ function create(deps) {
       changed = true;
     }
     if (!a.title && r && r.title) { a.title = cleanText(r.title, LIMITS.title); changed = true; }
+    if (!a.date && r && str(r.date) && E.checkDate(r.date, thisYear())) { a.date = E.checkDate(r.date, thisYear()); changed = true; }
     const alias = r && r.finalUrl ? E.aliasOf(r.finalUrl) : null;
     if (alias && !a.alias && alias !== E.normalizeUrl(a.url).key) { a.alias = alias; changed = true; }
     if (changed) db.write(a, { history: false });   // a cover is not an edit: no history copy, no new rev
@@ -489,7 +490,7 @@ function create(deps) {
       const dup = findDuplicate([u.key]);
       if (dup) return send(res, 409, { error: 'that album is here already', code: 'duplicate', album: { id: dup.id, title: dup.title } });
       sweepPreviews();
-      const out = { url: u.url, kind: u.kind, warn: u.warn, title: null, cover: null, reason: null, token: null };
+      const out = { url: u.url, kind: u.kind, warn: u.warn, title: null, date: null, cover: null, reason: null, token: null };
       if (!budget()) { out.reason = 'busy'; return send(res, 200, out); }
       spend();
       const f = await fetchAlbum(u.url);
@@ -506,6 +507,7 @@ function create(deps) {
       previews.set(token, { key: u.key, alias: alias && alias !== u.key ? alias : null, by: me.id, cover, reason: cover ? null : (f && f.reason) || 'no-image', at: Date.now() });
       out.token = token;
       out.title = f && f.title ? cleanText(f.title, LIMITS.title) : null;
+      out.date = f && str(f.date) ? E.checkDate(f.date, thisYear()) || null : null;
       out.cover = cover ? '/api/family/albumes/covers/' + cover.id : null;
       out.reason = cover ? null : (f && f.reason) || 'no-image';
       return send(res, 200, out);

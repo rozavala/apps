@@ -17,8 +17,9 @@
        (accounts.google.com) means the album is private;
      - the picture only from googleusercontent.com hosts, redirects (at
        most 3) likewise;
-     - a deadline for each fetch; the page is read up to 1 MB (the meta
-       tags are at its top), the picture up to 2 MB and refused past it;
+     - a deadline for each fetch; the page is read up to 4 MB (a real
+       share page is about 1.3 MB and its og: tags sit near the end of
+       it, past 1.1 MB), the picture up to 2 MB and refused past it;
      - the picture must say image/jpeg, image/png or image/webp, and its
        first bytes must be that;
      - no cookie is sent and none is kept; no connection is reused.
@@ -26,7 +27,7 @@
    size suffix) when its address has one.
 
    create({ transport? }) gives fetchAlbum(url) ->
-     { title, image: { buf, type, ext } | null, finalUrl, reason }
+     { title, date, image: { buf, type, ext } | null, finalUrl, reason }
    where reason says why there is no image (private, not-found, host,
    redirects, status, network, timeout, not-html, no-image, image-host,
    image-type, image-size, image-status). It never throws.
@@ -40,7 +41,7 @@ const https = require('https');
 const PAGE_HOSTS = new Set(['photos.google.com', 'photos.app.goo.gl']);
 const LOGIN_HOSTS = new Set(['accounts.google.com']);
 const TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
-const DEFAULTS = { timeout: 8000, maxPage: 1024 * 1024, maxImage: 2 * 1024 * 1024, maxRedirects: 3 };
+const DEFAULTS = { timeout: 8000, maxPage: 4 * 1024 * 1024, maxImage: 2 * 1024 * 1024, maxRedirects: 3 };
 const UA = 'Mozilla/5.0 (compatible; album-cover-preview/1.0)';
 const SIZE = 'w800-h600-p';
 
@@ -94,7 +95,10 @@ function attrs(tag) {
   }
   return out;
 }
-/** og:image and og:title from a page's HTML (entities decoded); null for what is not there. */
+/** og:image and og:title from a page's HTML (entities decoded); null for what is not there.
+    Google's og:title is "<album> · <its dates> 📸" ("Navidad · martes, 24 dic 2019 📸",
+    "Paseo · 14 – 15 de dic de 2019 📸", "Trip · Tuesday, Dec 24, 2019 📸"): the dates are
+    taken off the title and given as `date` ('YYYY-MM-DD', 'YYYY-MM', 'YYYY' or null). */
 function parseMeta(html) {
   let image = null, title = null;
   const re = /<meta\b[^>]*>/gi;
@@ -108,11 +112,42 @@ function parseMeta(html) {
     else if (!title && k === 'og:title') title = decodeEntities(v);
     if (image && title) break;
   }
-  return { image: image || null, title: title === null ? null : cleanTitle(title) };
+  const t = title === null ? null : splitTitle(title);
+  return { image: image || null, title: t ? t.title : null, date: t ? t.date : null };
 }
 function cleanTitle(t) {
   return String(t).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim()
     .replace(/\s*[-–—·|]\s*Google\s+(Photos|Fotos)$/i, '').trim().slice(0, 100);
+}
+// "<album> · <dates> 📸" -> { title, date }; anything else stays the title, with no date.
+function splitTitle(raw) {
+  const t = String(raw).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim();
+  const i = t.lastIndexOf(' · ');
+  if (i > 0) {
+    const tail = t.slice(i + 3);
+    const date = googleDate(tail);
+    if (date && /^[^·]*\b(1[89]|20)\d\d\b[^·]*$/.test(tail)) return { title: cleanTitle(t.slice(0, i)), date };
+  }
+  return { title: cleanTitle(t.replace(/\s*\u{1F4F8}\s*$/u, '')), date: null };
+}
+const MONTHS = { ene: 1, jan: 1, feb: 2, mar: 3, abr: 4, apr: 4, may: 5, jun: 6, jul: 7, ago: 8, aug: 8,
+  sep: 9, set: 9, oct: 10, nov: 11, dic: 12, dec: 12 };
+/** The first date in Google's date text ("martes, 24 dic 2019", "17 – 20 de nov de 2017",
+    "Dec 30, 2019 – Jan 2, 2020", "2019"): 'YYYY-MM-DD', 'YYYY-MM', 'YYYY' or null. */
+function googleDate(s) {
+  const txt = String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const y = /\b((?:1[89]|20)\d\d)\b/.exec(txt);
+  if (!y) return null;
+  // whole month words only, so "martes" is not March
+  const mm = /\b(ene|jan|feb|mar|abr|apr|may|jun|jul|ago|aug|sep|set|oct|nov|dic|dec)(?:ero|uary|rero|ruary|zo|ch|il|o|io|e|y|osto|ust|t|tiembre|tember|iembre|ubre|ober|ember)?\b\.?/.exec(txt);
+  if (!mm) return y[1];
+  const before = txt.slice(0, mm.index).match(/\b\d{1,2}\b/g);
+  const after = /^\s*(\d{1,2})\b/.exec(txt.slice(mm.index + mm[0].length).replace(/^\s*de\s+/, ' '));
+  let d = before ? Number(before[0]) : after ? Number(after[1]) : null;
+  const mo = MONTHS[mm[1]];
+  const pad = (n) => String(n).padStart(2, '0');
+  if (d && (d < 1 || d > new Date(Date.UTC(Number(y[1]), mo, 0)).getUTCDate())) d = null;
+  return y[1] + '-' + pad(mo) + (d ? '-' + pad(d) : '');
 }
 
 // Ask Google for about 800×600 when the address ends in a size suffix ("=w1200-h630-p-k-no-nu"),
@@ -231,7 +266,7 @@ function create(o = {}) {
       const ct = String(page.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
       if (ct && ct !== 'text/html' && ct !== 'application/xhtml+xml') return { title: null, image: null, finalUrl: page.url, reason: 'not-html' };
       const meta = parseMeta(page.buf.toString('utf8'));
-      const out = { title: meta.title || null, image: null, finalUrl: page.url, reason: null };
+      const out = { title: meta.title || null, date: meta.date || null, image: null, finalUrl: page.url, reason: null };
       if (!meta.image) { out.reason = 'no-image'; return out; }
       let src;
       try { src = new URL(meta.image, page.url).href; } catch { out.reason = 'image-host'; return out; }
@@ -251,4 +286,4 @@ function create(o = {}) {
   return { fetchAlbum };
 }
 
-module.exports = { create, parseMeta, decodeEntities, sizedImageUrl, sniffImage, safeUrl, pageHostOk, imageHostOk, httpsTransport, TYPES, DEFAULTS };
+module.exports = { create, parseMeta, googleDate, decodeEntities, sizedImageUrl, sniffImage, safeUrl, pageHostOk, imageHostOk, httpsTransport, TYPES, DEFAULTS };
