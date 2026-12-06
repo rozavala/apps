@@ -336,7 +336,7 @@ test.describe('Cancionero', () => {
     await expect(page.locator('#cn-lyrics .cn-ch.now')).toHaveCount(1);
     await expect(page.locator('.cn-now span')).toHaveText('luego C');
     await expect(page.locator('.cn-now b')).toHaveText('C', { timeout: 5000 });
-    await page.getByRole('button', { name: 'Parar' }).click();
+    await page.locator('#cn-player').getByRole('button', { name: 'Parar' }).click();
     await expect(page.locator('.cn-now')).toHaveText('');
     h = await heard(page);
     expect(h.filter(x => x.inst === 'piano1').length).toBeGreaterThan(4);
@@ -524,5 +524,109 @@ test.describe('Cancionero: a song\'s photo album', () => {
     expect(await page.content()).not.toMatch(/obfsgid|ana\.prueba%40/);
     await page.getByRole('button', { name: 'EN', exact: true }).click();
     await expect(page.getByRole('link', { name: 'See photos in Google Photos' })).toHaveAttribute('href', SH);
+  });
+});
+
+test.describe('Cancionero: playing along', () => {
+  /** @type {any} */ let S;
+  test.afterEach(async () => { if (S) await S.close(); S = null; });
+  // An invented tango long enough to scroll: 24 lines, a chord change on each.
+  const LONG = '{key: Am}\n' + Array.from({ length: 24 }, (_, i) => '[' + ['Am', 'E7', 'Dm', 'Am', 'E7', 'Am'][i % 6] + ']Verso inventado número ' + (i + 1) + ' de la prueba').join('\n');
+
+  test('a bar at the bottom pauses and resumes; scrolling by hand stops the following; a tango plays as a tango', async ({ page }) => {
+    S = await site({ songs: false });
+    const id = (await S.call('POST', '/api/family/cancionero/songs', ANA, { kind: 'cancion', title: 'Tango largo', credit: 'Inventado', tags: ['tango'], body: LONG })).body.song.id;
+    await page.addInitScript(() => { /** @type {any} */ (navigator).audioSession = { type: 'auto' }; });
+    await page.setViewportSize({ width: 390, height: 700 });
+    await S.open(page, ANA, '/cancionero.html#/s/' + id);
+    await listen(page);
+    // the song is tagged tango: it plays as one unless this reader picks another rhythm
+    await expect(page.locator('#cn-pattern')).toHaveValue('tango');
+    await expect(page.locator('#cn-bpm-out')).toHaveText('64');
+    await page.locator('#cn-bpm').fill('200');
+    await expect(page.locator('#cn-dock')).toHaveCount(0);
+    await page.locator('#cn-player').getByRole('button', { name: 'Tocar', exact: true }).click();
+    // an iPhone in silent mode still plays it
+    expect(await page.evaluate(() => /** @type {any} */ (navigator).audioSession.type)).toBe('playback');
+    const dock = page.locator('#cn-dock');
+    await expect(dock.locator('b')).toHaveText('Am', { timeout: 5000 });
+    await expect(dock.locator('b')).toHaveText('E7', { timeout: 5000 });
+    await expect(dock.getByRole('button', { name: 'Pausa' })).toBeVisible();
+    // pause: the sound stops where it was, and "Seguir" goes on from that chord
+    await dock.getByRole('button', { name: 'Pausa' }).click();
+    const at = await dock.locator('b').textContent();
+    const n0 = (await heard(page)).length;
+    await page.waitForTimeout(1200);
+    expect((await heard(page)).length).toBe(n0);
+    await expect(dock.locator('b')).toHaveText(/** @type {string} */ (at));
+    await expect(page.locator('#cn-player').getByRole('button', { name: 'Seguir' })).toBeVisible();
+    await page.locator('#cn-lyrics .cn-ch.now').scrollIntoViewIfNeeded();
+    await shot(page, '7-dock-phone.png', false);
+    await dock.getByRole('button', { name: 'Seguir' }).click();
+    await expect.poll(async () => (await heard(page)).length).toBeGreaterThan(n0);
+    // the page follows the song down...
+    await expect.poll(() => page.evaluate(() => window.scrollY), { timeout: 8000 }).toBeGreaterThan(100);
+    // ...until the reader scrolls by hand: then it stays where they put it
+    await page.mouse.move(200, 300);
+    await page.mouse.wheel(0, -5000);
+    await expect(dock.getByRole('button', { name: 'Seguir la letra' })).toBeVisible();
+    await page.waitForTimeout(400);
+    const y = await page.evaluate(() => window.scrollY);
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate(() => window.scrollY)).toBe(y);
+    // "Seguir la letra" brings the chord playing back into view
+    await dock.getByRole('button', { name: 'Seguir la letra' }).click();
+    await expect(dock.getByRole('button', { name: 'Seguir la letra' })).toHaveCount(0);
+    await expect(page.locator('#cn-lyrics .cn-ch.now')).toBeInViewport();
+    // stop: the bar goes away
+    await dock.getByRole('button', { name: 'Parar' }).click();
+    await expect(dock).toHaveCount(0);
+    await expect(page.locator('#cn-lyrics .cn-ch.now')).toHaveCount(0);
+    // picking another rhythm is kept for this song
+    await page.locator('#cn-pattern').selectOption('rasgueo');
+    await page.reload();
+    await expect(page.locator('#cn-pattern')).toHaveValue('rasgueo');
+  });
+
+  test('a poem is read aloud line by line by the device\'s voice, with pause and the text following', async ({ page }) => {
+    S = await site();
+    await page.addInitScript(() => {
+      const w = /** @type {any} */ (window);
+      w.__said = [];
+      const synth = {
+        speaking: false, queue: [],
+        getVoices: () => [{ lang: 'en-US', name: 'English' }, { lang: 'es-ES', name: 'Español' }],
+        speak(u) { w.__said.push({ text: u.text, lang: u.lang, rate: u.rate }); this.cur = u; this.t = setTimeout(() => { if (this.cur === u) { this.cur = null; u.onend && u.onend({}); } }, 250); },
+        cancel() { clearTimeout(this.t); this.cur = null; },
+        pause() {}, resume() {}
+      };
+      Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true });
+      w.SpeechSynthesisUtterance = function (text) { this.text = text; };
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    // a song has chords to play, not a reading
+    await S.open(page, ANA, '/cancionero.html#/s/' + S.S.tango);
+    await expect(page.locator('#cn-player')).toBeVisible();
+    await expect(page.locator('#cn-reader')).toHaveCount(0);
+    await page.goto('/cancionero.html#/s/' + S.S.poema);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Duerme la casa');
+    await expect(page.locator('#cn-player')).toHaveCount(0);
+    await page.locator('#cn-reader').getByRole('button', { name: 'Lento' }).click();
+    await page.locator('#cn-reader').getByRole('button', { name: 'Leer en voz alta' }).click();
+    const dock = page.locator('#cn-dock');
+    await expect(dock).toContainText('Verso 1 de 4');
+    await expect(page.locator('#cn-lyrics .cn-line.reading')).toHaveText('Duerme la casa,');
+    await expect(dock).toContainText('Verso 2 de 4');
+    await dock.getByRole('button', { name: 'Pausa' }).click();
+    const said = await page.evaluate(() => /** @type {any} */ (window).__said.length);
+    await page.waitForTimeout(700);
+    expect(await page.evaluate(() => /** @type {any} */ (window).__said.length)).toBe(said);
+    await dock.getByRole('button', { name: 'Seguir' }).click();
+    await expect(dock).toHaveCount(0, { timeout: 5000 });   // the end: the bar goes away
+    const all = await page.evaluate(() => /** @type {any} */ (window).__said);
+    expect([...new Set(all.map(x => x.text))]).toEqual(['Duerme la casa,', 'duerme el jardín,', 'solo la luna', 'se queda al fin.']);
+    expect(all.every(x => x.lang === 'es-ES' && x.rate === 0.75)).toBe(true);
+    await expect(page.locator('.cn-line.reading')).toHaveCount(0);
+    await expect(page.locator('#cn-reader').getByRole('button', { name: 'Leer en voz alta' })).toBeVisible();
   });
 });

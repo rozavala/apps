@@ -544,8 +544,18 @@ flats, English or Spanish names, "Solo letra"; all of this is remembered
 per person on the device. The chords' boxes and keys play on a tap.
 "Tocar acordes" plays the song's chords in order (the chorus repeats) on
 the guitar or the piano: strum 4/4, tango 2/4 marcato or waltz 3/4, 1, 2
-or 4 bars a chord, a tempo slider, and the current chord lit in the
-lyrics. "Modo atril": the lyrics full screen in big type (A− A+), an
+or 4 bars a chord (a song tagged tango or vals starts in its rhythm; a
+rhythm picked for a song is remembered for it), a tempo slider, and the
+current chord lit in the lyrics. While it plays, a bar at the bottom of
+the screen shows the chord and pauses ("Pausa"; "Seguir" goes on from that
+chord) or stops; the page follows the lyrics until the reader scrolls by
+hand, and "Seguir la letra" brings it back. A poem has "Leer en voz alta"
+instead: the device's own voice (Spanish when it has one) reads it line
+by line, normal or slow, with the same bar and the line lit. An iPhone
+in silent mode still plays the chords (the page asks for "playback"
+sound, like a music app). Nothing sings: the songs' sound is the chords
+(and the melody when one is written in ABC) and the family's recordings.
+"Modo atril": the lyrics full screen in big type (A− A+), an
 optional slow auto-scroll, the screen kept awake. "Imprimir" prints the
 song; on the list, "Imprimir el cancionero" prints what the list shows as
 a booklet (a cover with the contents, one song per page).
