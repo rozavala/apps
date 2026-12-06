@@ -45,6 +45,15 @@ What the family gets:
   From 30 days before until the day, the hub shows a card with the
   person's and their kids' roles, costume progress and a quick answer.
   See "Navidad" below.
+- **Canciones y poemas** (`cancionero.html`, internal id `cancionero`, off until an admin turns it on): the
+  family's songs and poems. A searchable list (songs or poems, occasions
+  like cumpleaños or sobremesa); each song with its chords over the
+  syllables, transposition, a capo, the guitar box and piano keys of every
+  chord (tap to hear), "Tocar acordes" to practise along, the melody on a
+  staff, recordings (audio or video), a music-stand mode and printing.
+  Anyone signed in adds and edits. While it is on and has a song, the hub
+  shows "Canción del día" (on someone's birthday, a song tagged
+  cumpleaños). See "Cancionero" below.
 - **An admin panel** on the hub (admins only): turn catalog apps on or off,
   edit the link cards, and the members: add one (search the tree by name;
   the name starts as the tree's), rename, give a nickname (what the family
@@ -75,7 +84,7 @@ before (port 3333, `../data`, tailnet only).
   tree's photos, documents and voice notes), `/api/ping`, `/api/me`,
   `/api/family/people`, `/api/family/config`, `/api/family/links`,
   `/api/family/members`, `/api/family/tree-search` and, while Tenis is
-  on, `/api/family/tenis/…` (while Navidad is on, `/api/family/navidad/…`). No media, photo reading,
+  on, `/api/family/tenis/…` (while Navidad is on, `/api/family/navidad/…`; while Cancionero is on, `/api/family/cancionero/…`). No media, photo reading,
   diag, calendars, scores, market, `/private` or profiles.
 - **Who may write what.**
   - A person writes only their own bucket (`DATA_DIR/<their id>/`).
@@ -173,9 +182,12 @@ before (port 3333, `../data`, tailnet only).
   _members.json         the roster's own entries: id -> { name, nick?, treeId?, email?, createdAt }
   _tenis/<year>.json    the tennis tournament of that year (see "Tenis")
   _navidad/<year>.json  that year's Christmas play and lunch (see "Navidad")
+  _cancionero/songs/<id>.json   one song or poem each (see "Cancionero")
+  _cancionero/files/<id>.<ext>  their recordings (audio and video)
   _household/           the shared tree (family_tree*.json) and files/ (photos, recordings)
   p<id>/                each person's own app data
-  .history/             the last 10 copies of each shared item; _tenis/<year>/ and _navidad/<year>/: the last 30
+  .history/             the last 10 copies of each shared item; _tenis/<year>/ and _navidad/<year>/: the last 30;
+                        _cancionero/<song id>/: the last 30 versions of each song (and a deleted song's last one)
 ```
 
 Back it up like `data/`. It is untracked in the checkout (and ignored by
@@ -453,12 +465,105 @@ Limits: 100 roles (20 costume items each), 600 script items, 100 bring
 items (10 of one's own), 30 program items. "Today" for the hub card is
 America/Santiago.
 
+## Canciones y poemas (Cancionero)
+
+*El cancionero de la familia: las canciones y poemas de siempre, con
+acordes para guitarra y piano, la melodía y grabaciones.*
+
+**What the organizer does (an admin):**
+
+1. Hub → Ajustes → Apps: turn on "Canciones y poemas". It starts empty: no songs
+   ship with the app.
+2. Add the first songs (or ask the family to): "Agregar" → title, kind
+   (canción / poema), "De quién es" (who wrote it, who made it known), "En
+   la familia" (who sings it, where it comes from; and, optionally, people
+   from the roster), the year it came into the family, occasions
+   (cumpleaños, navidad, sobremesa… or one's own), notes, the lyrics with
+   chords, and optionally the melody in ABC. The preview shows the result
+   as it is typed.
+3. Tag the birthday song(s) `cumpleaños`: on a member's birthday the hub's
+   card offers one of them instead of the song of the day.
+4. Recordings: on a song, "Agregar una grabación" (audio or video, up to
+   95 MB; a phone's video is MP4 or MOV). Larger videos: shorten or
+   compress them first (Cloudflare's free plan refuses a request over 100
+   MB).
+
+**Lyrics with chords** (a ChordPro dialect, `parseSong` in
+`js/cancionero-engine.js`): the chord in brackets right before the
+syllable, `[Am]Que los ma[E7]tices`; English (`Am F#7 Bb/D Cmaj7 C7M Bø`)
+or Spanish names (`Lam Fa#7 Sib/Re`). A line `Estribillo:` / `Coro:` /
+`Estrofa 2:` / `Puente:` / `Intro:` (also English) starts a labelled
+section, which ends at a blank line; a line `Estribillo` alone (no colon,
+nothing under it) means "the chorus again". ChordPro directives work too:
+`{title}`, `{key: Am}` (picks sharps or flats when transposing), `{capo: 2}`
+(shown as a note: the chords are written as the shapes to play with that capo),
+`{tempo: 90}` (the play-along's tempo), `{start_of_chorus}` /
+`{soc}`…`{eoc}`, verse, bridge and tab sections, `{chorus}`, and comments
+`{c: lento}`. A line of only chords (`[Am] [E7] | [Am]`) is shown as a
+chord line; `[*rasgueo]` or other non-chords in brackets are shown as
+notes; `#` lines are skipped.
+
+**Melody** (ABC, a subset, `parseAbc` there): headers `T: M: L: Q: K:`
+(keys and modes), notes `C D E … c d e`, octaves `,` and `'`, accidentals
+`^ _ =`, lengths `2 /2 3/2`, rests `z`, bars `| || |] |: :|` with endings
+`[1 [2`, ties `-`, dotted pairs `> <`, triplets `(3`, chords `[CEG]` and
+chord names `"Am"`. Decorations, grace notes and `w:` lyrics are skipped.
+
+**For everyone:** search by title, author or any line of the lyrics
+(accents don't matter); filter by songs or poems and by occasion. A song:
+"Tono" ± (half steps), "Cejilla" (the chords shown become the shapes to
+play, with "suena en …"; a suggested capo for easier shapes), sharps or
+flats, English or Spanish names, "Solo letra"; all of this is remembered
+per person on the device. The chords' boxes and keys play on a tap.
+"Tocar acordes" plays the song's chords in order (the chorus repeats) on
+the guitar or the piano: strum 4/4, tango 2/4 marcato or waltz 3/4, 1, 2
+or 4 bars a chord, a tempo slider, and the current chord lit in the
+lyrics. "Modo atril": the lyrics full screen in big type (A− A+), an
+optional slow auto-scroll, the screen kept awake. "Imprimir" prints the
+song; on the list, "Imprimir el cancionero" prints what the list shows as
+a booklet (a cover with the contents, one song per page).
+
+**Who may do what** (server-side, `vps/family-songs.js`): everyone signed
+in reads everything and plays every recording; adds a song or poem;
+edits any (the last editor and time are kept, the replaced version goes to
+the history); and attaches recordings. The person who added a song, or an
+admin, deletes it; the person who added a recording, or an admin, renames
+or deletes it. Admins see a song's earlier versions and put one back, and
+bring back a deleted song ("Administrar: canciones borradas" on the list).
+
+**Data:** one file per song, `DATA_DIR/_cancionero/songs/<id>.json`
+(format in the header of `vps/family-songs.js`), written atomically;
+recordings in `DATA_DIR/_cancionero/files/<32 hex>.<ext>`. Everything is
+re-read and checked on every request. Limits: 1000 songs, lyrics 20 000
+characters, 10 tags, 12 recordings a song, 95 MB a recording, 5 GB of
+recordings in all. A recording's first bytes must match its type (MP3,
+M4A/AAC, Ogg, WebM, WAV; MP4, MOV, WebM). Files are served with byte
+ranges (phones need them for video), `nosniff` and a sandbox CSP.
+Deleting a song keeps its recording files, so bringing it back keeps
+them too; deleting a recording removes its file.
+
+**By hand** (on the server; make a copy first): write
+`DATA_DIR/_cancionero/songs/<name>.json` (`<name>`: 1–40 of a–z, 0–9, `_`,
+`-`), e.g. `{ "title": "…", "kind": "cancion", "body": "[G]…", "tags":
+["cumpleaños"] }`; missing fields take their defaults. To attach a
+recording by hand: copy the file to
+`DATA_DIR/_cancionero/files/<32 random hex digits>.<ext>` (`openssl rand
+-hex 16`; ext one of mp3 m4a aac ogg weba wav mp4 mov webm), owned by the
+service user, then add `{ "id": "<the hex>", "type": "video/mp4", "title":
+"…", "size": <bytes> }` to the song's `recordings`. "Today" for the hub
+card is America/Santiago.
+
 ## For developers
 
 - Code: `vps/family-site.js` (routes, people, roster and members, settings, email links, static list),
   `vps/family-tennis.js` (Tenis: its routes, checks and file) with `js/tenis-engine.js` (its maths, shared with the page),
   `vps/family-navidad.js` (Navidad) with `js/navidad-engine.js` (ages, costume progress, lines and cues, shared with the page)
   and `js/navidad-art.js` (the costume pictures, also on the hub's card),
+  `vps/family-songs.js` (Cancionero: songs, recordings, history) with `js/cancionero-engine.js`
+  (ChordPro, chord names, transposition, guitar shapes and piano voicings, ABC, shared with the page)
+  and `js/cancionero-art.js` (piano keys, the staff, icons; its logo is also on the hub's card);
+  the page reuses the household's guitar and piano synths (`js/guitar-jam-audio.js`, `js/oido-audio.js`)
+  and chord boxes (`js/guitar-jam-art.js`),
   `vps/family-kin.js` (who may act for whom: oneself and one's own kids; Tenis and Navidad),
   `vps/family-tree.js` (the shared tree read on the server: names, birthdays, parents),
   `vps/cf-access.js` (JWT), `vps/kids-store.js` (sync storage, shared with
@@ -477,7 +582,9 @@ America/Santiago.
   `tests/e2e/arbol-family.spec.js`, `tests/unit/tenis-engine.spec.js`,
   `tests/unit/family-tennis-server.spec.js`, `tests/e2e/tenis.spec.js`,
   `tests/unit/navidad-engine.spec.js` (with the kin rule), `tests/unit/family-navidad-server.spec.js`,
-  `tests/e2e/navidad.spec.js` (`NAVIDAD_SHOTS=<folder>` also saves screenshots).
+  `tests/e2e/navidad.spec.js` (`NAVIDAD_SHOTS=<folder>` also saves screenshots),
+  `tests/unit/cancionero-engine.spec.js`, `tests/unit/family-songs-server.spec.js`,
+  `tests/e2e/cancionero.spec.js` (`CANCIONERO_SHOTS=<folder>` also saves screenshots).
   `tests/helpers/fake-access.js` stands in for Cloudflare Access.
 - Árbol's "who am I" (`meId()` in `js/arbol.js`): the tree's own link
   (`cfg.map[<person id>]`) first; on this site, while there is none, the

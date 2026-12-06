@@ -24,6 +24,9 @@
        of the person and their kids with how far each costume is, and
        "¿Vienes?" with a quick answer for each of them
        (GET /api/family/navidad/next, PUT …/rsvp/<member id>);
+     - the songbook's small card, while Cancionero is on and it has a
+       song: the song of the day (the same all day), or on someone's
+       birthday a song tagged "cumpleaños" (GET /api/family/cancionero/today);
      - for admins only: turn catalog apps on or off and edit the link
        cards (PUT /api/family/config), and the members: add, rename,
        tie to a person in the tree (searched by name,
@@ -44,7 +47,7 @@
     err: null,
     adminOpen: false, draft: null, msg: null, saving: false,
     mf: null, mdel: null, mmsg: null, msaving: false,
-    tenis: null, navidad: null, navBusy: false
+    tenis: null, navidad: null, navBusy: false, canc: null
   };
   var BDAY_DAYS = 30;
   var MON_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -139,7 +142,11 @@
     gear: '<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3.2" stroke="currentColor" stroke-width="2.2" fill="none"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M5.5 18.5l2.1-2.1M16.4 7.6l2.1-2.1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
     chev: '<svg class="fam-chev" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>'
   };
-  var APP_ART = { arbol: ART.tree, tenis: ART.racket, navidad: function(px) { return window.NavidadArt ? window.NavidadArt.icon.stable(px) : ART.sign(px); } };
+  var APP_ART = {
+    arbol: ART.tree, tenis: ART.racket,
+    navidad: function(px) { return window.NavidadArt ? window.NavidadArt.icon.stable(px) : ART.sign(px); },
+    cancionero: function(px) { return window.CancioneroArt ? window.CancioneroArt.logo(px) : ART.sign(px); }
+  };
   function linkArt(url) { return /^https:\/\/casas\./i.test(url) ? ART.house(64) : ART.sign(64); }
 
   // ---------------------------------------------------------------
@@ -318,6 +325,32 @@
     }, function() { S.navBusy = false; render(); });
   }
 
+  // ---------------------------------------------------------------
+  // Cancionero: the song of the day, or a birthday song
+  // ---------------------------------------------------------------
+  function cancionero() {
+    var c = S.canc;
+    if (!c || !c.show || !c.song) return '';
+    var s = c.song, head;
+    if (c.birthday && Array.isArray(c.people) && c.people.length) {
+      var mine = c.people.some(function(p) { return p.me; });
+      var names = c.people.filter(function(p) { return !p.me; }).map(function(p) { return p.nick || givenName(p.name); });
+      var list = names.length > 1 ? names.slice(0, -1).join(', ') + T(' y ', ' and ') + names[names.length - 1] : names[0] || '';
+      var poem = s.kind === 'poema';
+      head = mine && !names.length ? (poem ? T('¡Feliz cumpleaños! Este poema es para ti', 'Happy birthday! This poem is for you') : T('¡Feliz cumpleaños! Te la cantamos', 'Happy birthday! We sing it to you'))
+        : (mine ? T('¡Feliz cumpleaños a ti y a ', 'Happy birthday to you and ') + list + '!' : (names.length > 1 ? T('Hoy están de cumpleaños ', 'Today is the birthday of ') : T('Hoy está de cumpleaños ', 'Today is the birthday of ')) + list + (poem ? T(': ¡a recitarle!', ': let\'s recite it!') : T(': ¡a cantarle!', ': let\'s sing!')));
+    } else head = s.kind === 'poema' ? T('Poema del día', 'Poem of the day') : T('Canción del día', 'Song of the day');
+    return '<section class="fam-sec" aria-labelledby="fam-canc-h"><a class="fam-canc' + (c.birthday ? ' bday' : '') + '" href="cancionero.html#/s/' + encodeURIComponent(s.id) + '">' +
+      '<div class="fam-art">' + APP_ART.cancionero(56) + '</div><div><p class="fam-tmeta">' + esc(head) + '</p>' +
+      '<h2 id="fam-canc-h">' + esc(s.title) + '</h2>' + (s.firstLine ? '<p class="fam-cline">' + esc(s.firstLine) + '</p>' : s.credit ? '<p class="fam-cline">' + esc(s.credit) + '</p>' : '') +
+      '</div><span class="fam-go">' + ART.go + '</span></a></section>';
+  }
+  function loadCancionero() {
+    var on = S.cfg && S.cfg.apps.some(function(a) { return a.id === 'cancionero' && a.enabled; });
+    if (!on) { S.canc = null; return; }
+    api('GET', '/api/family/cancionero/today').then(function(d) { S.canc = d && typeof d === 'object' ? d : null; render(); }, function() {});
+  }
+
   function loadTenis() {
     var on = S.cfg && S.cfg.apps.some(function(a) { return a.id === 'tenis' && a.enabled; });
     if (!on) { S.tenis = null; return; }
@@ -438,7 +471,7 @@
         : '<p class="fam-loading">' + esc(T('Cargando…', 'Loading…')) + '</p>';
       return;
     }
-    root.innerHTML = top() + hello() + navidad() + tenis() + birthdays() + cards() + people() + admin() + foot();
+    root.innerHTML = top() + hello() + navidad() + tenis() + birthdays() + cancionero() + cards() + people() + admin() + foot();
   }
 
   function elsewhere() {
@@ -485,7 +518,7 @@
     api('PUT', '/api/family/config', body).then(function(cfg) {
       S.cfg = cfg; S.draft = draftFrom(cfg); S.saving = false;
       S.msg = { text: T('Ajustes guardados.', 'Settings saved.') }; render();
-      loadTenis(); loadNavidad();
+      loadTenis(); loadNavidad(); loadCancionero();
     }, function(e) {
       S.saving = false;
       S.msg = { err: 1, text: e && e.status === 403 ? T('Solo un administrador puede cambiar los ajustes.', 'Only an admin can change the settings.') : T('No se pudo guardar: ', 'It could not be saved: ') + (e && e.message || '') };
@@ -626,7 +659,7 @@
 
   api('GET', '/api/me').then(function(d) { setMe(d); render(); }, function() { if (!S.me) { S.err = 1; render(); } });
   api('GET', '/api/family/config').then(function(c) {
-    if (c && Array.isArray(c.apps) && Array.isArray(c.links)) { S.cfg = c; S.draft = null; render(); loadTenis(); loadNavidad(); }
+    if (c && Array.isArray(c.apps) && Array.isArray(c.links)) { S.cfg = c; S.draft = null; render(); loadTenis(); loadNavidad(); loadCancionero(); }
   }, function() { S.cfgErr = 1; render(); });
   api('GET', '/api/family/people').then(function(d) {
     if (d && Array.isArray(d.people)) { setPeople(d.people); render(); }

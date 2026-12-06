@@ -16,7 +16,8 @@
        tree's photos and voice notes (/api/files/arbol/…), /api/ping,
        /api/me and /api/family/… (the tennis tournament's own routes,
        /api/family/tenis/…, in vps/family-tennis.js; the Christmas play's,
-       /api/family/navidad/…, in vps/family-navidad.js). Nothing else of the household server
+       /api/family/navidad/…, in vps/family-navidad.js; the songbook's,
+       /api/family/cancionero/…, in vps/family-songs.js). Nothing else of the household server
        (media, photo reading, diag, calendars, scores, market, /private,
        profiles) exists in this mode.
      - Writes: a person writes only their own bucket (their id), plus the
@@ -52,6 +53,7 @@ const access = require('./cf-access');
 const familyTree = require('./family-tree');
 const familyTennis = require('./family-tennis');
 const familyNavidad = require('./family-navidad');
+const familySongs = require('./family-songs');
 
 const ROOT = path.join(__dirname, '..');
 const HOUSEHOLD_DATA = path.join(__dirname, '..', 'data');
@@ -87,6 +89,15 @@ const CATALOG = [
     page: 'navidad.html',
     title: { es: 'Navidad en familia', en: 'Christmas together' },
     about: { es: 'El pesebre viviente: reparto y disfraces, el guion para ensayar, y el día: quién viene y quién trae qué.', en: 'The nativity play: cast and costumes, the script to practise, and the day: who comes and who brings what.' },
+    shared: [],
+    on: false
+  },
+  {
+    // the family songbook: songs and poems with chords, melodies and recordings (vps/family-songs.js)
+    id: 'cancionero',
+    page: 'cancionero.html',
+    title: { es: 'Canciones y poemas', en: 'Songs & poems' },
+    about: { es: 'Las canciones y poemas de la familia, con acordes para guitarra y piano, y grabaciones.', en: 'The family\'s songs and poems, with chords for guitar and piano, and recordings.' },
     shared: [],
     on: false
   }
@@ -457,6 +468,8 @@ function createHandler(opts) {
     roster: () => roster(false),
     person: (treeId) => tree.person(treeId)
   });
+  // the songbook: the roster for names and birthdays (see vps/family-songs.js)
+  const songs = familySongs.create({ dataDir, send, readJsonBody, log, now: opts.now, maxFile: opts.songsMaxFile, roster: () => roster(false) });
   const history = { dir: path.join(dataDir, '.history'), keep: 10 };
   const catalogById = Object.fromEntries(CATALOG.map(a => [a.id, a]));
 
@@ -816,6 +829,11 @@ function createHandler(opts) {
     if (a === 'family' && b === 'navidad') {
       if (!config.enabled('navidad')) return send(res, 404, { error: 'not found' });
       return navidad.handle(req, res, segs.slice(3), me);
+    }
+    // the songbook, likewise
+    if (a === 'family' && b === 'cancionero') {
+      if (!config.enabled('cancionero')) { if (method !== 'GET' && method !== 'HEAD') req.resume(); return send(res, 404, { error: 'not found' }); }
+      return songs.handle(req, res, segs.slice(3), me);
     }
 
     if (a === 'files' && b === 'arbol' && n === 4) {
