@@ -180,12 +180,12 @@ test('the picture: only from googleusercontent.com, at most 2 MB (here 4 KB), JP
 });
 
 test('meta tags: either attribute order, either quote, name= or property=, HTML entities; the first og:image', () => {
-  expect(C.parseMeta(page(OG))).toEqual({ title: 'Navidad en lo de la Tía Ana & el Tío Juan \'22', image: 'https://lh3.googleusercontent.com/pw/FAKEcover_123=w1200-h630-p-k-no-nu' });
+  expect(C.parseMeta(page(OG))).toEqual({ date: null, title: 'Navidad en lo de la Tía Ana & el Tío Juan \'22', image: 'https://lh3.googleusercontent.com/pw/FAKEcover_123=w1200-h630-p-k-no-nu' });
   expect(C.parseMeta('<META NAME="og:image" CONTENT="https://lh3.googleusercontent.com/a?x=1&amp;y=2&#x3D;3"><meta name=og:title content=Verano>'))
-    .toEqual({ image: 'https://lh3.googleusercontent.com/a?x=1&y=2=3', title: 'Verano' });
+    .toEqual({ image: 'https://lh3.googleusercontent.com/a?x=1&y=2=3', title: 'Verano', date: null });
   expect(C.parseMeta('<meta property="og:image" content="https://lh3.googleusercontent.com/1"><meta property="og:image" content="https://evil.example/2">').image).toBe('https://lh3.googleusercontent.com/1');
   expect(C.parseMeta('<meta property="og:title" content="  Fiesta &laquo;familiar&raquo; &mdash; 2019 · Google Fotos ">').title).toBe('Fiesta «familiar» — 2019');
-  expect(C.parseMeta('<p>nothing</p>')).toEqual({ image: null, title: null });
+  expect(C.parseMeta('<p>nothing</p>')).toEqual({ image: null, title: null, date: null });
   expect(C.decodeEntities('&bogus; &#0; &#xD800; &#128512; &lt;b&gt;')).toBe('&bogus; &#0; &#xD800; 😀 <b>');
 });
 
@@ -205,4 +205,34 @@ test('the first bytes of a picture', () => {
   expect(C.sniffImage(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toBeNull();
   expect(C.sniffImage(Buffer.from('GIF89a......'))).toBeNull();
   expect(C.sniffImage(Buffer.alloc(4))).toBeNull();
+});
+
+test('Google\'s og:title: the dates after " · " come off the title and become the album\'s date', () => {
+  const t = (s) => C.parseMeta('<meta property="og:title" content="' + s + '">');
+  expect(t('Navidad en el campo · martes, 24 dic 2019 📸')).toMatchObject({ title: 'Navidad en el campo', date: '2019-12-24' });
+  expect(t('Paseo al lago · 14 – 15 de dic de 2019 📸')).toMatchObject({ title: 'Paseo al lago', date: '2019-12-14' });
+  expect(t('Fiesta 01/02/2017 · 17 – 20 de nov de 2017 📸')).toMatchObject({ title: 'Fiesta 01/02/2017', date: '2017-11-17' });
+  expect(t('Libro - 20170819 · sábado, 19 ago 2017 📸')).toMatchObject({ title: 'Libro - 20170819', date: '2017-08-19' });
+  expect(t('Trip · Tuesday, Dec 24, 2019 📸')).toMatchObject({ title: 'Trip', date: '2019-12-24' });
+  expect(t('New year · Dec 30, 2019 – Jan 2, 2020 📸')).toMatchObject({ title: 'New year', date: '2019-12-30' });
+  expect(t('Verano · ene 2020 📸')).toMatchObject({ title: 'Verano', date: '2020-01' });
+  expect(t('Fotos viejas · 1998 📸')).toMatchObject({ title: 'Fotos viejas', date: '1998' });
+  // no dates after the dot: everything stays the title
+  expect(t('Primos · Tíos · Abuelos')).toMatchObject({ title: 'Primos · Tíos · Abuelos', date: null });
+  expect(t('Album 📸')).toMatchObject({ title: 'Album', date: null });
+  expect(t('Navidad - Google Photos')).toMatchObject({ title: 'Navidad', date: null });
+  expect(C.googleDate('31 feb 2020')).toBe('2020-02');   // a day that does not exist is dropped
+  expect(C.googleDate('nada')).toBeNull();
+});
+
+test('a real share page is over 1 MB with its og: tags near the end: they are still found', async () => {
+  const filler = '<script>' + 'x'.repeat(1200 * 1024) + '</script>';
+  routes['photos.google.com/share/' + ID + '?key=' + KEY] = html('<!doctype html><html><head>' + filler +
+    '<meta property="og:title" content="Navidad · martes, 24 dic 2019 📸"><meta property="og:image" content="https://lh3.googleusercontent.com/pw/FAKEbig=w600-h315-p-k-no"></head><body></body></html>');
+  routes['lh3.googleusercontent.com/pw/FAKEbig=w800-h600-p'] = (req, res) => { res.setHeader('Content-Type', 'image/jpeg'); res.end(jpeg()); };
+  const r = await C.create({ transport, timeout: 4000 }).fetchAlbum(SHARE);   // the real page limit
+  expect(r.reason).toBeNull();
+  expect(r.title).toBe('Navidad');
+  expect(r.date).toBe('2019-12-24');
+  expect(r.image && r.image.type).toBe('image/jpeg');
 });
