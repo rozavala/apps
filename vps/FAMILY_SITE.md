@@ -490,7 +490,9 @@ acordes para guitarra y piano, la melodía y grabaciones.*
    la familia" (who sings it, where it comes from; and, optionally, people
    from the roster), the year it came into the family, occasions
    (cumpleaños, navidad, sobremesa… or one's own), notes, the lyrics with
-   chords, and optionally the melody in ABC. The preview shows the result
+   chords, optionally the melody in ABC, and
+   "Álbum de fotos": a Google Photos album link, shown on the song as "Ver
+   fotos en Google Fotos" (a new tab; checked and cleaned as in Álbumes). The preview shows the result
    as it is typed.
 3. Tag the birthday song(s) `cumpleaños`: on a member's birthday the hub's
    card offers one of them instead of the song of the day.
@@ -556,7 +558,10 @@ them too; deleting a recording removes its file.
 **By hand** (on the server; make a copy first): write
 `DATA_DIR/_cancionero/songs/<name>.json` (`<name>`: 1–40 of a–z, 0–9, `_`,
 `-`), e.g. `{ "title": "…", "kind": "cancion", "body": "[G]…", "tags":
-["cumpleaños"] }`; missing fields take their defaults. To attach a
+["cumpleaños"] }`; missing fields take their defaults. A photo album: `"album":
+"https://photos.app.goo.gl/<code>"` (or a `photos.google.com/share/<id>?key=<key>`
+or `/album/<id>` link; other query parameters are dropped when read, and a
+link that is not Google Photos reads as none; `""` or no field: none). To attach a
 recording by hand: copy the file to
 `DATA_DIR/_cancionero/files/<32 random hex digits>.<ext>` (`openssl rand
 -hex 16`; ext one of mp3 m4a aac ogg weba wav mp4 mov webm), owned by the

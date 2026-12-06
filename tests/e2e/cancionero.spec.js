@@ -498,3 +498,31 @@ test.describe('Cancionero', () => {
     await expect(page.locator('#cn-root')).toContainText('apps.rozavala.com');
   });
 });
+
+test.describe('Cancionero: a song\'s photo album', () => {
+  /** @type {any} */ let S;
+  test.afterEach(async () => { if (S) await S.close(); S = null; });
+
+  test('"Ver fotos en Google Fotos" opens the song\'s album in a new tab; the editor cleans the link', async ({ page }) => {
+    S = await site();
+    const SH = 'https://photos.google.com/share/AF1QipFakeSongAlbum_0123456789?key=FakeKey-0123456789_abc';
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await S.open(page, ANA, '/cancionero.html#/s/' + S.S.ronda);
+    await expect(page.getByRole('heading', { level: 1, name: 'La ronda del patio' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Ver fotos en Google Fotos' })).toHaveCount(0);   // none yet
+    await page.getByRole('link', { name: 'Editar' }).click();
+    const field = page.getByLabel('Álbum de fotos (enlace de Google Fotos)');
+    await field.fill('https://example.com/fotos');
+    await page.getByRole('button', { name: 'Guardar cambios' }).click();
+    await expect(page.locator('.cn-msg.err')).toContainText('Solo enlaces de Google Fotos');
+    await field.fill(SH + '&obfsgid=118000000000000000001&email=ana.prueba%40example.com');
+    await page.getByRole('button', { name: 'Guardar cambios' }).click();
+    const btn = page.getByRole('link', { name: 'Ver fotos en Google Fotos' });
+    await expect(btn).toHaveAttribute('href', SH);
+    await expect(btn).toHaveAttribute('target', '_blank');
+    await expect(btn).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(await page.content()).not.toMatch(/obfsgid|ana\.prueba%40/);
+    await page.getByRole('button', { name: 'EN', exact: true }).click();
+    await expect(page.getByRole('link', { name: 'See photos in Google Photos' })).toHaveAttribute('href', SH);
+  });
+});

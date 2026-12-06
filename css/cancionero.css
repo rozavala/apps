@@ -293,3 +293,7 @@ html.cn-atril-on, html.cn-atril-on body { overflow: hidden; }
   .cn-bsong { break-before: page; }
   .cn-bsong h2 { margin: 0 0 2pt; font-family: var(--font-display); font-size: 18pt; }
 }
+
+/* ---------- a song's photo album (Google Photos, a new tab) ---------- */
+.cn-album { margin: 12px 0 0; }
+.cn-album .fam-btn { color: var(--cn-brown-dk); }
