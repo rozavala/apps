@@ -120,8 +120,10 @@
     if (a.cover) return '<img src="' + esc(a.cover) + '" alt="" loading="lazy" decoding="async">';
     return A.placeholder(a.id || 'nuevo', a.tags, big ? T('Sin portada todavía', 'No cover yet') : '');
   }
+  // an album opened in Google Photos, for the site's Actividad (js/family-seen.js)
+  function seenAttr(a) { return a && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(a.id || '') ? ' data-seen="albumes:album:' + a.id + '"' : ''; }
   function openLink(a, cls, label) {
-    return '<a class="' + cls + '" href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer">' + A.icon.open + '<span>' + esc(label || T('Abrir en Google Fotos', 'Open in Google Photos')) + '</span></a>';
+    return '<a class="' + cls + '" href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer"' + seenAttr(a) + '>' + A.icon.open + '<span>' + esc(label || T('Abrir en Google Fotos', 'Open in Google Photos')) + '</span></a>';
   }
 
   // ---------------------------------------------------------------
@@ -152,7 +154,7 @@
     var meta = [dateText(a.date)].concat(a.place ? [a.place] : []).join(' · ');
     var who = a.members.filter(function (m) { return !m.gone; });
     var h = '<li class="al-card" data-id="' + esc(a.id) + '">' +
-      '<a class="al-cover" href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer" aria-label="' + esc(T('Abrir en Google Fotos: ', 'Open in Google Photos: ') + (a.title || '')) + '">' + coverHtml(a) +
+      '<a class="al-cover" href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer"' + seenAttr(a) + ' aria-label="' + esc(T('Abrir en Google Fotos: ', 'Open in Google Photos: ') + (a.title || '')) + '">' + coverHtml(a) +
       (a.coverState === 'pending' ? '<span class="al-pend">' + esc(T('Buscando portada…', 'Fetching cover…')) + '</span>' : '') + '</a>' +
       '<div class="al-body"><h3>' + esc(a.title || T('(sin título)', '(untitled)')) + '</h3>' +
       '<p class="al-when">' + esc(meta) + '</p>';

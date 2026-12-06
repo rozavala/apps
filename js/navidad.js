@@ -660,6 +660,8 @@
       return;
     }
     if (S.tab === 'afiche' && !v.flyer && !v.admin) S.tab = 'reparto';
+    // the tab opened, for the site's Actividad (js/family-seen.js): once each time it changes
+    if (S.tab !== S.seenTab) { S.seenTab = S.tab; if (typeof window.zsSeen === 'function') window.zsSeen('navidad', 'tab', S.tab === 'ajustes' && !v.admin ? 'reparto' : S.tab); }
     var body = S.tab === 'afiche' ? pageFlyer() : S.tab === 'guion' ? pageScript() : S.tab === 'ensayar' ? pagePractice() : S.tab === 'dia' ? pageDay() : S.tab === 'ajustes' && v.admin ? pageSettings() : pageCast();
     root.innerHTML = top() + hero() + tabs() + message() + '<div class="nav-page">' + body + '</div>';
   }

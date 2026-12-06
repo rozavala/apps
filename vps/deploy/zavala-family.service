@@ -16,7 +16,8 @@ Environment=NODE_ENV=production
 Environment=ZS_SITE=family
 Environment=PORT=3360
 Environment=DATA_DIR=/opt/zavala-sync/data-family
-# CLOUDFLARE_ACCESS_TEAM, CLOUDFLARE_ACCESS_AUD and FAMILY_ADMINS (root-owned, mode 0640)
+# CLOUDFLARE_ACCESS_TEAM, CLOUDFLARE_ACCESS_AUD, FAMILY_ADMINS and FAMILY_STATS_VIEWERS
+# (who sees Actividad; unset: the admins) (root-owned, mode 0640)
 EnvironmentFile=/etc/zavala-sync/family.env
 ExecStart=/opt/node-v22.23.4/bin/node server.js
 Restart=on-failure
