@@ -17,7 +17,8 @@
        /api/me and /api/family/… (the tennis tournament's own routes,
        /api/family/tenis/…, in vps/family-tennis.js; the Christmas play's,
        /api/family/navidad/…, in vps/family-navidad.js; the songbook's,
-       /api/family/cancionero/…, in vps/family-songs.js). Nothing else of the household server
+       /api/family/cancionero/…, in vps/family-songs.js; the photo albums',
+       /api/family/albumes/…, in vps/family-albums.js). Nothing else of the household server
        (media, photo reading, diag, calendars, scores, market, /private,
        profiles) exists in this mode.
      - Writes: a person writes only their own bucket (their id), plus the
@@ -54,6 +55,7 @@ const familyTree = require('./family-tree');
 const familyTennis = require('./family-tennis');
 const familyNavidad = require('./family-navidad');
 const familySongs = require('./family-songs');
+const familyAlbums = require('./family-albums');
 
 const ROOT = path.join(__dirname, '..');
 const HOUSEHOLD_DATA = path.join(__dirname, '..', 'data');
@@ -98,6 +100,15 @@ const CATALOG = [
     page: 'cancionero.html',
     title: { es: 'Canciones y poemas', en: 'Songs & poems' },
     about: { es: 'Las canciones y poemas de la familia, con acordes para guitarra y piano, y grabaciones.', en: 'The family\'s songs and poems, with chords for guitar and piano, and recordings.' },
+    shared: [],
+    on: false
+  },
+  {
+    // the whole family's Google Photos albums: links and covers, never the photos (vps/family-albums.js)
+    id: 'albumes',
+    page: 'albumes.html',
+    title: { es: 'Álbumes de fotos', en: 'Photo albums' },
+    about: { es: 'Los álbumes de Google Fotos de cuando estuvimos todos juntos: Navidades, veranos, bautizos y matrimonios.', en: 'The Google Photos albums of the days we were all together: Christmases, summers, christenings and weddings.' },
     shared: [],
     on: false
   }
@@ -434,7 +445,8 @@ function injectPage(html, me) {
 // The request handler
 // ---------------------------------------------------------------
 /**
- * opts: { dataDir, rootDir?, verifier, admins: string[], log?, parentsActForKids?, now? }
+ * opts: { dataDir, rootDir?, verifier, admins: string[], log?, parentsActForKids?, now?,
+ *         songsMaxFile?, albumsFetch?, albumsGap? (the last three for tests) }
  * Returns a plain Node (req, res) handler.
  */
 function createHandler(opts) {
@@ -470,6 +482,9 @@ function createHandler(opts) {
   });
   // the songbook: the roster for names and birthdays (see vps/family-songs.js)
   const songs = familySongs.create({ dataDir, send, readJsonBody, log, now: opts.now, maxFile: opts.songsMaxFile, roster: () => roster(false) });
+  // the photo albums: the roster for "quiénes estaban"; covers fetched from Google by
+  // vps/album-cover.js (tests give their own fetchAlbum, so they never reach Google)
+  const albums = familyAlbums.create({ dataDir, send, readJsonBody, log, now: opts.now, roster: () => roster(false), fetchAlbum: opts.albumsFetch, gap: opts.albumsGap });
   const history = { dir: path.join(dataDir, '.history'), keep: 10 };
   const catalogById = Object.fromEntries(CATALOG.map(a => [a.id, a]));
 
@@ -834,6 +849,11 @@ function createHandler(opts) {
     if (a === 'family' && b === 'cancionero') {
       if (!config.enabled('cancionero')) { if (method !== 'GET' && method !== 'HEAD') req.resume(); return send(res, 404, { error: 'not found' }); }
       return songs.handle(req, res, segs.slice(3), me);
+    }
+    // the photo albums, likewise
+    if (a === 'family' && b === 'albumes') {
+      if (!config.enabled('albumes')) { if (method !== 'GET' && method !== 'HEAD') req.resume(); return send(res, 404, { error: 'not found' }); }
+      return albums.handle(req, res, segs.slice(3), me);
     }
 
     if (a === 'files' && b === 'arbol' && n === 4) {
