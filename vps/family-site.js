@@ -96,7 +96,7 @@ const CATALOG = [
     // the family songbook: songs and poems with chords, melodies and recordings (vps/family-songs.js)
     id: 'cancionero',
     page: 'cancionero.html',
-    title: { es: 'Cancionero', en: 'Songbook' },
+    title: { es: 'Canciones y poemas', en: 'Songs & poems' },
     about: { es: 'Las canciones y poemas de la familia, con acordes para guitarra y piano, y grabaciones.', en: 'The family\'s songs and poems, with chords for guitar and piano, and recordings.' },
     shared: [],
     on: false

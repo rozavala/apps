@@ -336,8 +336,9 @@
       var mine = c.people.some(function(p) { return p.me; });
       var names = c.people.filter(function(p) { return !p.me; }).map(function(p) { return p.nick || givenName(p.name); });
       var list = names.length > 1 ? names.slice(0, -1).join(', ') + T(' y ', ' and ') + names[names.length - 1] : names[0] || '';
-      head = mine && !names.length ? T('¡Feliz cumpleaños! Te la cantamos', 'Happy birthday! We sing it to you')
-        : (mine ? T('¡Feliz cumpleaños a ti y a ', 'Happy birthday to you and ') + list + '!' : (names.length > 1 ? T('Hoy están de cumpleaños ', 'Today is the birthday of ') : T('Hoy está de cumpleaños ', 'Today is the birthday of ')) + list + T(': ¡a cantarle!', ': let\'s sing!'));
+      var poem = s.kind === 'poema';
+      head = mine && !names.length ? (poem ? T('¡Feliz cumpleaños! Este poema es para ti', 'Happy birthday! This poem is for you') : T('¡Feliz cumpleaños! Te la cantamos', 'Happy birthday! We sing it to you'))
+        : (mine ? T('¡Feliz cumpleaños a ti y a ', 'Happy birthday to you and ') + list + '!' : (names.length > 1 ? T('Hoy están de cumpleaños ', 'Today is the birthday of ') : T('Hoy está de cumpleaños ', 'Today is the birthday of ')) + list + (poem ? T(': ¡a recitarle!', ': let\'s recite it!') : T(': ¡a cantarle!', ': let\'s sing!')));
     } else head = s.kind === 'poema' ? T('Poema del día', 'Poem of the day') : T('Canción del día', 'Song of the day');
     return '<section class="fam-sec" aria-labelledby="fam-canc-h"><a class="fam-canc' + (c.birthday ? ' bday' : '') + '" href="cancionero.html#/s/' + encodeURIComponent(s.id) + '">' +
       '<div class="fam-art">' + APP_ART.cancionero(56) + '</div><div><p class="fam-tmeta">' + esc(head) + '</p>' +

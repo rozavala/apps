@@ -357,7 +357,7 @@
   function top(back) {
     var l = lang();
     return '<header class="fam-top cn-noprint">' +
-      (back ? '<a class="cn-back" href="' + back + '">' + A.icon.back + '<span>' + esc(T('Cancionero', 'Songbook')) + '</span></a>'
+      (back ? '<a class="cn-back" href="' + back + '">' + A.icon.back + '<span>' + esc(T('Canciones y poemas', 'Songs & poems')) + '</span></a>'
         : '<a class="cn-back" href="/">' + A.icon.back + '<span>' + esc(T('Familia', 'Family')) + '</span></a>') +
       '<div class="fam-lang" role="group" aria-label="' + esc(T('Idioma', 'Language')) + '">' +
       '<button type="button" data-act="lang" data-lang="es" aria-pressed="' + (l !== 'en') + '">ES</button>' +
@@ -399,7 +399,7 @@
   }
   function pageList() {
     var list = S.list || [];
-    var h = '<section class="cn-hero cn-noprint">' + A.logo(76) + '<div><h1>' + esc(T('Cancionero de la familia', 'The family songbook')) + '</h1>' +
+    var h = '<section class="cn-hero cn-noprint">' + A.logo(76) + '<div><h1>' + esc(T('Canciones y poemas de la familia', 'The family\'s songs and poems')) + '</h1>' +
       '<p>' + esc(T('Las canciones y poemas de siempre, con acordes para guitarra y piano.', 'Our songs and poems, with chords for guitar and piano.')) + '</p></div></section>';
     if (!list.length) {
       h += '<section class="fam-sec cn-empty"><h2 class="fam-h2">' + esc(T('Todavía no hay canciones', 'No songs yet')) + '</h2>' +
@@ -421,7 +421,7 @@
       }).join('') + '</div>';
     }
     h += '<p class="cn-count cn-noprint" id="cn-count">' + esc(countText()) + '</p><div id="cn-items">' + listItems() + '</div>';
-    h += '<div class="fam-row cn-noprint cn-booklet"><button class="fam-btn ghost small" type="button" data-act="booklet">' + A.icon.print + '<span>' + esc(T('Imprimir el cancionero', 'Print the songbook')) + '</span></button>' +
+    h += '<div class="fam-row cn-noprint cn-booklet"><button class="fam-btn ghost small" type="button" data-act="booklet">' + A.icon.print + '<span>' + esc(T('Imprimir el libro', 'Print the book')) + '</span></button>' +
       '<span class="fam-note">' + esc(T('Imprime lo que se ve en la lista (por ejemplo, solo Navidad).', 'Prints what the list shows (for example, only Christmas).')) + '</span></div>';
     return h + adminDeleted();
   }
@@ -794,7 +794,7 @@
   // ---- the booklet (print) ----
   function bookletHtml(songs) {
     var keep = { song: S.song, parsed: S.parsed };
-    var h = '<div class="cn-book"><section class="cn-cover"><h1>' + esc(T('Cancionero de la familia', 'The family songbook')) + '</h1>' + A.logo(160) +
+    var h = '<div class="cn-book"><section class="cn-cover"><h1>' + esc(T('Canciones y poemas de la familia', 'The family\'s songs and poems')) + '</h1>' + A.logo(160) +
       '<ol class="cn-toc">' + songs.map(function (s) { return '<li>' + esc(s.title) + (s.credit ? ' <small>' + esc(s.credit) + '</small>' : '') + '</li>'; }).join('') + '</ol></section>';
     songs.forEach(function (s) {
       S.song = s; S.parsed = E.parseSong(s.body);
@@ -831,21 +831,21 @@
   function renderAll() {
     document.documentElement.lang = lang() === 'en' ? 'en' : 'es';
     if (S.err) {
-      root.innerHTML = top() + '<section class="fam-hello"><h1>' + esc(T('No se pudo cargar el cancionero', 'The songbook could not be loaded')) + '</h1><p>' + esc(T('Revisa la conexión y vuelve a intentarlo.', 'Check the connection and try again.')) + '</p><button class="fam-btn" type="button" data-act="reload">' + esc(T('Recargar', 'Reload')) + '</button></section>';
+      root.innerHTML = top() + '<section class="fam-hello"><h1>' + esc(T('No se pudieron cargar las canciones y poemas', 'The songs and poems could not be loaded')) + '</h1><p>' + esc(T('Revisa la conexión y vuelve a intentarlo.', 'Check the connection and try again.')) + '</p><button class="fam-btn" type="button" data-act="reload">' + esc(T('Recargar', 'Reload')) + '</button></section>';
       return;
     }
     if (S.loading) { root.innerHTML = top() + '<p class="fam-loading">' + esc(T('Cargando…', 'Loading…')) + '</p>'; return; }
     var r = S.route;
     if (r.page === 'song' && S.song) {
-      document.title = S.song.title + ' · ' + T('Cancionero', 'Songbook');
+      document.title = S.song.title + ' · ' + T('Canciones y poemas', 'Songs & poems');
       root.innerHTML = top('#/') + pageSong();
     } else if (r.page === 'edit' && S.form) {
-      document.title = T('Editar · Cancionero', 'Edit · Songbook');
+      document.title = T('Editar · Canciones y poemas', 'Edit · Songs & poems');
       root.innerHTML = top(S.form.id ? '#/s/' + encodeURIComponent(S.form.id) : '#/') + pageEdit();
     } else if (r.page === 'missing') {
-      root.innerHTML = top('#/') + '<section class="fam-sec"><p class="fam-empty">' + esc(T('Esa canción ya no está.', 'That song is not here any more.')) + '</p><a class="fam-btn" href="#/">' + esc(T('Volver al cancionero', 'Back to the songbook')) + '</a></section>';
+      root.innerHTML = top('#/') + '<section class="fam-sec"><p class="fam-empty">' + esc(T('Esa canción ya no está.', 'That song is not here any more.')) + '</p><a class="fam-btn" href="#/">' + esc(T('Volver a canciones y poemas', 'Back to songs and poems')) + '</a></section>';
     } else {
-      document.title = T('Cancionero · Familia', 'Songbook · Family');
+      document.title = T('Canciones y poemas · Familia', 'Songs & poems · Family');
       root.innerHTML = top() + message() + pageList();
     }
   }
@@ -929,7 +929,7 @@
     var req = F.id ? api('PUT', BASE + '/songs/' + encodeURIComponent(F.id), body) : api('POST', BASE + '/songs', body);
     req.then(function (d) {
       S.busy = false; S.form = null; setSong(d);
-      S.msg = { text: F.id ? T('Cambios guardados.', 'Changes saved.') : T('¡Guardada! Ya está en el cancionero.', 'Saved! It is in the songbook now.') };
+      S.msg = { text: F.id ? T('Cambios guardados.', 'Changes saved.') : T('¡Guardado! Ya está en canciones y poemas.', 'Saved! It is in songs and poems now.') };
       S.list = null;
       var target = '#/s/' + encodeURIComponent(d.song.id);
       S.route = { page: 'song', id: d.song.id };
@@ -1167,7 +1167,7 @@
   window.addEventListener('hashchange', route);
 
   function elsewhere() {
-    root.innerHTML = '<section class="fam-hello"><h1>Cancionero</h1>' +
+    root.innerHTML = '<section class="fam-hello"><h1>Canciones y poemas</h1>' +
       '<p>Esta página es parte del sitio de la familia en apps.rozavala.com. · This page belongs to the family site at apps.rozavala.com.</p>' +
       '<a class="fam-btn" href="index.html">Ir a las apps · Go to the apps</a></section>';
   }

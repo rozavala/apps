@@ -207,7 +207,7 @@ test.describe('Cancionero', () => {
     await page.getByRole('button', { name: 'Guardar', exact: true }).click();
     // saved: the song page, with who added it
     await expect(page.getByRole('heading', { level: 1, name: 'La ronda del patio' })).toBeVisible();
-    await expect(page.locator('.cn-msg')).toHaveText('¡Guardada! Ya está en el cancionero.');
+    await expect(page.locator('.cn-msg')).toHaveText('¡Guardado! Ya está en canciones y poemas.');
     await expect(page.locator('.cn-family')).toContainText('Rosa Prueba');
     await expect(page.locator('.cn-foot')).toContainText('La agregó Luis Ejemplo');
     expect(page.url()).toMatch(/#\/s\/s[a-f0-9]{10}$/);
@@ -482,10 +482,10 @@ test.describe('Cancionero', () => {
     await page.goto('/cancionero.html#/');
     await page.getByRole('button', { name: /^sobremesa/ }).click();
     await page.evaluate(() => { /** @type {any} */ (window).print = () => { /** @type {any} */ (window).__printed = document.getElementById('cn-print') && document.getElementById('cn-print').innerText; }; });
-    await page.getByRole('button', { name: 'Imprimir el cancionero' }).click();
+    await page.getByRole('button', { name: 'Imprimir el libro' }).click();
     await expect.poll(() => page.evaluate(() => /** @type {any} */ (window).__printed)).toContain('Farol de la esquina');
     const printed = (await page.evaluate(() => /** @type {any} */ (window).__printed)).replace(/\s+/g, ' ');
-    expect(printed).toContain('Cancionero de la familia');
+    expect(printed).toContain('Canciones y poemas de la familia');
     expect(printed).toMatch(/Canta la C?ronda/);
     expect(printed).not.toContain('Duerme la casa,');
     await expect(page.locator('#cn-print')).toHaveCount(0);
@@ -494,7 +494,7 @@ test.describe('Cancionero', () => {
   test('elsewhere (the household site), the page only says where it belongs', async ({ page }) => {
     await page.route(/tail57521e\.ts\.net/, r => r.abort());
     await page.goto('/cancionero.html');
-    await expect(page.getByRole('heading', { level: 1, name: 'Cancionero' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Canciones y poemas' })).toBeVisible();
     await expect(page.locator('#cn-root')).toContainText('apps.rozavala.com');
   });
 });

@@ -45,7 +45,7 @@ What the family gets:
   From 30 days before until the day, the hub shows a card with the
   person's and their kids' roles, costume progress and a quick answer.
   See "Navidad" below.
-- **Cancionero** (`cancionero.html`, off until an admin turns it on): the
+- **Canciones y poemas** (`cancionero.html`, internal id `cancionero`, off until an admin turns it on): the
   family's songs and poems. A searchable list (songs or poems, occasions
   like cumpleaños or sobremesa); each song with its chords over the
   syllables, transposition, a capo, the guitar box and piano keys of every
@@ -465,14 +465,14 @@ Limits: 100 roles (20 costume items each), 600 script items, 100 bring
 items (10 of one's own), 30 program items. "Today" for the hub card is
 America/Santiago.
 
-## Cancionero
+## Canciones y poemas (Cancionero)
 
 *El cancionero de la familia: las canciones y poemas de siempre, con
 acordes para guitarra y piano, la melodía y grabaciones.*
 
 **What the organizer does (an admin):**
 
-1. Hub → Ajustes → Apps: turn on "Cancionero". It starts empty: no songs
+1. Hub → Ajustes → Apps: turn on "Canciones y poemas". It starts empty: no songs
    ship with the app.
 2. Add the first songs (or ask the family to): "Agregar" → title, kind
    (canción / poema), "De quién es" (who wrote it, who made it known), "En
