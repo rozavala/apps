@@ -14,6 +14,11 @@
          notes,                   anything else (several lines)
          body,                    the lyrics, with chords in ChordPro (js/cancionero-engine.js parseSong)
          abc,                     the melody in ABC notation (optional; parseAbc there)
+         album,                   a Google Photos album of it (optional; '' for none): a share link
+                                  cleaned by js/albumes-engine.js normalizeUrl, as in Álbumes
+                                  (https://photos.google.com/share/<id>?key=<key>,
+                                  https://photos.app.goo.gl/<code> or https://photos.google.com/album/<id>;
+                                  every query parameter but key dropped). A file without it reads as ''.
          recordings: [{ id, type, title, size, by, at }],
          addedBy, addedAt, updatedBy, updatedAt, rev }
      DATA_DIR/_cancionero/files/<recording id>.<ext>   the recordings themselves
@@ -55,6 +60,7 @@ const path = require('path');
 const crypto = require('crypto');
 const E = require('../js/cancionero-engine.js');
 const N = require('../js/navidad-engine.js');   // localDay / dayNum: the family's calendar day
+const AL = require('../js/albumes-engine.js');   // normalizeUrl: Google Photos album links (shared with Álbumes)
 
 const SONG_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const FILE_ID = /^[a-f0-9]{32}$/;
@@ -127,7 +133,7 @@ function cleanTag(v) {
  */
 function checkSong(body, cur, members, thisYear) {
   if (!isPlainObject(body)) return { error: 'send the song as an object' };
-  const s = cur ? JSON.parse(JSON.stringify(cur)) : { kind: 'cancion', title: '', credit: '', family: '', members: [], year: null, tags: [], notes: '', body: '', abc: '' };
+  const s = cur ? JSON.parse(JSON.stringify(cur)) : { kind: 'cancion', title: '', credit: '', family: '', members: [], year: null, tags: [], notes: '', body: '', abc: '', album: '' };
   if (body.kind !== undefined) { if (!KINDS.includes(body.kind)) return { error: 'kind is cancion or poema' }; s.kind = body.kind; }
   if (body.title !== undefined || !cur) {
     if (!str(body.title) || body.title.length > LIMITS.title * 2) return { error: 'a title is needed (at most ' + LIMITS.title + ' characters)' };
@@ -191,7 +197,23 @@ function checkSong(body, cur, members, thisYear) {
     if (t && !E.parseAbc(t).play.length) return { error: 'the melody has no notes (ABC: K: then notes like G2 A B)' };
     s.abc = t;
   }
+  if (body.album !== undefined) {
+    if (body.album === null) s.album = '';
+    else if (!str(body.album) || body.album.length > 2000) return { error: 'the album is a Google Photos link', code: 'not-url' };
+    else if (!body.album.trim()) s.album = '';
+    else {
+      const u = AL.normalizeUrl(body.album);
+      if (u.error) return { error: 'the album must be a Google Photos album link (photos.google.com/share/…?key=… or photos.app.goo.gl/…)', code: u.error };
+      s.album = u.url;
+    }
+  }
   return { value: s };
+}
+// A stored album link, read defensively: cleaned again, '' when it is not one.
+function albumOf(v) {
+  if (!str(v) || !v.trim() || v.length > 2000) return '';
+  const u = AL.normalizeUrl(v);
+  return u.error ? '' : u.url;
 }
 
 // What is on disk was written here or by hand: read it defensively.
@@ -222,6 +244,7 @@ function normalize(d, id) {
     year: Number.isInteger(d.year) && d.year >= 1700 && d.year <= 2999 ? d.year : null,
     tags, notes: cleanBlock(d.notes, LIMITS.notes),
     body: cleanBlock(d.body, LIMITS.body, true), abc: cleanBlock(d.abc, LIMITS.abc, true),
+    album: albumOf(d.album),
     recordings: recs,
     addedBy: str(d.addedBy) && MEMBER_ID.test(d.addedBy) ? d.addedBy : null, addedAt: str(d.addedAt) ? d.addedAt : '',
     updatedBy: str(d.updatedBy) && MEMBER_ID.test(d.updatedBy) ? d.updatedBy : null, updatedAt: str(d.updatedAt) ? d.updatedAt : '',
@@ -495,7 +518,7 @@ function create(deps) {
       if (r.error) return send(res, r.error, { error: 'bad request' });
       if (db.ids().length >= LIMITS.songs) return send(res, 400, { error: 'at most ' + LIMITS.songs + ' songs' });
       const chk = checkSong(r.body, null, new Set(names().keys()), thisYear());
-      if (chk.error) return send(res, 400, { error: chk.error });
+      if (chk.error) return send(res, 400, { error: chk.error, code: chk.code });
       const taken = new Set(db.ids().concat(db.deleted().map(x => x.id)));
       let sid;
       do { sid = 's' + crypto.randomBytes(5).toString('hex'); } while (taken.has(sid));
@@ -554,7 +577,7 @@ function create(deps) {
       if (!cur) return send(res, 404, { error: 'no such song' });
       if (r.body.rev !== undefined && r.body.rev !== cur.rev) return send(res, 409, { error: 'someone else changed this song meanwhile', song: view(cur, me).song });
       const chk = checkSong(r.body, cur, new Set(names().keys()), thisYear());
-      if (chk.error) return send(res, 400, { error: chk.error });
+      if (chk.error) return send(res, 400, { error: chk.error, code: chk.code });
       const out = Object.assign(chk.value, { recordings: cur.recordings, addedBy: cur.addedBy, addedAt: cur.addedAt, updatedBy: me.id, updatedAt: now().toISOString(), rev: cur.rev + 1 });
       db.write(out);
       log('[family] cancionero: a song changed by ' + me.id);

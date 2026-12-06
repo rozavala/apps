@@ -27,6 +27,10 @@
      - the songbook's small card, while Cancionero is on and it has a
        song: the song of the day (the same all day), or on someone's
        birthday a song tagged "cumpleaños" (GET /api/family/cancionero/today);
+     - "Recuerdos", while Álbumes is on and it has an album: one from
+       around this date in a past year ("Hace 3 años"), else the album of
+       the day, with its cover (served by the family site); it opens the
+       album in Google Photos in a new tab (GET /api/family/albumes/today);
      - for admins only: turn catalog apps on or off and edit the link
        cards (PUT /api/family/config), and the members: add, rename,
        tie to a person in the tree (searched by name,
@@ -47,7 +51,7 @@
     err: null,
     adminOpen: false, draft: null, msg: null, saving: false,
     mf: null, mdel: null, mmsg: null, msaving: false,
-    tenis: null, navidad: null, navBusy: false, canc: null
+    tenis: null, navidad: null, navBusy: false, canc: null, recu: null
   };
   var BDAY_DAYS = 30;
   var MON_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -145,7 +149,8 @@
   var APP_ART = {
     arbol: ART.tree, tenis: ART.racket,
     navidad: function(px) { return window.NavidadArt ? window.NavidadArt.icon.stable(px) : ART.sign(px); },
-    cancionero: function(px) { return window.CancioneroArt ? window.CancioneroArt.logo(px) : ART.sign(px); }
+    cancionero: function(px) { return window.CancioneroArt ? window.CancioneroArt.logo(px) : ART.sign(px); },
+    albumes: function(px) { return window.AlbumesArt ? window.AlbumesArt.logo(px) : ART.sign(px); }
   };
   function linkArt(url) { return /^https:\/\/casas\./i.test(url) ? ART.house(64) : ART.sign(64); }
 
@@ -351,6 +356,38 @@
     api('GET', '/api/family/cancionero/today').then(function(d) { S.canc = d && typeof d === 'object' ? d : null; render(); }, function() {});
   }
 
+  // ---------------------------------------------------------------
+  // Álbumes: "Recuerdos", an album from around this date in a past year
+  // ---------------------------------------------------------------
+  function albumDate(d) {
+    var m = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(String(d || ''));
+    if (!m) return '';
+    var en = lang() === 'en', mo = m[2] ? +m[2] - 1 : -1;
+    if (m[3]) return en ? MON3_EN[mo] + ' ' + (+m[3]) + ', ' + m[1] : (+m[3]) + ' ' + MON3_ES[mo] + ' ' + m[1];
+    if (m[2]) return en ? MON_EN[mo] + ' ' + m[1] : MON_ES[mo] + ' de ' + m[1];
+    return m[1];
+  }
+  function recuerdos() {
+    var c = S.recu;
+    if (!c || !c.show || !c.album) return '';
+    var a = c.album;
+    var head = c.mode === 'ago' && c.years > 0
+      ? (c.years === 1 ? T('Hace 1 año', 'A year ago') : T('Hace ' + c.years + ' años', c.years + ' years ago'))
+      : T('Un álbum de la familia', 'A family album');
+    var pic = a.cover ? '<img src="' + esc(a.cover) + '" alt="" loading="lazy" decoding="async">'
+      : (window.AlbumesArt ? window.AlbumesArt.placeholder(a.id, [], '') : APP_ART.albumes(56));
+    var meta = [albumDate(a.date), a.place].filter(Boolean).join(' · ');
+    return '<section class="fam-sec" aria-labelledby="fam-recu-h"><a class="fam-recu" href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer">' +
+      '<div class="fam-recu-pic">' + pic + '</div><div><p class="fam-tmeta">' + esc(T('Recuerdos', 'Memories') + ' · ' + head) + '</p>' +
+      '<h2 id="fam-recu-h">' + esc(a.title) + '</h2>' + (meta ? '<p class="fam-rmeta">' + esc(meta) + '</p>' : '') +
+      '<p class="fam-ropen">' + esc(T('Abrir en Google Fotos', 'Open in Google Photos')) + '</p></div></a></section>';
+  }
+  function loadAlbumes() {
+    var on = S.cfg && S.cfg.apps.some(function(a) { return a.id === 'albumes' && a.enabled; });
+    if (!on) { S.recu = null; return; }
+    api('GET', '/api/family/albumes/today').then(function(d) { S.recu = d && typeof d === 'object' ? d : null; render(); }, function() {});
+  }
+
   function loadTenis() {
     var on = S.cfg && S.cfg.apps.some(function(a) { return a.id === 'tenis' && a.enabled; });
     if (!on) { S.tenis = null; return; }
@@ -471,7 +508,7 @@
         : '<p class="fam-loading">' + esc(T('Cargando…', 'Loading…')) + '</p>';
       return;
     }
-    root.innerHTML = top() + hello() + navidad() + tenis() + birthdays() + cancionero() + cards() + people() + admin() + foot();
+    root.innerHTML = top() + hello() + navidad() + tenis() + birthdays() + cancionero() + recuerdos() + cards() + people() + admin() + foot();
   }
 
   function elsewhere() {
@@ -518,7 +555,7 @@
     api('PUT', '/api/family/config', body).then(function(cfg) {
       S.cfg = cfg; S.draft = draftFrom(cfg); S.saving = false;
       S.msg = { text: T('Ajustes guardados.', 'Settings saved.') }; render();
-      loadTenis(); loadNavidad(); loadCancionero();
+      loadTenis(); loadNavidad(); loadCancionero(); loadAlbumes();
     }, function(e) {
       S.saving = false;
       S.msg = { err: 1, text: e && e.status === 403 ? T('Solo un administrador puede cambiar los ajustes.', 'Only an admin can change the settings.') : T('No se pudo guardar: ', 'It could not be saved: ') + (e && e.message || '') };
@@ -659,7 +696,7 @@
 
   api('GET', '/api/me').then(function(d) { setMe(d); render(); }, function() { if (!S.me) { S.err = 1; render(); } });
   api('GET', '/api/family/config').then(function(c) {
-    if (c && Array.isArray(c.apps) && Array.isArray(c.links)) { S.cfg = c; S.draft = null; render(); loadTenis(); loadNavidad(); loadCancionero(); }
+    if (c && Array.isArray(c.apps) && Array.isArray(c.links)) { S.cfg = c; S.draft = null; render(); loadTenis(); loadNavidad(); loadCancionero(); loadAlbumes(); }
   }, function() { S.cfgErr = 1; render(); });
   api('GET', '/api/family/people').then(function(d) {
     if (d && Array.isArray(d.people)) { setPeople(d.people); render(); }

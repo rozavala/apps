@@ -12,6 +12,7 @@ on:
       - 'tenis.html'
       - 'navidad.html'
       - 'cancionero.html'
+      - 'albumes.html'
       - 'js/**'
       - 'css/**'
       - 'icons/**'

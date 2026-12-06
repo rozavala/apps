@@ -230,6 +230,20 @@
 .fam-canc .fam-go { color: #8A4B2A; }
 .fam-canc.bday { background: linear-gradient(160deg, #FCE6DA 0%, #FFFCF5 100%); border-color: #F0C9B4; }
 
+/* ---------- the albums' card (Recuerdos) ---------- */
+.fam-recu {
+  display: grid; grid-template-columns: 112px 1fr; align-items: center; gap: 14px;
+  padding: 10px 14px 10px 10px; border-radius: var(--radius); text-decoration: none; color: var(--fam-ink);
+  background: linear-gradient(160deg, #E3EEF1 0%, #FBFAF6 100%); border: 1px solid #D3E1E5; box-shadow: var(--mod-shadow-sm);
+}
+.fam-recu:focus-visible { outline: 3px solid var(--fam-clay); outline-offset: 2px; }
+.fam-recu-pic { width: 112px; aspect-ratio: 4 / 3; overflow: hidden; border: 4px solid #fff; border-radius: 3px; box-shadow: 0 6px 14px -10px rgba(30,40,40,.6); background: #E9EEEC; transform: rotate(-2deg); }
+.fam-recu-pic img, .fam-recu-pic svg { display: block; width: 100%; height: 100%; object-fit: cover; }
+.fam-recu h2 { margin: 0; font-family: var(--font-display); font-weight: 800; font-size: 1.15rem; line-height: 1.15; color: #183E4F; overflow-wrap: anywhere; }
+.fam-recu .fam-tmeta { margin: 0 0 2px; color: #24566B; font-weight: 800; font-size: .85rem; }
+.fam-recu .fam-rmeta { margin: 2px 0 0; color: #4A5A5E; font-size: .92rem; font-weight: 700; }
+.fam-recu .fam-ropen { margin: 4px 0 0; color: #24566B; font-size: .85rem; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+
 /* ---------- admin ---------- */
 .fam-admin {
   background: #fff; border: 1px solid var(--border-subtle); border-radius: var(--radius);

@@ -21,6 +21,9 @@
                      marcato, vals 3/4), the melody on a staff, recordings,
                      "Modo atril" (big type, slow auto-scroll), print
      #/s/<id>/editar, #/nueva   the editor, with a live preview
+   A song may link to its Google Photos album ("Ver fotos en Google Fotos",
+   a new tab); the link is checked and cleaned as in Álbumes
+   (js/albumes-engine.js normalizeUrl, the same on the server).
    Spanish first, English with one tap (saved with the person). Light,
    phone first. Everything from the server or a person is drawn through
    esc().
@@ -34,6 +37,14 @@
   var GA = typeof GJAudio !== 'undefined' ? GJAudio : null;            // guitar (js/guitar-jam-audio.js)
   var PA = typeof OidoAudio !== 'undefined' ? OidoAudio : null;         // piano (js/oido-audio.js)
   var GART = typeof GJArt !== 'undefined' ? GJArt : null;               // chord boxes (js/guitar-jam-art.js)
+  var AL = window.AlbumesEngine || null;                                 // Google Photos links (js/albumes-engine.js)
+  var PHOTO_ICON = '<svg class="cn-ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/></svg>';
+  function albumError(code) {
+    return code === 'host' ? T('Solo enlaces de Google Fotos (photos.app.goo.gl o photos.google.com).', 'Only Google Photos links (photos.app.goo.gl or photos.google.com).')
+      : code === 'key' ? T('A ese enlace le falta su clave (key=…). Copia otra vez el enlace con Compartir → Copiar enlace.', 'That link is missing its key (key=…). Copy the link again with Share → Copy link.')
+      : code === 'scheme' ? T('El enlace del álbum tiene que empezar con https://', 'The album link must start with https://')
+      : T('El enlace del álbum no es de un álbum de Google Fotos. Abre el álbum y usa Compartir → Copiar enlace.', 'The album link is not a Google Photos album. Open the album and use Share → Copy link.');
+  }
 
   var MAX_UPLOAD = 95 * 1024 * 1024;
   var TAGS = ['cumpleaños', 'navidad', 'sobremesa', 'misa', 'asado', 'cuna', 'tango', 'vals', 'cueca', 'folclore', 'villancico', 'infantil'];
@@ -610,6 +621,9 @@
     if (mc) h += '<p class="cn-family">' + esc(T('Escrita para tocar con cejilla en el traste ' + mc + ' (los acordes son las formas).', 'Written to play with a capo on fret ' + mc + ' (the chords are the shapes).')) + '</p>';
     if (s.tags.length) h += '<p class="cn-marks">' + s.tags.map(function (t) { return '<a class="cn-tag" href="#/?tag=' + encodeURIComponent(t) + '">' + esc(t) + '</a>'; }).join('') + '</p>';
     if (s.notes) h += '<div class="cn-notes">' + s.notes.split('\n').map(function (l) { return '<p>' + esc(l) + '</p>'; }).join('') + '</div>';
+    if (s.album && /^https:\/\/photos\.(google\.com|app\.goo\.gl)\//.test(s.album)) {
+      h += '<p class="cn-album cn-noprint"><a class="fam-btn small ghost" href="' + esc(s.album) + '" target="_blank" rel="noopener noreferrer">' + PHOTO_ICON + '<span>' + esc(T('Ver fotos en Google Fotos', 'See photos in Google Photos')) + '</span></a></p>';
+    }
     return h + '</section>';
   }
   function songFoot() {
@@ -718,8 +732,8 @@
   // ---- the editor ----
   function formFrom(s) {
     return s ? { id: s.id, rev: s.rev, kind: s.kind, title: s.title, credit: s.credit, family: s.family, members: s.members.filter(function (m) { return !m.gone; }).map(function (m) { return m.id; }),
-      year: s.year ? String(s.year) : '', tags: s.tags.slice(), notes: s.notes, body: s.body, abc: s.abc, newTag: '', who: '' }
-      : { id: null, rev: 0, kind: 'cancion', title: '', credit: '', family: '', members: [], year: '', tags: [], notes: '', body: '', abc: '', newTag: '', who: '' };
+      year: s.year ? String(s.year) : '', tags: s.tags.slice(), notes: s.notes, body: s.body, abc: s.abc, album: s.album || '', newTag: '', who: '' }
+      : { id: null, rev: 0, kind: 'cancion', title: '', credit: '', family: '', members: [], year: '', tags: [], notes: '', body: '', abc: '', album: '', newTag: '', who: '' };
   }
   function previewHtml() {
     var F = S.form;
@@ -784,6 +798,9 @@
       '<p class="fam-note cn-help">' + esc(T('Cabecera: M:3/4 (compás), L:1/8 (la nota base), Q:1/4=90 (tempo), K:G (tonalidad). Notas: C D E F G A B y c d e … una octava arriba; 2 dura el doble, /2 la mitad; z es silencio; | separa compases; ^ sostenido, _ bemol; |: :| repite.', 'Header: M:3/4 (meter), L:1/8 (the base note), Q:1/4=90 (tempo), K:G (key). Notes: C D E F G A B and c d e … an octave up; 2 is twice as long, /2 half; z is a rest; | separates bars; ^ sharp, _ flat; |: :| repeats.')) + '</p>' +
       '<label class="cn-sr" for="cn-f-abc">' + esc(T('Melodía (ABC)', 'Melody (ABC)')) + '</label><textarea class="fam-input cn-ta mono" id="cn-f-abc" data-f="abc" rows="6" spellcheck="false" maxlength="6000" placeholder="M:3/4&#10;L:1/8&#10;K:G&#10;G2 B2 d2 | c2 A2 F2 | G6 |]">' + esc(F.abc) + '</textarea>' +
       '<div class="cn-staves" id="cn-abcprev">' + abcPreviewHtml() + '</div></details>';
+    h += '<div class="cn-field"><label class="cn-lbl" for="cn-f-album">' + esc(T('Álbum de fotos (enlace de Google Fotos)', 'Photo album (Google Photos link)')) + '</label>' +
+      '<input class="fam-input" id="cn-f-album" type="url" inputmode="url" data-f="album" value="' + esc(F.album) + '" placeholder="https://photos.app.goo.gl/…" autocomplete="off" spellcheck="false">' +
+      '<p class="fam-note">' + esc(T('Opcional. En Google Fotos abre el álbum compartido y toca Compartir → Copiar enlace. Un enlace que llegó por correo también sirve: se guarda sin los datos de quien lo recibió.', 'Optional. In Google Photos open the shared album and tap Share → Copy link. A link that came by email works too: it is kept without the recipient\'s details.')) + '</p></div>';
     h += '<div class="cn-field"><label class="cn-lbl" for="cn-f-notes">' + esc(T('Notas', 'Notes')) + '</label><textarea class="fam-input" id="cn-f-notes" data-f="notes" rows="3" maxlength="2000" placeholder="' + esc(T('Una historia, cómo se baila, quién la enseñó…', 'A story, how it is danced, who taught it…')) + '">' + esc(F.notes) + '</textarea></div>';
     h += '<div class="fam-row cn-esave"><button class="fam-btn" type="button" data-act="save"' + (S.busy ? ' disabled' : '') + '>' + esc(F.id ? T('Guardar cambios', 'Save changes') : T('Guardar', 'Save')) + '</button>' +
       '<a class="fam-btn ghost" href="' + (F.id ? '#/s/' + encodeURIComponent(F.id) : '#/') + '">' + esc(T('Cancelar', 'Cancel')) + '</a>' +
@@ -923,7 +940,13 @@
     if (year && !/^\d{4}$/.test(year)) { S.msg = { err: 1, text: T('El año va con cuatro cifras, por ejemplo 1987.', 'The year has four digits, for example 1987.') }; renderAll(); return; }
     var tags = F.tags.slice();
     if (F.newTag && F.newTag.trim()) tags.push(F.newTag.trim().toLowerCase());
-    var body = { kind: F.kind, title: title, credit: F.credit, family: F.family, members: F.members, year: year ? Number(year) : null, tags: tags, notes: F.notes, body: F.body, abc: F.abc };
+    var album = String(F.album || '').trim();
+    if (album && AL) {
+      var u = AL.normalizeUrl(album);
+      if (u.error) { S.msg = { err: 1, text: albumError(u.error) }; renderAll(); var ai = document.getElementById('cn-f-album'); if (ai) ai.focus(); return; }
+      album = u.url;
+    }
+    var body = { kind: F.kind, title: title, credit: F.credit, family: F.family, members: F.members, year: year ? Number(year) : null, tags: tags, notes: F.notes, body: F.body, abc: F.abc, album: album };
     if (F.id) body.rev = F.rev;
     S.busy = true; S.msg = null;
     var req = F.id ? api('PUT', BASE + '/songs/' + encodeURIComponent(F.id), body) : api('POST', BASE + '/songs', body);
@@ -938,7 +961,7 @@
     }, function (e) {
       S.busy = false;
       S.conflict = e && e.status === 409;
-      S.msg = { err: 1, text: e && e.status === 400 ? T('Revisa: ', 'Check: ') + e.message : errText(e) };
+      S.msg = { err: 1, text: e && e.status === 400 && e.body && e.body.code ? albumError(e.body.code) : e && e.status === 400 ? T('Revisa: ', 'Check: ') + e.message : errText(e) };
       renderAll();
     });
   }

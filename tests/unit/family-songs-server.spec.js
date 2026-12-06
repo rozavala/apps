@@ -365,6 +365,45 @@ test.describe('Cancionero on the family site', () => {
     expect(SONGS.normalize({ title: 'ok' }, 'x')).toMatchObject({ v: 1, id: 'x', body: '', abc: '', recordings: [] });
   });
 
+  test('a song may link to its Google Photos album: checked and cleaned as in Álbumes; empty clears it', async () => {
+    const SH = 'https://photos.google.com/share/AF1QipFakeSongAlbum_0123456789?key=FakeKey-0123456789_abc';
+    const r = await S.json('POST', C + '/songs', { as: LUIS, body: song({ title: 'Con álbum', album: SH + '&obfsgid=118000000000000000001&email=luis.ejemplo%40example.com' }) });
+    expect(r.status).toBe(200);
+    const id = r.body.song.id;
+    expect(r.body.song.album).toBe(SH);
+    const raw = fs.readFileSync(path.join(S.dataDir, '_cancionero', 'songs', id + '.json'), 'utf8');
+    expect(raw).not.toMatch(/obfsgid|luis\.ejemplo/);
+    expect(JSON.parse(raw).album).toBe(SH);
+    // other links are refused, with the reason's code; the song is unchanged
+    for (const [album, code] of [['https://example.com/fotos', 'host'], ['http://photos.app.goo.gl/FakeCode12345', 'scheme'], ['https://photos.google.com/share/AF1QipFakeSongAlbum_0123456789', 'key'], ['javascript:alert(1)', 'scheme'], ['hola', 'not-url'], [42, 'not-url']]) {
+      const bad = await S.json('PUT', C + '/songs/' + id, { as: LUIS, body: { album } });
+      expect(bad.status, String(album)).toBe(400);
+      expect(bad.body.code, String(album)).toBe(code);
+    }
+    expect((await S.json('GET', C + '/songs/' + id, { as: ANA })).body.song.album).toBe(SH);
+    // a short link and an /album/ link are fine; empty (or null) clears it
+    expect((await S.json('PUT', C + '/songs/' + id, { as: ANA, body: { album: ' photos.app.goo.gl/FakeCode12345?_imcp=1 ' } })).body.song.album).toBe('https://photos.app.goo.gl/FakeCode12345');
+    expect((await S.json('PUT', C + '/songs/' + id, { as: ANA, body: { album: 'https://photos.google.com/u/1/album/AF1QipFakeSongAlbum_0123456789' } })).body.song.album).toBe('https://photos.google.com/album/AF1QipFakeSongAlbum_0123456789');
+    // other edits leave it alone
+    expect((await S.json('PUT', C + '/songs/' + id, { as: ANA, body: { notes: 'otra nota' } })).body.song.album).toBe('https://photos.google.com/album/AF1QipFakeSongAlbum_0123456789');
+    expect((await S.json('PUT', C + '/songs/' + id, { as: ANA, body: { album: '' } })).body.song.album).toBe('');
+    expect((await S.json('PUT', C + '/songs/' + id, { as: ANA, body: { album: SH } })).body.song.album).toBe(SH);
+    expect((await S.json('PUT', C + '/songs/' + id, { as: ANA, body: { album: null } })).body.song.album).toBe('');
+    // a file from before (no album) reads as none; a bad one written by hand is not served
+    const dir = path.join(S.dataDir, '_cancionero', 'songs');
+    fs.writeFileSync(path.join(dir, 'sin-album.json'), JSON.stringify({ title: 'Sin álbum', body: 'La la la' }));
+    fs.writeFileSync(path.join(dir, 'album-malo.json'), JSON.stringify({ title: 'Álbum malo', album: 'https://evil.example/x' }));
+    fs.writeFileSync(path.join(dir, 'album-a-mano.json'), JSON.stringify({ title: 'A mano', album: SH + '&email=x%40example.com' }));
+    expect((await S.json('GET', C + '/songs/sin-album', { as: ANA })).body.song).toMatchObject({ title: 'Sin álbum', album: '' });
+    expect((await S.json('GET', C + '/songs/album-malo', { as: ANA })).body.song.album).toBe('');
+    expect((await S.json('GET', C + '/songs/album-a-mano', { as: ANA })).body.song.album).toBe(SH);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'sin-album.json'), 'utf8'))).toEqual({ title: 'Sin álbum', body: 'La la la' });   // reading never rewrites it
+    for (const f of ['sin-album', 'album-malo', 'album-a-mano']) fs.unlinkSync(path.join(dir, f + '.json'));
+    expect((await S.json('DELETE', C + '/songs/' + id, { as: LUIS })).status).toBe(200);
+    expect(SONGS.checkSong({ title: 'x', album: '   ' }, null, new Set(), 2026).value.album).toBe('');
+    expect(SONGS.normalize({ title: 'ok' }, 'x').album).toBe('');
+  });
+
   test('the household server is untouched: no songbook there', async () => {
     const src = fs.readFileSync(path.join(REPO, 'vps', 'server.js'), 'utf8');
     expect(src).not.toMatch(/cancionero|family-songs/);

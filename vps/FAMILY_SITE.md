@@ -54,6 +54,14 @@ What the family gets:
   Anyone signed in adds and edits. While it is on and has a song, the hub
   shows "Canción del día" (on someone's birthday, a song tagged
   cumpleaños). See "Cancionero" below.
+- **Álbumes de fotos** (`albumes.html`, internal id `albumes`, off until an
+  admin turns it on): the Google Photos shared albums of the days the whole
+  family (or most of it) was together, by year, with a cover, the date,
+  place, occasions and who was there; search, a year and an occasion; each
+  opens in Google Photos in a new tab. The photos stay in Google Photos;
+  the site keeps the links. While it is on and has an album, the hub shows
+  "Recuerdos" (an album from around this date in a past year, "Hace 3
+  años", else the album of the day). See "Álbumes" below.
 - **An admin panel** on the hub (admins only): turn catalog apps on or off,
   edit the link cards, and the members: add one (search the tree by name;
   the name starts as the tree's), rename, give a nickname (what the family
@@ -84,7 +92,7 @@ before (port 3333, `../data`, tailnet only).
   tree's photos, documents and voice notes), `/api/ping`, `/api/me`,
   `/api/family/people`, `/api/family/config`, `/api/family/links`,
   `/api/family/members`, `/api/family/tree-search` and, while Tenis is
-  on, `/api/family/tenis/…` (while Navidad is on, `/api/family/navidad/…`; while Cancionero is on, `/api/family/cancionero/…`). No media, photo reading,
+  on, `/api/family/tenis/…` (while Navidad is on, `/api/family/navidad/…`; while Cancionero is on, `/api/family/cancionero/…`; while Álbumes is on, `/api/family/albumes/…`). No media, photo reading,
   diag, calendars, scores, market, `/private` or profiles.
 - **Who may write what.**
   - A person writes only their own bucket (`DATA_DIR/<their id>/`).
@@ -184,10 +192,13 @@ before (port 3333, `../data`, tailnet only).
   _navidad/<year>.json  that year's Christmas play and lunch (see "Navidad")
   _cancionero/songs/<id>.json   one song or poem each (see "Cancionero")
   _cancionero/files/<id>.<ext>  their recordings (audio and video)
+  _albumes/albums/<id>.json      one photo album each (see "Álbumes")
+  _albumes/covers/<id>.<ext>     their cover pictures (jpg, png, webp)
   _household/           the shared tree (family_tree*.json) and files/ (photos, recordings)
   p<id>/                each person's own app data
   .history/             the last 10 copies of each shared item; _tenis/<year>/ and _navidad/<year>/: the last 30;
-                        _cancionero/<song id>/: the last 30 versions of each song (and a deleted song's last one)
+                        _cancionero/<song id>/: the last 30 versions of each song (and a deleted song's last one);
+                        _albumes/<album id>/: likewise for each album
 ```
 
 Back it up like `data/`. It is untracked in the checkout (and ignored by
@@ -479,7 +490,9 @@ acordes para guitarra y piano, la melodía y grabaciones.*
    la familia" (who sings it, where it comes from; and, optionally, people
    from the roster), the year it came into the family, occasions
    (cumpleaños, navidad, sobremesa… or one's own), notes, the lyrics with
-   chords, and optionally the melody in ABC. The preview shows the result
+   chords, optionally the melody in ABC, and
+   "Álbum de fotos": a Google Photos album link, shown on the song as "Ver
+   fotos en Google Fotos" (a new tab; checked and cleaned as in Álbumes). The preview shows the result
    as it is typed.
 3. Tag the birthday song(s) `cumpleaños`: on a member's birthday the hub's
    card offers one of them instead of the song of the day.
@@ -545,13 +558,99 @@ them too; deleting a recording removes its file.
 **By hand** (on the server; make a copy first): write
 `DATA_DIR/_cancionero/songs/<name>.json` (`<name>`: 1–40 of a–z, 0–9, `_`,
 `-`), e.g. `{ "title": "…", "kind": "cancion", "body": "[G]…", "tags":
-["cumpleaños"] }`; missing fields take their defaults. To attach a
+["cumpleaños"] }`; missing fields take their defaults. A photo album: `"album":
+"https://photos.app.goo.gl/<code>"` (or a `photos.google.com/share/<id>?key=<key>`
+or `/album/<id>` link; other query parameters are dropped when read, and a
+link that is not Google Photos reads as none; `""` or no field: none). To attach a
 recording by hand: copy the file to
 `DATA_DIR/_cancionero/files/<32 random hex digits>.<ext>` (`openssl rand
 -hex 16`; ext one of mp3 m4a aac ogg weba wav mp4 mov webm), owned by the
 service user, then add `{ "id": "<the hex>", "type": "video/mp4", "title":
 "…", "size": <bytes> }` to the song's `recordings`. "Today" for the hub
 card is America/Santiago.
+
+## Álbumes de fotos (Álbumes)
+
+*Los álbumes de Google Fotos de cuando estuvimos toda la familia junta:
+Navidades, veranos, bautizos, matrimonios. Las fotos siguen en Google
+Fotos; aquí van los enlaces.*
+
+**Why links and not the Google Photos API:** since 2025 the Photos Library
+API no longer lets an app list a person's albums (only what the app itself
+uploaded), so the family pastes each album's share link.
+
+**What the organizer does (an admin):**
+
+1. Hub → Ajustes → Apps: turn on "Álbumes de fotos". It starts empty.
+2. Add albums (or ask the family to): "Agregar" → paste the album's share
+   link (Google Photos → the album → Compartir → Copiar enlace; a link that
+   came by email works too) → "Buscar el álbum": the server checks it, looks
+   it up once and fills in the title and the cover → the date (a year, a
+   month or a day), place, occasions (navidad, año nuevo, verano,
+   cumpleaños, bautizo, matrimonio, aniversario, viaje, paseo… or one's own),
+   who was there (from the roster), a note → "Guardar el álbum".
+3. An album Google gives no cover for (a private album, or an `/album/`
+   link rather than a share link) shows a drawn picture; whoever added it,
+   or an admin, uploads a cover in Editar (the phone makes it about 1200 px
+   JPEG first).
+
+**Links** (`normalizeUrl` in `js/albumes-engine.js`, the same on the page
+and the server): only `https://photos.google.com/share/<id>?key=<key>`,
+`https://photos.app.goo.gl/<code>` and (with a warning: it may be private
+to its owner) `https://photos.google.com/album/<id>`. Every query parameter
+but `key` is dropped, so a link from an email never keeps the recipient's
+`obfsgid=` or `email=`; `/u/<n>/` and a photo inside the album are dropped
+too. An album is there once: the same share id, the same short code, or a
+short link that leads to a share id already there is refused.
+
+**Covers and what goes to Google** (`vps/album-cover.js`): when an album
+is pasted (and on "Actualizar portada"), the server makes one anonymous
+GET of the share page and one of the picture its `og:image` names: no
+cookies, no account, no API key, nothing about who asked (what any chat
+app does to preview a link, for a link that already works for anyone who
+has it). Rules on every hop: https only, no user name or port; the page
+only from photos.google.com or photos.app.goo.gl (a sign-in page means
+private) and the picture only from googleusercontent.com hosts; at most 3
+redirects; 8 s; the page read up to 1 MB, the picture up to 2 MB; the
+picture must be JPEG, PNG or WebP by its type and its first bytes. It is
+asked for at about 800×600 (`=w800-h600-p`). The picture is kept in
+`_albumes/covers/` and served by the site (`nosniff`, a sandbox CSP), so
+pages never load anything from Google. At most 40 fetches an hour for the
+whole site.
+
+**Who may do what** (server-side, `vps/family-albums.js`): everyone signed
+in sees every album and cover; anyone signed in adds one; whoever added it,
+or an admin, edits it, deletes it, refreshes or uploads its cover. Admins
+see an album's earlier versions and put one back, bring back a deleted
+album (Administrar, at the bottom of the list), and "Buscar portadas que
+faltan".
+
+**Data:** one file per album, `DATA_DIR/_albumes/albums/<id>.json` (format
+in the header of `vps/family-albums.js`), written atomically; an edit keeps
+the copy it replaces in `.history/_albumes/<id>/` (the last 30). Re-read
+and checked on every request. Limits: 2000 albums, title and place 100
+characters, 8 occasions, 80 people, a note of 500. Deleting an album keeps
+its cover, so bringing it back keeps it too. "Today" for the hub card is
+America/Santiago.
+
+**By hand** (on the server; no restart needed): write
+`DATA_DIR/_albumes/albums/<name>.json` (`<name>`: 1–40 of a–z, 0–9, `_`,
+`-`), owned by the service user, e.g.
+
+```json
+{ "url": "https://photos.app.goo.gl/<code>", "title": "Navidad en el campo",
+  "date": "2022-12-24", "place": "El campo", "tags": ["navidad"] }
+```
+
+`date` is `"2022"`, `"2022-12"` or `"2022-12-24"`; `title` may be left out
+(the album's own title from Google fills it in); `members` takes roster ids
+(`p` + 12 hex digits); tracking parameters in `url` are dropped when read;
+a file with a link that is not Google Photos is skipped. The cover comes by
+itself: the next time anyone opens Álbumes, albums with no cover are
+fetched in the background, one every 3 seconds (the page looks again a few
+times while they come). One that fails is tried again after 6 hours, or at
+once with "Buscar portadas que faltan". An album nobody added through the
+page is edited by admins only.
 
 ## For developers
 
@@ -562,6 +661,10 @@ card is America/Santiago.
   `vps/family-songs.js` (Cancionero: songs, recordings, history) with `js/cancionero-engine.js`
   (ChordPro, chord names, transposition, guitar shapes and piano voicings, ABC, shared with the page)
   and `js/cancionero-art.js` (piano keys, the staff, icons; its logo is also on the hub's card);
+  `vps/family-albums.js` (Álbumes: albums, covers, the background fetch, history) with
+  `vps/album-cover.js` (the one fetch from Google, its rules), `js/albumes-engine.js`
+  (links, dates, order, the hub's "Recuerdos", shared with the page) and `js/albumes-art.js`
+  (the drawn covers and icons; its logo is also on the hub's card);
   the page reuses the household's guitar and piano synths (`js/guitar-jam-audio.js`, `js/oido-audio.js`)
   and chord boxes (`js/guitar-jam-art.js`),
   `vps/family-kin.js` (who may act for whom: oneself and one's own kids; Tenis and Navidad),
@@ -584,7 +687,11 @@ card is America/Santiago.
   `tests/unit/navidad-engine.spec.js` (with the kin rule), `tests/unit/family-navidad-server.spec.js`,
   `tests/e2e/navidad.spec.js` (`NAVIDAD_SHOTS=<folder>` also saves screenshots),
   `tests/unit/cancionero-engine.spec.js`, `tests/unit/family-songs-server.spec.js`,
-  `tests/e2e/cancionero.spec.js` (`CANCIONERO_SHOTS=<folder>` also saves screenshots).
+  `tests/e2e/cancionero.spec.js` (`CANCIONERO_SHOTS=<folder>` also saves screenshots),
+  `tests/unit/albumes-engine.spec.js`, `tests/unit/album-cover.spec.js` (the fetcher against a stub on
+  127.0.0.1), `tests/unit/family-albums-server.spec.js`, `tests/e2e/albumes.spec.js`
+  (`ALBUMES_SHOTS=<folder>`). The albums' tests never reach Google: the handler takes
+  `albumsFetch` (a fake) and the fetcher takes a `transport`.
   `tests/helpers/fake-access.js` stands in for Cloudflare Access.
 - Árbol's "who am I" (`meId()` in `js/arbol.js`): the tree's own link
   (`cfg.map[<person id>]`) first; on this site, while there is none, the
