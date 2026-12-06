@@ -16,8 +16,16 @@
          script:   [{ id, type: 'scene' | 'stage' | 'line' | 'song',
                       roles: [role ids], groups: [group ids], label, text, lyrics }],
          bring:    [{ id, text, note, by: <member id> | null, owner: <member id> | null }],
+         flyer:    { id: <32 hex>, type: 'image/jpeg' | 'image/png' | 'image/webp', at, by } | null,
          updatedAt }
+     DATA_DIR/_navidad/files/<flyer id>.<jpg|png|webp>   the flyer pictures
      DATA_DIR/.history/_navidad/<year>/   the copy each write replaced (the last 30)
+
+   The flyer is the family's poster of the year (who plays whom, when and
+   where), shown first in the app. It is a picture an admin uploads (8 MB
+   at most, its first bytes checked); everyone signed in sees it. Its id is
+   made here and never reused, so the picture is cached for good; a new
+   upload gets a new id and the old file is deleted.
 
    group: one of js/navidad-engine.js GROUPS (familia, reyes, pastores,
    angeles, animales, posaderos, otros); art: one of its ARTS (maria,
@@ -47,7 +55,7 @@
      - a person claims a bring item for themselves ("Lo llevo yo") or
        lets it go, and adds an item they will bring (it is theirs: they
        or an admin may change or delete it);
-     - admins (FAMILY_ADMINS): the settings and program, the roles and
+     - admins (FAMILY_ADMINS): the flyer, the settings and program, the roles and
        who plays them, the costume lists, the script and songs, the
        organizer's bring items, and anything above for anyone.
    ================================================================ */
@@ -58,6 +66,7 @@ const path = require('path');
 const crypto = require('crypto');
 const E = require('../js/navidad-engine.js');
 const kin = require('./family-kin.js');
+const { sniffImage } = require('./album-cover.js');
 
 const EDITION = /^20\d{2}$/;
 const MEMBER_ID = /^p[a-f0-9]{12}$/;
@@ -70,6 +79,9 @@ const LIMITS = {
   title: 80, place: 120, url: 500, closet: 60, progText: 120, roleName: 40, itemText: 50, note: 140,
   text: 600, label: 60, songTitle: 120, lyrics: 4000, bringText: 60, bringNote: 80
 };
+const FLYER_ID = /^[a-f0-9]{32}$/;
+const FLYER_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+const MAX_FLYER = 8 * 1024 * 1024;   // a poster is read in detail: it is never shrunk
 const HISTORY_KEEP = 30;
 const HUB_DAYS = 30;
 const TZ = 'America/Santiago';   // the family's clock for "today" (the hub card)
@@ -204,6 +216,7 @@ function checkLine(body, cur, roleIds) {
 function store(dataDir) {
   const dir = path.join(dataDir, '_navidad');
   const histDir = path.join(dataDir, '.history', '_navidad');
+  const filesDir = path.join(dir, 'files');
   function file(ed) { return path.join(dir, ed + '.json'); }
   function list() {
     try { return fs.readdirSync(dir).map(f => /^(20\d{2})\.json$/.exec(f)).filter(Boolean).map(m => m[1]).sort(); }
@@ -231,7 +244,25 @@ function store(dataDir) {
     fs.writeFileSync(tmp, JSON.stringify(doc, null, 1));
     fs.renameSync(tmp, f);
   }
-  return { list, read, write };
+  function findFile(id) {
+    if (!FLYER_ID.test(id || '')) return null;
+    for (const [type, ext] of Object.entries(FLYER_TYPES)) {
+      const p = path.join(filesDir, id + '.' + ext);
+      try { const st = fs.statSync(p); if (st.isFile()) return { path: p, type, size: st.size }; } catch {}
+    }
+    return null;
+  }
+  function saveFile(img) {
+    fs.mkdirSync(filesDir, { recursive: true });
+    const id = crypto.randomBytes(16).toString('hex');
+    const f = path.join(filesDir, id + '.' + FLYER_TYPES[img.type]);
+    const tmp = f + '.' + process.pid + '.part';
+    fs.writeFileSync(tmp, img.buf, { mode: 0o600 });
+    fs.renameSync(tmp, f);
+    return id;
+  }
+  function dropFile(id) { const f = findFile(id); if (f) try { fs.unlinkSync(f.path); } catch {} }
+  return { list, read, write, findFile, saveFile, dropFile };
 }
 
 // What is on disk was written by this file or by hand; read it defensively:
@@ -250,7 +281,10 @@ function normalize(ed, d) {
     settings.program = st.program.filter(x => isPlainObject(x) && cleanText(x.text, LIMITS.progText))
       .slice(0, LIMITS.program).map(x => ({ time: E.validTime(x.time) ? x.time : '', text: cleanText(x.text, LIMITS.progText) }));
   }
-  const doc = { v: 1, id: ed, settings, roles: [], costume: {}, script: [], bring: [], updatedAt: str(d.updatedAt) ? d.updatedAt : '' };
+  const fl = d.flyer;
+  const flyer = isPlainObject(fl) && str(fl.id) && FLYER_ID.test(fl.id) && FLYER_TYPES[fl.type] ?
+    { id: fl.id, type: fl.type, at: str(fl.at) ? fl.at : '', by: str(fl.by) ? fl.by : '' } : null;
+  const doc = { v: 1, id: ed, settings, roles: [], costume: {}, script: [], bring: [], flyer, updatedAt: str(d.updatedAt) ? d.updatedAt : '' };
 
   const roleIds = new Set();
   for (const r of Array.isArray(d.roles) ? d.roles : []) {
@@ -322,7 +356,7 @@ function normalize(ed, d) {
 }
 
 function newDoc(ed, settings) {
-  return { v: 1, id: ed, settings, roles: [], costume: {}, script: [], bring: [], updatedAt: '' };
+  return { v: 1, id: ed, settings, roles: [], costume: {}, script: [], bring: [], flyer: null, updatedAt: '' };
 }
 
 // ---------------------------------------------------------------
@@ -381,6 +415,7 @@ function create(deps) {
     return {
       id: doc.id, admin, me: me.id, settings: doc.settings, roles,
       costume: doc.costume, script: doc.script,
+      flyer: doc.flyer && db.findFile(doc.flyer.id) ? '/api/family/navidad/' + doc.id + '/flyer/' + doc.flyer.id : null,
       bring: doc.bring.map(b => Object.assign({}, b, { mine: b.by === me.id, own: b.owner === me.id })),
       people: list
     };
@@ -409,6 +444,67 @@ function create(deps) {
     };
   }
 
+  // ---- the flyer: GET /<year>/flyer/<id> (everyone), POST and DELETE /<year>/flyer (admins) ----
+  function serveFlyer(req, res, ed, id) {
+    const doc = db.read(ed);
+    const f = doc && doc.flyer && doc.flyer.id === id ? db.findFile(id) : null;
+    if (!f) return send(res, 404, { error: 'not found' });
+    res.statusCode = 200;
+    res.setHeader('Content-Type', f.type);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');   // ids are never reused
+    res.setHeader('Content-Length', f.size);
+    if (req.method === 'HEAD') return res.end();
+    const s = fs.createReadStream(f.path);
+    s.on('error', () => { try { res.destroy(); } catch {} });
+    s.pipe(res);
+  }
+  // The uploaded picture: read whole (8 MB at most), its first bytes checked.
+  function readImage(req) {
+    return new Promise((resolve) => {
+      const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      if (!FLYER_TYPES[type]) { req.resume(); return resolve({ error: 415 }); }
+      if (Number(req.headers['content-length'] || 0) > MAX_FLYER) { req.resume(); return resolve({ error: 413 }); }
+      const chunks = []; let n = 0, over = false;
+      req.on('data', (c) => { if (over) return; n += c.length; if (n > MAX_FLYER) { over = true; chunks.length = 0; return; } chunks.push(c); });
+      req.on('end', () => {
+        if (over) return resolve({ error: 413 });
+        const buf = Buffer.concat(chunks);
+        if (!buf.length || sniffImage(buf) !== type) return resolve({ error: 415 });
+        resolve({ image: { buf, type } });
+      });
+      req.on('error', () => resolve({ error: 400 }));
+    });
+  }
+  async function flyer(req, res, ed, id, n, me) {
+    const method = req.method;
+    if (n === 3) {
+      if (method !== 'GET' && method !== 'HEAD') { req.resume(); return send(res, 405, { error: 'method not allowed' }); }
+      return FLYER_ID.test(id || '') ? serveFlyer(req, res, ed, id) : send(res, 404, { error: 'not found' });
+    }
+    if (n !== 2) { req.resume(); return send(res, 404, { error: 'not found' }); }
+    if (method !== 'POST' && method !== 'DELETE') { req.resume(); return send(res, 405, { error: 'method not allowed' }); }
+    if (!me.isAdmin) { req.resume(); return send(res, 403, { error: 'only an admin can do this' }); }
+    if (!db.read(ed)) { req.resume(); return send(res, 404, { error: 'no such Christmas' }); }
+    let img = null;
+    if (method === 'POST') {
+      const r = await readImage(req);
+      if (r.error) return send(res, r.error, { error: r.error === 413 ? 'a flyer is at most 8 MB' : r.error === 415 ? 'a flyer is a JPEG, PNG or WebP picture' : 'the upload did not finish' });
+      img = r.image;
+    }
+    // From here on, one synchronous step: read, change, write.
+    const doc = db.read(ed);
+    if (!doc) return send(res, 404, { error: 'no such Christmas' });
+    const old = doc.flyer;
+    doc.flyer = img ? { id: db.saveFile(img), type: img.type, at: now().toISOString(), by: me.id } : null;
+    db.write(ed, doc);
+    if (old) db.dropFile(old.id);
+    log('[family] navidad ' + ed + ': ' + (img ? 'a flyer uploaded' : 'the flyer removed') + ' by ' + me.id);
+    return send(res, 200, view(doc, me));
+  }
+
   // ---- routes: segs after /api/family/navidad ----
   async function handle(req, res, segs, me) {
     const method = req.method;
@@ -432,6 +528,8 @@ function create(deps) {
       if (!doc) return send(res, 404, { error: 'no such Christmas' });
       return send(res, 200, { editions: db.list(), current: ed, view: view(doc, me) });
     }
+
+    if (what === 'flyer') return flyer(req, res, ed, id, n, me);
 
     // what: [segments, methods, admin only]
     const routes = {
@@ -623,4 +721,4 @@ function create(deps) {
   return { handle, next };
 }
 
-module.exports = { create, checkSettings, checkRole, checkLine, normalize, defaults, LIMITS };
+module.exports = { create, checkSettings, checkRole, checkLine, normalize, defaults, LIMITS, MAX_FLYER };

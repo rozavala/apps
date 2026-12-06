@@ -145,8 +145,8 @@ async function site() {
         const headers = { 'cf-access-jwt-assertion': FA.sign(key, { email: as }) };
         const ct = req.headers()['content-type'];
         if (ct) headers['content-type'] = ct;
-        const r = await fetch(base + u.pathname + u.search, { method: req.method(), headers, body: req.postData() || undefined });
-        return route.fulfill({ status: r.status, contentType: 'application/json', body: await r.text() });
+        const r = await fetch(base + u.pathname + u.search, { method: req.method(), headers, body: req.postDataBuffer() || undefined });
+        return route.fulfill({ status: r.status, contentType: r.headers.get('content-type') || 'application/json', body: Buffer.from(await r.arrayBuffer()) });
       });
       await page.goto(url);
       return me;
@@ -386,6 +386,64 @@ test.describe('Navidad', () => {
     await S.open(page, DAD, '/familia.html');
     await expect(page.locator('.fam-navidad .fam-nroles li').first()).toContainText('Sofía «Sofi» (9)');
     await expect(page.locator('.fam-people li', { hasText: 'Sofía' }).locator('.fam-nick')).toHaveText('«Sofi»');
+  });
+
+  test('the poster: the admin uploads it, then it is the first page everyone sees; without one, the cast is', async ({ page, browser }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    // no poster yet: a member sees no "Afiche" tab and lands on the cast
+    const dad = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await S.open(dad, DAD);
+    await expect(dad.locator('.nav-tabs button')).toHaveText(['Reparto', 'Guion', 'Ensayar', 'El día']);
+    await expect(dad.locator('.nav-tabs [aria-current="page"]')).toHaveText('Reparto');
+    // the admin has the tab, with the upload
+    await S.open(page, ADMIN);
+    await expect(page.locator('.nav-tabs button').first()).toHaveText('Afiche');
+    await page.locator('.nav-tabs button', { hasText: 'Afiche' }).click();
+    await expect(page.locator('.nav-flyer')).toContainText('Todavía no hay afiche');
+    // an invented poster: a picture drawn in the browser, never the family's
+    const png = await page.evaluate(() => {
+      const c = document.createElement('canvas'); c.width = 300; c.height = 540;
+      const g = c.getContext('2d'); g.fillStyle = '#cfe6bf'; g.fillRect(0, 0, 300, 540);
+      g.fillStyle = '#b4532a'; g.font = 'bold 28px sans-serif'; g.fillText('Afiche de prueba', 30, 60);
+      return c.toDataURL('image/png').split(',')[1];
+    });
+    await page.locator('input[data-act="flyer"]').setInputFiles({ name: 'afiche.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+    await expect(page.locator('.fam-msg.ok')).toContainText('Afiche guardado');
+    const img = page.locator('.nav-flyer-img img');
+    await expect(img).toBeVisible();
+    await expect.poll(() => img.evaluate(el => /** @type {HTMLImageElement} */ (el).naturalWidth)).toBe(300);
+    expect(S.doc().flyer).toMatchObject({ type: 'image/png' });
+    // a member now opens on the poster; a tap opens it full size in a new tab; one button to the parts
+    await S.open(dad, DAD);
+    await expect(dad.locator('.nav-tabs [aria-current="page"]')).toHaveText('Afiche');
+    await expect(dad.locator('.nav-flyer-img img')).toHaveAttribute('alt', /Afiche de Navidad en casa de los abuelos/);
+    await expect(dad.locator('.nav-flyer-img')).toHaveAttribute('target', '_blank');
+    // all five tabs fit on a phone's row
+    const last = await dad.locator('.nav-tabs button').last().boundingBox();
+    expect(last && last.x + last.width).toBeLessThanOrEqual(390);
+    await expect(dad.locator('input[data-act="flyer"]')).toHaveCount(0);
+    const box = await dad.locator('.nav-flyer-img').boundingBox();
+    expect(box && box.width).toBeLessThanOrEqual(390);
+    expect(await dad.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await shot(dad, '6-poster-phone.png');
+    await dad.getByRole('button', { name: 'Ver los papeles y disfraces' }).click();
+    await expect(dad.locator('.nav-tabs [aria-current="page"]')).toHaveText('Reparto');
+    await expect(dad.locator('.nav-poster .nav-rbtn')).toHaveCount(11);
+    // ?tab= still picks a page
+    await dad.goto('/navidad.html?tab=dia');
+    await expect(dad.locator('.nav-tabs [aria-current="page"]')).toHaveText('El día');
+    // the admin removes it, after a confirmation; members land on the cast again
+    await page.getByRole('button', { name: 'Quitar el afiche' }).click();
+    await page.getByRole('button', { name: 'No', exact: true }).click();
+    await expect(img).toBeVisible();
+    await page.getByRole('button', { name: 'Quitar el afiche' }).click();
+    await page.getByRole('button', { name: 'Sí, quitar' }).click();
+    await expect(page.locator('.fam-msg.ok')).toContainText('Afiche quitado');
+    await expect(page.locator('.nav-flyer-img')).toHaveCount(0);
+    expect(S.doc().flyer).toBeNull();
+    await dad.goto('/navidad.html');
+    await expect(dad.locator('.nav-tabs [aria-current="page"]')).toHaveText('Reparto');
+    await dad.close();
   });
 
   test('every costume avatar draws, in every group colour', async ({ page }) => {

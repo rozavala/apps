@@ -64,9 +64,10 @@
   function groupName(id) { for (var i = 0; i < E.GROUPS.length; i++) if (E.GROUPS[i].id === id) return W(E.GROUPS[i]); return id; }
   function artName(id) { for (var i = 0; i < E.ARTS.length; i++) if (E.ARTS[i].id === id) return W(E.ARTS[i]); return id; }
 
-  function api(method, url, body) {
+  function api(method, url, body, raw) {
     var o = { method: method, credentials: 'same-origin', headers: {} };
-    if (body !== undefined) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(body); }
+    if (raw) { o.headers['Content-Type'] = raw.type; o.body = raw; }
+    else if (body !== undefined) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(body); }
     return fetch(url, o).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (d) {
         if (!res.ok) { var e = new Error((d && d.error) || ('http ' + res.status)); e.status = res.status; throw e; }
@@ -157,6 +158,7 @@
     return h + '</section>';
   }
   var TABS = [
+    { id: 'afiche', es: 'Afiche', en: 'Poster', flyer: true },
     { id: 'reparto', es: 'Reparto', en: 'Cast' },
     { id: 'guion', es: 'Guion', en: 'Script' },
     { id: 'ensayar', es: 'Ensayar', en: 'Practice' },
@@ -164,14 +166,41 @@
     { id: 'ajustes', es: 'Ajustes', en: 'Settings', admin: true }
   ];
   function tabs() {
-    var admin = V() && V().admin;
-    return '<nav class="nav-tabs nav-noprint" aria-label="' + esc(T('Secciones', 'Sections')) + '">' + TABS.filter(function (t) { return !t.admin || admin; }).map(function (t) {
+    var admin = V() && V().admin, flyer = V() && V().flyer;
+    return '<nav class="nav-tabs nav-noprint" aria-label="' + esc(T('Secciones', 'Sections')) + '">' + TABS.filter(function (t) { return (!t.admin || admin) && (!t.flyer || flyer || admin); }).map(function (t) {
       return '<button type="button" data-act="tab" data-tab="' + t.id + '"' + (S.tab === t.id ? ' aria-current="page" class="on"' : '') + '>' + esc(T(t.es, t.en)) + '</button>';
     }).join('') + '</nav>';
   }
   function message() {
     if (!S.msg) return '';
     return '<p class="fam-msg nav-msg nav-noprint ' + (S.msg.err ? 'err' : 'ok') + '" role="' + (S.msg.err ? 'alert' : 'status') + '">' + esc(S.msg.text) + '</p>';
+  }
+
+  // ---------------------------------------------------------------
+  // Afiche: the family's poster of the year, the first thing people see
+  // ---------------------------------------------------------------
+  function pageFlyer() {
+    var v = V(), h = '<section class="fam-sec nav-flyer">';
+    if (v.flyer) {
+      h += '<a class="nav-flyer-img" href="' + esc(v.flyer) + '" target="_blank" rel="noopener" aria-label="' + esc(T('Ver el afiche en grande', 'See the poster full size')) + '">' +
+        '<img src="' + esc(v.flyer) + '" alt="' + esc(T('Afiche de ' + v.settings.title + ': quién hace cada papel, cuándo y dónde.', 'Poster of ' + v.settings.title + ': who plays each part, when and where.')) + '"></a>' +
+        '<p class="fam-note nav-noprint">' + esc(T('Toca el afiche para verlo en grande.', 'Tap the poster to see it full size.')) + '</p>' +
+        '<div class="fam-row nav-noprint"><button class="fam-btn" type="button" data-act="tab" data-tab="reparto">' + esc(T('Ver los papeles y disfraces', 'See the parts and costumes')) + '</button>' +
+        '<button class="fam-btn ghost" type="button" data-act="tab" data-tab="ensayar">' + esc(T('Ensayar', 'Practice')) + '</button></div>';
+    } else {
+      h += '<p class="fam-note">' + esc(T('Todavía no hay afiche. Sube la imagen del afiche de este año: será lo primero que vea la familia al abrir Navidad.', 'No poster yet. Upload this year\'s poster picture: it will be the first thing the family sees when they open Christmas.')) + '</p>';
+    }
+    if (v.admin && S.confirm === 'flyer') {
+      h += '<div class="nav-confirm nav-noprint" role="group"><p>' + esc(T('¿Quitar el afiche? La familia verá el reparto al abrir Navidad.', 'Remove the poster? The family will see the cast when they open Christmas.')) + '</p>' +
+        '<div class="fam-row"><button class="fam-btn small danger" type="button" data-act="flyerdel">' + esc(T('Sí, quitar', 'Yes, remove')) + '</button>' +
+        '<button class="fam-btn small ghost" type="button" data-act="flyerkeep">' + esc(T('No', 'No')) + '</button></div></div>';
+    } else if (v.admin) {
+      h += '<div class="fam-row nav-admin-row nav-noprint"><label class="fam-btn small ghost nav-file"><span>' + esc(v.flyer ? T('Cambiar el afiche', 'Replace the poster') : T('Subir el afiche', 'Upload the poster')) + '</span>' +
+        '<input type="file" data-act="flyer" accept="image/jpeg,image/png,image/webp"' + (S.busy ? ' disabled' : '') + '></label>' +
+        (v.flyer ? '<button class="fam-btn small ghost" type="button" data-act="flyerask">' + esc(T('Quitar el afiche', 'Remove the poster')) + '</button>' : '') +
+        '</div><p class="fam-note nav-noprint">' + esc(T('JPEG, PNG o WebP, hasta 8 MB. Solo los administradores lo cambian.', 'JPEG, PNG or WebP, up to 8 MB. Only admins change it.')) + '</p>';
+    }
+    return h + '</section>';
   }
 
   // ---------------------------------------------------------------
@@ -630,7 +659,8 @@
       root.innerHTML = top() + hero() + message() + (S.me.isAdmin ? pageSettings() : '<p class="fam-empty">' + esc(T('Todavía no hay nada. El organizador está preparando la Navidad: el reparto, el guion y el día.', 'Nothing here yet. The organizer is getting Christmas ready: the cast, the script and the day.')) + '</p>');
       return;
     }
-    var body = S.tab === 'guion' ? pageScript() : S.tab === 'ensayar' ? pagePractice() : S.tab === 'dia' ? pageDay() : S.tab === 'ajustes' && v.admin ? pageSettings() : pageCast();
+    if (S.tab === 'afiche' && !v.flyer && !v.admin) S.tab = 'reparto';
+    var body = S.tab === 'afiche' ? pageFlyer() : S.tab === 'guion' ? pageScript() : S.tab === 'ensayar' ? pagePractice() : S.tab === 'dia' ? pageDay() : S.tab === 'ajustes' && v.admin ? pageSettings() : pageCast();
     root.innerHTML = top() + hero() + tabs() + message() + '<div class="nav-page">' + body + '</div>';
   }
 
@@ -646,6 +676,8 @@
   function errText(e) {
     if (e && e.status === 403) return T('No tienes permiso para eso.', 'You are not allowed to do that.');
     if (e && e.status === 409) return T('No se pudo: ', 'Not possible: ') + (e.message || '');
+    if (e && e.status === 413) return T('La imagen es demasiado grande (máximo 8 MB).', 'The picture is too large (8 MB at most).');
+    if (e && e.status === 415) return T('El afiche tiene que ser una imagen JPEG, PNG o WebP.', 'The poster must be a JPEG, PNG or WebP picture.');
     return T('No se pudo guardar: ', 'It could not be saved: ') + ((e && e.message) || '');
   }
   function took(v, okText) {
@@ -753,6 +785,17 @@
     }, function () { S.loading = false; S.err = 1; render(); });
   }
   function refocus(sel) { var el = root.querySelector(sel); if (el) el.focus(); }
+  var MAX_FLYER = 8 * 1024 * 1024;
+  function uploadFlyer(input) {
+    var f = input && input.files && input.files[0], v = V();
+    if (!f || !v || S.busy) return;
+    if (!/^image\/(jpeg|png|webp)$/.test(f.type)) { S.msg = { err: 1, text: T('El afiche tiene que ser una imagen JPEG, PNG o WebP.', 'The poster must be a JPEG, PNG or WebP picture.') }; render(); return; }
+    if (f.size > MAX_FLYER) { S.msg = { err: 1, text: T('La imagen es demasiado grande (máximo 8 MB).', 'The picture is too large (8 MB at most).') }; render(); return; }
+    S.busy = true; S.msg = { text: T('Subiendo el afiche…', 'Uploading the poster…') }; render();
+    api('POST', edUrl('/flyer'), undefined, f).then(function (d) {
+      S.tab = 'afiche'; took(d, T('Afiche guardado. Es lo primero que se ve al abrir Navidad.', 'Poster saved. It is the first thing people see when they open Christmas.'));
+    }, failed);
+  }
 
   root.addEventListener('click', function (ev) {
     var el = ev.target.closest ? ev.target.closest('[data-act]') : null;
@@ -760,6 +803,13 @@
     var a = el.getAttribute('data-act'), id = el.getAttribute('data-id');
     if (a === 'lang') return setLang(el.getAttribute('data-lang'));
     if (a === 'reload') return location.reload();
+    if (a === 'flyerask') { S.confirm = 'flyer'; render(); refocus('[data-act="flyerkeep"]'); return; }
+    if (a === 'flyerkeep') { S.confirm = null; render(); refocus('[data-act="flyerask"]'); return; }
+    if (a === 'flyerdel') {
+      S.confirm = null; S.tab = 'afiche';
+      act('DELETE', edUrl('/flyer'), undefined, T('Afiche quitado.', 'Poster removed.')).catch(noop);
+      return;
+    }
     if (a === 'tab') { S.tab = el.getAttribute('data-tab'); S.msg = null; S.confirm = null; render(); window.scrollTo(0, 0); return; }
     if (a === 'unconfirm') { S.confirm = null; render(); return; }
     // cast and costumes
@@ -847,6 +897,7 @@
     if (a === 'edition') return loadEdition(t.value);
     if (a === 'who') { S.who = t.value; render(); refocus('#nav-who-who'); return; }
     if (a === 'prwho') { S.pr = { who: t.value, i: 0, shown: false }; render(); refocus('#nav-who-prwho'); return; }
+    if (a === 'flyer') return uploadFlyer(t);
     if (a === 'editscript') { S.editScript = !!t.checked; S.lineForm = null; S.confirm = null; render(); return; }
     if (t.hasAttribute('data-rf') && S.roleForm) {
       S.roleForm[t.getAttribute('data-rf')] = t.value;
@@ -884,11 +935,11 @@
   var me = typeof zsFamilyMe === 'function' ? zsFamilyMe() : null;
   if (!me) { S.err = 1; S.loading = false; render(); return; }
   S.me = { id: me.id, name: me.name, lang: me.lang || 'es', isAdmin: !!me.isAdmin };
-  var want = /[?&]tab=(reparto|guion|ensayar|dia)\b/.exec(location.search);
+  var want = /[?&]tab=(afiche|reparto|guion|ensayar|dia)\b/.exec(location.search);
   render();
   api('GET', '/api/family/navidad').then(function (d) {
     S.loading = false; S.editions = d.editions || []; S.v = d.view || null;
-    if (!S.tab) S.tab = want ? want[1] : 'reparto';
+    if (!S.tab) S.tab = want ? want[1] : S.v && S.v.flyer ? 'afiche' : 'reparto';
     render();
   }, function () { S.loading = false; S.err = 1; render(); });
 })();

@@ -190,6 +190,7 @@ before (port 3333, `../data`, tailnet only).
   _members.json         the roster's own entries: id -> { name, nick?, treeId?, email?, createdAt }
   _tenis/<year>.json    the tennis tournament of that year (see "Tenis")
   _navidad/<year>.json  that year's Christmas play and lunch (see "Navidad")
+  _navidad/files/<id>.<ext>      its poster pictures (jpg, png, webp)
   _cancionero/songs/<id>.json   one song or poem each (see "Cancionero")
   _cancionero/files/<id>.<ext>  their recordings (audio and video)
   _albumes/albums/<id>.json      one photo album each (see "Álbumes")
@@ -436,6 +437,12 @@ guion para ensayar) y el almuerzo (el programa y quién trae qué).*
    (none ship with the app). The arrows move an item, "Quitar" removes it.
 5. El día: add what is needed ("Ensaladas", "Hielo"); anyone says "Lo
    llevo yo" or adds something they will bring.
+6. Afiche → "Subir el afiche": the year's poster (who plays whom, when
+   and where) as a JPEG, PNG or WebP picture of up to 8 MB, never shrunk
+   so the names stay readable. From then on it is the page Navidad opens
+   on, for everyone; "Cambiar el afiche" replaces it and "Quitar el
+   afiche" takes it away (then Navidad opens on Reparto, and members see
+   no Afiche tab). Only admins see the tab while there is no poster.
 
 The cast and the script can also be written straight into
 `DATA_DIR/_navidad/<year>.json` (format in the header of
@@ -443,7 +450,9 @@ The cast and the script can also be written straight into
 hand edit shows at once and a bad entry is dropped, not served. Make a
 copy of the file first.
 
-**For everyone:** Reparto shows "Tú y tus hijos" first with the checklists
+**For everyone:** Navidad opens on the poster when there is one (a tap
+shows it full size; "Ver los papeles y disfraces" goes to Reparto).
+Reparto shows "Tú y tus hijos" first with the checklists
 to tick and a note; the summary says how many costumes are complete
 (only "Listo" counts), what each still lacks, and, apart, what will be
 taken from the costume closet. A name shows with its nickname, "Sofía
@@ -467,13 +476,16 @@ their own kids, claims or lets go a bring item for themselves, and adds
 items they bring (theirs to change or delete). "Own kids" is Tenis's rule,
 shared in `vps/family-kin.js`: a child in the tree of the person's tree
 person, under 18 on the day or not signing in. Only admins change the
-settings, roles, cast, costume lists, script and songs, the organizer's
+settings, poster, roles, cast, costume lists, script and songs, the organizer's
 bring items, and anything for anyone. The same residual risk as Tenis
 (the tree is editable by anyone signed in): the most a false "parent"
 gets is ticking a child's costume or answering for them.
 
 **Data:** `DATA_DIR/_navidad/<year>.json`, written whole and atomically
-(the copy it replaces goes to `.history/_navidad/<year>/`, the last 30).
+(the copy it replaces goes to `.history/_navidad/<year>/`, the last 30);
+the poster in `DATA_DIR/_navidad/files/<32 hex>.<jpg|png|webp>` (mode
+600, its first bytes checked, served with `nosniff` and a sandbox CSP;
+a new upload gets a new name and the old file is deleted).
 Limits: 100 roles (20 costume items each), 600 script items, 100 bring
 items (10 of one's own), 30 program items. "Today" for the hub card is
 America/Santiago.

@@ -72,7 +72,7 @@ async function start() {
   }
   const json = async (method, url, o) => { const r = await req(method, url, o); return { status: r.status, body: await r.json() }; };
   const close = async () => { await new Promise(r => server.close(r)); fs.rmSync(dataDir, { recursive: true, force: true }); };
-  return { dataDir, logs, clock, req, json, close };
+  return { dataDir, base, logs, clock, req, json, close };
 }
 
 const SETTINGS = {
@@ -497,6 +497,61 @@ test.describe('Navidad on the family site', () => {
     expect(r.body.settings.closet).toBe('');
     expect(r.body.costume[R.rey].items[corona]).toBe('closet');
     expect((await tick({ [capa]: 'closet' })).status).toBe(400);
+  });
+
+  test('the flyer: an admin uploads a checked picture; everyone signed in sees it first; replacing it drops the old one', async () => {
+    const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), Buffer.alloc(64, 7)]);
+    const JPG = Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF, 0xE0]), Buffer.alloc(64, 3)]);
+    const up = (as, buf, type, extra = {}) => fetch(S.base + ed('/flyer'), { method: 'POST', headers: Object.assign({ 'content-type': type, 'cf-access-jwt-assertion': FA.sign(key, { email: as }) }, extra), body: buf });
+    const files = () => { try { return fs.readdirSync(path.join(S.dataDir, '_navidad', 'files')).sort(); } catch { return []; } };
+    expect((await view(DAD)).flyer).toBeNull();
+    // only admins, only real JPEG/PNG/WebP pictures, at most 8 MB
+    expect((await up(DAD, PNG, 'image/png')).status).toBe(403);
+    expect((await up(ADMIN, PNG, 'image/gif')).status).toBe(415);
+    expect((await up(ADMIN, Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), 'image/png')).status).toBe(415);
+    expect((await up(ADMIN, JPG, 'image/png')).status).toBe(415);                // the bytes must match the type
+    expect((await up(ADMIN, Buffer.concat([PNG, Buffer.alloc(8 * 1024 * 1024)]), 'image/png')).status).toBe(413);
+    expect((await fetch(S.base + N + '/2031/flyer', { method: 'POST', headers: { 'content-type': 'image/png', 'cf-access-jwt-assertion': FA.sign(key, { email: ADMIN }) }, body: PNG })).status).toBe(404);
+    expect(files()).toEqual([]);
+    let r = await up(ADMIN, PNG, 'image/png');
+    expect(r.status).toBe(200);
+    const url = (await r.json()).flyer;
+    expect(url).toMatch(/^\/api\/family\/navidad\/2026\/flyer\/[a-f0-9]{32}$/);
+    expect(files()).toHaveLength(1);
+    expect((await view(MOM)).flyer).toBe(url);
+    // served to everyone signed in, as the picture it is, cached for good, never as a page
+    const g = await S.req('GET', url, { as: MOM });
+    expect(g.status).toBe(200);
+    expect(g.headers.get('content-type')).toBe('image/png');
+    expect(g.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(g.headers.get('content-security-policy')).toContain('sandbox');
+    expect(g.headers.get('cache-control')).toContain('immutable');
+    expect(Buffer.from(await g.arrayBuffer()).equals(PNG)).toBe(true);
+    expect((await S.req('GET', url)).status).toBe(403);
+    expect((await S.req('GET', ed('/flyer/' + 'a'.repeat(32)), { as: MOM })).status).toBe(404);
+    expect((await S.req('GET', ed('/flyer/../2026'), { as: MOM })).status).toBe(404);
+    expect((await S.req('PUT', ed('/flyer'), { as: ADMIN, body: {} })).status).toBe(405);
+    // a new picture gets a new id; the old file goes
+    r = await up(ADMIN, JPG, 'image/jpeg');
+    const url2 = (await r.json()).flyer;
+    expect(url2).not.toBe(url);
+    expect(files()).toEqual([url2.split('/').pop() + '.jpg']);
+    expect((await S.req('GET', url, { as: MOM })).status).toBe(404);
+    // other changes keep it; a hand-written bad flyer is dropped
+    await S.json('PUT', ed('/settings'), { as: ADMIN, body: { time: '13:30' } });
+    expect((await view(DAD)).flyer).toBe(url2);
+    expect(S.logs.some(l => /navidad 2026: a flyer uploaded by p[a-f0-9]{12}/.test(l))).toBe(true);
+    // only an admin removes it
+    expect((await S.req('DELETE', ed('/flyer'), { as: DAD })).status).toBe(403);
+    expect((await S.json('DELETE', ed('/flyer'), { as: ADMIN })).body.flyer).toBeNull();
+    expect(files()).toEqual([]);
+    await S.json('PUT', ed('/settings'), { as: ADMIN, body: { time: '13:00' } });
+    // a hand-written flyer must name a file this server could have made
+    const NV = require('../../vps/family-navidad.js');
+    for (const flyer of [{ id: '../../x', type: 'image/png' }, { id: 'a'.repeat(32), type: 'image/svg+xml' }, 'x.png', [1]]) {
+      expect(NV.normalize('2026', { v: 1, flyer }).flyer).toBeNull();
+    }
+    expect(NV.normalize('2026', { v: 1, flyer: { id: 'b'.repeat(32), type: 'image/webp', at: 'x', by: 'y', extra: 1 } }).flyer).toEqual({ id: 'b'.repeat(32), type: 'image/webp', at: 'x', by: 'y' });
   });
 
   test('nicknames from the roster: in the view, the people list and the hub card', async () => {
