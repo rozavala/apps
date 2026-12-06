@@ -137,10 +137,11 @@ test.describe('Álbumes on the family site', () => {
       expect(r.body.code, url).toBe(code);
     }
     expect(S.fake.calls).toEqual([]);
-    S.fake.pages[share(ID1)] = { title: 'Navidad 2022', image: { buf: jpeg(), type: 'image/jpeg', ext: 'jpg' } };
+    S.fake.pages[share(ID1)] = { title: 'Navidad 2022', date: '2022-12-24', image: { buf: jpeg(), type: 'image/jpeg', ext: 'jpg' } };
     const r = await S.json('POST', A + '/preview', { as: ANA, body: { url: TRACKED } });
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ url: share(ID1), kind: 'share', warn: null, title: 'Navidad 2022', reason: null });
+    // the date Google gives in its title comes along, to fill in the form
+    expect(r.body).toMatchObject({ url: share(ID1), kind: 'share', warn: null, title: 'Navidad 2022', date: '2022-12-24', reason: null });
     expect(r.body.token).toMatch(/^[a-f0-9]{24}$/);
     expect(r.body.cover).toMatch(/^\/api\/family\/albumes\/covers\/[a-f0-9]{32}$/);
     // only the clean link went to the fetcher: no tracking parameters
