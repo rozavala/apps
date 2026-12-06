@@ -296,6 +296,31 @@ test.describe('Álbumes', () => {
     await expect(page).toHaveURL(/albumes\.html/);
   });
 
+  test("an album opened is noted for the organizer's Actividad (once, by its id): nothing else about it", async ({ page }) => {
+    S = await site();
+    await page.setViewportSize({ width: 1200, height: 900 });
+    const seen = /** @type {any[]} */ ([]);
+    page.on('request', r => { if (r.url().endsWith('/api/family/seen')) seen.push(r.postDataJSON()); });
+    await S.open(page, LUIS);
+    const card = page.locator('.al-card', { hasText: 'Verano en el lago' });
+    for (const sel of ['a.al-cover', 'a.al-open']) {
+      const [tab] = await Promise.all([page.context().waitForEvent('page'), card.locator(sel).first().click()]);
+      await tab.close();
+    }
+    await expect.poll(() => seen.filter(b => b.k === 'album').length).toBe(1);   // the same album twice in a minute: once
+    expect(seen.find(b => b.k === 'album')).toEqual({ a: 'albumes', k: 'album', i: S.AL.verano });
+    // the admin (no FAMILY_STATS_VIEWERS here) sees it with its title
+    await expect.poll(async () => {
+      const d = (await S.call('GET', '/api/family/activity?range=7', ADMIN)).body;
+      return d.items.album && d.items.album[0];
+    }).toMatchObject({ id: S.AL.verano, opens: 1, people: 1, title: expect.stringContaining('Verano') });
+    // and the page load itself
+    const d = (await S.call('GET', '/api/family/activity?range=7', ADMIN)).body;
+    expect(d.apps.map(a => a.app)).toEqual(['albumes']);
+    // a member may not look
+    await expect(S.call('GET', '/api/family/activity', LUIS)).rejects.toThrow(/: 404 /);
+  });
+
   test('no cover from Google: a drawn placeholder; who added it uploads a picture instead', async ({ page }) => {
     S = await site();
     await page.setViewportSize({ width: 1200, height: 900 });

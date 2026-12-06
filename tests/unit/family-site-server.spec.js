@@ -32,7 +32,7 @@ function makeSite(dir) {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     fs.copyFileSync(src, path.join(dir, rel));
   };
-  for (const page of ['familia.html', 'arbol-familiar.html', 'tenis.html', 'navidad.html', 'cancionero.html', 'albumes.html', 'index.html', 'sw.js', 'manifest.json', 'package.json']) {
+  for (const page of ['familia.html', 'arbol-familiar.html', 'tenis.html', 'navidad.html', 'cancionero.html', 'albumes.html', 'actividad.html', 'index.html', 'sw.js', 'manifest.json', 'package.json']) {
     copy(page);
     if (page.endsWith('.html')) for (const a of FS.pageAssets(fs.readFileSync(path.join(REPO, page), 'utf8'))) copy(a);
   }

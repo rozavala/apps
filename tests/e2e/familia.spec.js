@@ -188,6 +188,43 @@ test('an admin turns an app off and edits the link cards; bad addresses are caug
   await expect(admin.locator('.fam-linkedit')).toHaveCount(1);
 });
 
+test.describe('Actividad (the owner-only dashboard)', () => {
+  test('everyone sees the line about what the site records', async ({ page }) => {
+    await open(page);
+    await expect(page.locator('.fam-privacy')).toHaveText('El sitio anota qué páginas se visitan, para ver cómo se usa. Solo lo ve quien organiza el sitio.');
+    await page.click('[data-act=lang][data-lang=en]');
+    await expect(page.locator('.fam-privacy')).toContainText('Only the site’s organizer sees it.');
+  });
+
+  test('someone who may not see it gets no link: not a member, and not an admin left off the viewers', async ({ page }) => {
+    await open(page);
+    await expect(page.locator('#fam-admin')).toHaveCount(0);
+    await expect(page.locator('a[href="actividad.html"]')).toHaveCount(0);
+    await open(page, { me: { isAdmin: true } });
+    await page.locator('#fam-admin summary').click();
+    await expect(page.locator('#fam-admin .fam-switch').first()).toBeVisible();
+    await expect(page.locator('a[href="actividad.html"]')).toHaveCount(0);
+    await expect(page.getByText('Actividad del sitio')).toHaveCount(0);
+  });
+
+  test('a viewer finds it in the settings; a viewer who is not an admin gets settings with only that', async ({ page }) => {
+    await open(page, { me: { isAdmin: true, canSeeActivity: true } });
+    await page.locator('#fam-admin summary').click();
+    const link = page.locator('#fam-admin a.fam-actlink');
+    await expect(link).toHaveAttribute('href', 'actividad.html');
+    await expect(link).toContainText('Actividad del sitio');
+    await expect(page.locator('#fam-admin .fam-switch').first()).toBeVisible();
+    await open(page, { me: { isAdmin: false, canSeeActivity: true } });
+    await expect(page.locator('#fam-admin summary')).toContainText('Ajustes');
+    await page.locator('#fam-admin summary').click();
+    await expect(page.locator('#fam-admin a.fam-actlink')).toBeVisible();
+    await expect(page.locator('#fam-admin .fam-switch, #fam-admin .fam-members, [data-act=save]')).toHaveCount(0);
+    // only `true` counts
+    await open(page, { me: { isAdmin: false, canSeeActivity: 'yes' } });
+    await expect(page.locator('#fam-admin')).toHaveCount(0);
+  });
+});
+
 test('off the family site it only says where it belongs', async ({ page }) => {
   await open(page, { inject: false });
   await expect(page.locator('.fam-hello')).toContainText('apps.rozavala.com');

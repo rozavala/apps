@@ -34,7 +34,13 @@
        cards (PUT /api/family/config), and the members: add, rename,
        tie to a person in the tree (searched by name,
        /api/family/tree-search) and remove (/api/family/members). The
-       server keeps all of it to admins too.
+       server keeps all of it to admins too;
+     - for the viewers of Actividad only (FAMILY_STATS_VIEWERS, else the
+       admins; the server says so with canSeeActivity): a link to
+       actividad.html in the settings. Nobody else sees it, and the server
+       answers them 404;
+     - at the bottom, one line saying the site records which pages are
+       visited and that only the organizer sees it.
    Off the family site it just says where it belongs.
    Everything from the server is drawn through esc(); link addresses
    are https only (the server checks too).
@@ -141,6 +147,7 @@
         '<circle cx="62" cy="58" r="9" fill="#D8E96B" stroke="#9AA83A" stroke-width="1.2"/>' +
         '<path d="M55 54c3.5 1 5 4 4.5 9M69 62c-3.5-1-5-4-4.5-9" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>';
     },
+    chart: '<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20V10M10 20V5M16 20v-7M21 20H3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg>',
     go: '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
     gear: '<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3.2" stroke="currentColor" stroke-width="2.2" fill="none"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M5.5 18.5l2.1-2.1M16.4 7.6l2.1-2.1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
     chev: '<svg class="fam-chev" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>'
@@ -356,7 +363,7 @@
     var pic = a.cover ? '<img src="' + esc(a.cover) + '" alt="" loading="lazy" decoding="async">'
       : (window.AlbumesArt ? window.AlbumesArt.placeholder(a.id, [], '') : APP_ART.albumes(56));
     var meta = [albumDate(a.date), a.place].filter(Boolean).join(' · ');
-    return '<section class="fam-sec" aria-labelledby="fam-recu-h"><a class="fam-recu" href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer">' +
+    return '<section class="fam-sec" aria-labelledby="fam-recu-h"><a class="fam-recu" href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer"' + (/^[a-z0-9][a-z0-9_-]{0,39}$/.test(a.id || '') ? ' data-seen="hub:album:' + a.id + '"' : '') + '>' +
       '<div class="fam-recu-pic">' + pic + '</div><div><p class="fam-tmeta">' + esc(T('Recuerdos', 'Memories') + ' · ' + head) + '</p>' +
       '<h2 id="fam-recu-h">' + esc(a.title) + '</h2>' + (meta ? '<p class="fam-rmeta">' + esc(meta) + '</p>' : '') +
       '<p class="fam-ropen">' + esc(T('Abrir en Google Fotos', 'Open in Google Photos')) + '</p></div></a></section>';
@@ -449,11 +456,23 @@
     };
   }
 
+  // Actividad (who uses the site): only for the people the server says may see it
+  function activityLink() {
+    if (!S.me.canSeeActivity) return '';
+    return '<a class="fam-actlink" href="actividad.html"><span class="fam-actico" aria-hidden="true">' + ART.chart + '</span><span><b>' + esc(T('Actividad del sitio', 'Site activity')) + '</b>' +
+      '<small>' + esc(T('Quién entra, cuánto rato y qué abre. Solo tú lo ves.', 'Who comes in, for how long and what they open. Only you see it.')) + '</small></span><span class="fam-go">' + ART.go + '</span></a>';
+  }
+
   function admin() {
+    if (!S.me.isAdmin && S.me.canSeeActivity) {
+      // a viewer of Actividad who is not an admin: settings with just that
+      return '<details class="fam-admin" id="fam-admin"' + (S.adminOpen ? ' open' : '') + '><summary>' + ART.gear + '<span>' + esc(T('Ajustes', 'Settings')) + '</span>' + ART.chev + '</summary><div class="fam-admin-body">' + activityLink() + '</div></details>';
+    }
     if (!S.me.isAdmin || !S.cfg) return '';
     if (!S.draft) S.draft = draftFrom(S.cfg);
     var D = S.draft;
     var h = '<details class="fam-admin" id="fam-admin"' + (S.adminOpen ? ' open' : '') + '><summary>' + ART.gear + '<span>' + esc(T('Ajustes (administrador)', 'Settings (admin)')) + '</span>' + ART.chev + '</summary><div class="fam-admin-body">';
+    h += activityLink();
     h += '<div><h3>' + esc(T('Apps', 'Apps')) + '</h3>' + S.cfg.apps.map(function(a) {
       return '<label class="fam-switch"><input type="checkbox" data-app="' + esc(a.id) + '"' + (D.apps[a.id] ? ' checked' : '') + '><span>' + esc(L(a.title)) + '<small>' + esc(L(a.about)) + '</small></span></label>';
     }).join('') + '</div>';
@@ -475,7 +494,8 @@
 
   function foot() {
     return '<footer class="fam-foot"><span>' + (S.email ? esc(T('Entraste como ', 'Signed in as ') + S.email) : '') + '</span>' +
-      '<a class="fam-link" href="/cdn-cgi/access/logout">' + esc(T('Salir', 'Sign out')) + '</a></footer>';
+      '<a class="fam-link" href="/cdn-cgi/access/logout">' + esc(T('Salir', 'Sign out')) + '</a>' +
+      '<p class="fam-privacy">' + esc(T('El sitio anota qué páginas se visitan, para ver cómo se usa. Solo lo ve quien organiza el sitio.', 'The site notes which pages are visited, to see how it is used. Only the site’s organizer sees it.')) + '</p></footer>';
   }
 
   function render() {
@@ -501,7 +521,7 @@
   // ---------------------------------------------------------------
   function setMe(d) {
     if (!d || typeof d !== 'object' || typeof d.id !== 'string') return;
-    S.me = { id: d.id, name: String(d.name || ''), named: !!d.named, lang: d.lang || 'es', isAdmin: !!d.isAdmin };
+    S.me = { id: d.id, name: String(d.name || ''), named: !!d.named, lang: d.lang || 'es', isAdmin: !!d.isAdmin, canSeeActivity: d.canSeeActivity === true };
     if (typeof d.email === 'string') S.email = d.email;
     if (typeof zsFamilySetMe === 'function') zsFamilySetMe(S.me);
   }

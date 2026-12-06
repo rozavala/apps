@@ -296,6 +296,19 @@
   padding-top: 14px; border-top: 1px solid var(--border-subtle); color: var(--text-muted); font-size: .92rem;
 }
 .fam-foot span { overflow-wrap: anywhere; }
+.fam-privacy { flex-basis: 100%; margin: 4px 0 0; font-size: .86rem; color: var(--text-muted); }
+
+/* ---------- Actividad: the link in the settings (its viewers only) ---------- */
+.fam-actlink {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px;
+  padding: 12px 14px; margin-bottom: 6px; border-radius: 14px; text-decoration: none; color: var(--fam-ink);
+  background: #fff; border: 1px solid var(--border-subtle); min-height: 56px;
+}
+.fam-actlink:hover, .fam-actlink:focus-visible { border-color: var(--fam-green); }
+.fam-actico { display: inline-flex; width: 42px; height: 42px; border-radius: 12px; align-items: center; justify-content: center; background: #E6F0E4; color: var(--fam-green-dk); }
+.fam-actlink b { display: block; font-weight: 800; }
+.fam-actlink small { display: block; color: var(--text-muted); font-size: .9rem; }
+.fam-actlink .fam-go { color: var(--fam-green); }
 
 /* ---------- iPad and desktop ---------- */
 @media (min-width: 620px) {

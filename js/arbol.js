@@ -240,6 +240,8 @@ var Arbol = (function() {
     st.fview = null; st.fup = null; st.crop = null;
     if (o && o.pid !== undefined) st.pid = o.pid;
     if (o && o.depth !== undefined) st.depth = o.depth;
+    // a person's page opened, for the family site's Actividad (js/family-seen.js; nothing elsewhere)
+    if (view === 'person' && st.pid && typeof window.zsSeen === 'function') window.zsSeen('arbol', 'person', st.pid);
     render();
     window.scrollTo(0, 0);
   }

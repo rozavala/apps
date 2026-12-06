@@ -40,6 +40,11 @@
        and the catalog pages' own <script>/<link> tags (js/, css/, icons/
        only). No directory listings, no dotfiles, nothing from vps/ or
        any data folder; a path is never joined from the request.
+     - Actividad (vps/family-activity.js): each signed-in person's page loads
+       and a few things opened in them are recorded (fixed values and checked
+       ids only: never an IP, a User-Agent, a query or a body) in
+       DATA_DIR/_activity; the dashboard (actividad.html, /api/family/activity…)
+       is for FAMILY_STATS_VIEWERS (else FAMILY_ADMINS) only: a 404 for anyone else.
      - Listens on 127.0.0.1 only; cloudflared is the way in.
    ================================================================ */
 'use strict';
@@ -56,10 +61,14 @@ const familyTennis = require('./family-tennis');
 const familyNavidad = require('./family-navidad');
 const familySongs = require('./family-songs');
 const familyAlbums = require('./family-albums');
+const familyActivity = require('./family-activity');
 
 const ROOT = path.join(__dirname, '..');
 const HOUSEHOLD_DATA = path.join(__dirname, '..', 'data');
 const HUB = 'familia.html';
+// the owner-only dashboard of who uses the site (vps/family-activity.js): only for
+// FAMILY_STATS_VIEWERS (else FAMILY_ADMINS); everyone else gets a 404
+const STATS_PAGE = 'actividad.html';
 const MAX_JSON = 5 * 1024 * 1024;
 const MAX_ITEMS = 300;          // app items per person
 const FILE_ID = /^[a-f0-9]{32}$/;
@@ -428,6 +437,7 @@ function staticIndex(rootDir) {
   }
   addPage(HUB, 'hub', ['/', '/' + HUB]);
   for (const app of CATALOG) addPage(app.page, app.id, ['/' + app.page]);
+  addPage(STATS_PAGE, 'stats', ['/' + STATS_PAGE]);
   return files;
 }
 
@@ -445,8 +455,10 @@ function injectPage(html, me) {
 // The request handler
 // ---------------------------------------------------------------
 /**
- * opts: { dataDir, rootDir?, verifier, admins: string[], log?, parentsActForKids?, now?,
- *         songsMaxFile?, albumsFetch?, albumsGap? (the last three for tests) }
+ * opts: { dataDir, rootDir?, verifier, admins: string[], statsViewers?: string[], log?,
+ *         parentsActForKids?, now?, songsMaxFile?, albumsFetch?, albumsGap?, activity?
+ *         (the last four for tests: activity is { flushMs?, keepDays?, maxDayBytes? }) }
+ * statsViewers: who may see Actividad (FAMILY_STATS_VIEWERS); empty or missing: the admins.
  * Returns a plain Node (req, res) handler.
  */
 function createHandler(opts) {
@@ -454,6 +466,9 @@ function createHandler(opts) {
   const rootDir = opts.rootDir || ROOT;
   const verifier = opts.verifier;
   const admins = new Set((opts.admins || []).map(e => String(e).trim().toLowerCase()).filter(Boolean));
+  // who may see Actividad: FAMILY_STATS_VIEWERS when it names anyone, else the admins
+  const listed = (opts.statsViewers || []).map(e => String(e).trim().toLowerCase()).filter(Boolean);
+  const viewers = listed.length ? new Set(listed) : admins;
   const log = opts.log || ((m) => console.warn(m));
   if (!verifier) throw new Error('a verifier is required');
 
@@ -487,6 +502,42 @@ function createHandler(opts) {
   const albums = familyAlbums.create({ dataDir, send, readJsonBody, log, now: opts.now, roster: () => roster(false), fetchAlbum: opts.albumsFetch, gap: opts.albumsGap });
   const history = { dir: path.join(dataDir, '.history'), keep: 10 };
   const catalogById = Object.fromEntries(CATALOG.map(a => [a.id, a]));
+  // Actividad: what each signed-in person opens, kept in DATA_DIR/_activity (vps/family-activity.js)
+  const clock = () => { const t = opts.now ? opts.now() : Date.now(); return typeof t === 'number' ? t : +t; };
+  const ao = opts.activity || {};
+  const activity = familyActivity.create({ dataDir, log, now: clock, flushMs: ao.flushMs, keepDays: ao.keepDays, maxDayBytes: ao.maxDayBytes });
+  // the page a URL path is, for the record: the hub and the catalog pages (never Actividad itself)
+  const pageApp = new Map([['/', 'hub'], ['/' + HUB, 'hub']].concat(CATALOG.map(a => ['/' + a.page, a.id])));
+  // Record one event; never throws, never slows the request (it waits in memory).
+  function seen(req, me, a, k, i) {
+    try {
+      activity.record({ t: clock(), m: me.id, a, k, i, d: familyActivity.deviceOf(req.headers['user-agent']), c: familyActivity.countryOf(req.headers['cf-ipcountry']) || undefined });
+    } catch {}
+  }
+  // the page's beacon (POST /api/family/seen): at most 120 in 10 minutes a person
+  const beacons = new Map();
+  function beaconOk(id) {
+    const t = clock();
+    let b = beacons.get(id);
+    if (!b || t - b.from > 600000) { b = { from: t, n: 0 }; beacons.set(id, b); if (beacons.size > 2000) beacons.clear(); }
+    return ++b.n <= 120;
+  }
+  // The title of something opened, for the dashboard (only its viewers see it)
+  function titleOf(a, k, i) {
+    if (k === 'song' && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(i)) { const d = readJson(path.join(dataDir, '_cancionero', 'songs', i + '.json'), null); return d && typeof d.title === 'string' ? cleanText(d.title, 120) : null; }
+    if (k === 'album' && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(i)) { const d = readJson(path.join(dataDir, '_albumes', 'albums', i + '.json'), null); return d && typeof d.title === 'string' ? cleanText(d.title, 120) : null; }
+    if (k === 'person' && TREE_ID.test(i)) { const p = tree.person(i); return p && p.name ? cleanText(p.name, 120) : null; }
+    return null;
+  }
+  // the roster as the dashboard lists it: everyone, and whether they could sign in at all
+  function activityRoster() {
+    const ix = tree.get();
+    return entries().map(e => {
+      const o = { id: e.id, name: nameOf(e, ix).name, signsIn: !!e.account, canSignIn: !!e.account || !!(e.member && e.member.email) };
+      if (e.member && e.member.nick) o.nick = e.member.nick;
+      return o;
+    });
+  }
 
   // ---- the roster: everyone who has signed in, plus the members an admin added ----
   // A first sign-in becomes a member who has not signed in yet: the one with
@@ -539,6 +590,7 @@ function createHandler(opts) {
     const p = people.touch(email, claim, (id) => !!members.get(id));
     const n = nameOf({ id: p.id, account: Object.assign({ email }, p) });
     const me = { id: p.id, name: n.name, named: n.named, lang: LANGS.includes(p.lang) ? p.lang : 'es', email, isAdmin: admins.has(email) };
+    if (viewers.has(email)) me.canSeeActivity = true;
     const treeId = treeIdOf(p.id, email);
     if (treeId) me.treeId = treeId;
     const m = members.get(p.id);
@@ -661,8 +713,8 @@ function createHandler(opts) {
 
   function serveStatic(req, res, pathname, me) {
     const e = files.get(pathname);
-    // a catalog page or file is there only while one of its owners is on
-    const on = e && [...e.owners].some(o => o === 'hub' || config.enabled(o));
+    // a catalog page or file is there only while one of its owners is on; Actividad's only for its viewers
+    const on = e && [...e.owners].some(o => o === 'hub' || (o === 'stats' ? !!me.canSeeActivity : config.enabled(o)));
     if (!on) return send(res, 404, { error: 'not found' });
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.setHeader('Allow', 'GET, HEAD'); return send(res, 405, { error: 'method not allowed' }); }
     let stat;
@@ -670,7 +722,10 @@ function createHandler(opts) {
     res.statusCode = 200;
     res.setHeader('Content-Type', MIME[path.extname(e.file)] || 'application/octet-stream');
     if (e.html) {
-      const body = Buffer.from(injectPage(fs.readFileSync(e.file, 'utf8'), { id: me.id, name: me.name, named: me.named, lang: me.lang, isAdmin: me.isAdmin, treeId: me.treeId }), 'utf8');
+      const tag = { id: me.id, name: me.name, named: me.named, lang: me.lang, isAdmin: me.isAdmin, treeId: me.treeId };
+      if (me.canSeeActivity) tag.canSeeActivity = true;
+      const body = Buffer.from(injectPage(fs.readFileSync(e.file, 'utf8'), tag), 'utf8');
+      if (req.method === 'GET' && pageApp.has(pathname)) seen(req, me, pageApp.get(pathname), 'page');
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Permissions-Policy', 'microphone=(self), camera=(), geolocation=()');
       res.setHeader('Content-Length', body.length);
@@ -848,12 +903,55 @@ function createHandler(opts) {
     // the songbook, likewise
     if (a === 'family' && b === 'cancionero') {
       if (!config.enabled('cancionero')) { if (method !== 'GET' && method !== 'HEAD') req.resume(); return send(res, 404, { error: 'not found' }); }
-      return songs.handle(req, res, segs.slice(3), me);
+      await songs.handle(req, res, segs.slice(3), me);
+      // a song opened (or opened to edit): recorded for Actividad
+      if (method === 'GET' && n === 5 && c === 'songs' && res.statusCode === 200) seen(req, me, 'cancionero', 'song', d);
+      return;
     }
     // the photo albums, likewise
     if (a === 'family' && b === 'albumes') {
       if (!config.enabled('albumes')) { if (method !== 'GET' && method !== 'HEAD') req.resume(); return send(res, 404, { error: 'not found' }); }
       return albums.handle(req, res, segs.slice(3), me);
+    }
+
+    // Actividad, the owner-only dashboard: for anyone else it is not there at all (404, never 403)
+    if (a === 'family' && b === 'activity') {
+      if (method !== 'GET' && method !== 'HEAD') req.resume();
+      if (!me.canSeeActivity) return send(res, 404, { error: 'not found' });
+      if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
+      const range = new URL(req.url || '/', 'http://family.invalid').searchParams.get('range') || '30';
+      if (!familyActivity.RANGES.hasOwnProperty(range)) return send(res, 400, { error: 'range is 7, 30, 90 or all' });
+      await activity.flush();
+      if (n === 3) return send(res, 200, familyActivity.summary({ store: activity, range, now: clock(), roster: activityRoster(), title: titleOf }));
+      if (n === 5 && c === 'people') {
+        if (!MEMBER_ID.test(d || '')) return send(res, 404, { error: 'no such person' });
+        const who = activityRoster().find(p => p.id === d) || null;
+        const out = familyActivity.personVisits({ store: activity, range, now: clock(), id: d, title: titleOf });
+        if (!who && !out.visits.length) return send(res, 404, { error: 'no such person' });
+        out.person = who ? { id: who.id, name: who.name, nick: who.nick, signsIn: who.signsIn, canSignIn: who.canSignIn } : { id: d, name: '?', gone: true };
+        return send(res, 200, out);
+      }
+      return send(res, 404, { error: 'not found' });
+    }
+
+    // the pages' small beacon for Actividad: an album opened, a Navidad tab, a person in
+    // the tree, the page used again or left. Only fixed values and checked ids are kept.
+    if (a === 'family' && b === 'seen' && n === 3) {
+      if (method !== 'POST') { if (method !== 'GET' && method !== 'HEAD') req.resume(); return send(res, 405, { error: 'method not allowed' }); }
+      if (Number(req.headers['content-length'] || 0) > 1024) { req.resume(); return send(res, 413, { error: 'too large' }); }
+      const r = await readJsonBody(req);
+      if (r.error) return send(res, r.error, { error: 'bad request' });
+      const v = r.body;
+      const BEACON = { album: ['albumes', 'hub'], tab: ['navidad'], person: ['arbol'], alive: familyActivity.APPS, end: familyActivity.APPS };
+      if (!isPlainObject(v) || !BEACON.hasOwnProperty(v.k) || !BEACON[v.k].includes(v.a)) return send(res, 400, { error: 'bad beacon' });
+      // an album opened from the hub's "Recuerdos" counts for Álbumes
+      const app = v.k === 'album' ? 'albumes' : v.a;
+      const ev = familyActivity.cleanEvent({ t: clock(), m: me.id, a: app, k: v.k, i: v.i, d: 'desktop' });
+      if (!ev) return send(res, 400, { error: 'bad beacon' });
+      if ((app === 'hub' || config.enabled(app)) && beaconOk(me.id)) seen(req, me, app, v.k, ev.i);
+      res.statusCode = 204;
+      res.setHeader('Cache-Control', 'no-store');
+      return res.end();
     }
 
     if (a === 'files' && b === 'arbol' && n === 4) {
@@ -945,20 +1043,22 @@ function main({ port, dataDir, env, fail }) {
 
   const admins = String(env.FAMILY_ADMINS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
   if (!admins.length) console.warn('[family] FAMILY_ADMINS is empty: nobody can change the settings or delete the tree.');
+  // who sees Actividad (the dashboard of who uses the site); unset: the admins
+  const statsViewers = String(env.FAMILY_STATS_VIEWERS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
 
   let handler;
   const parentsActForKids = env.FAMILY_PARENTS_ACT_FOR_KIDS === '1';
   if (parentsActForKids) console.warn('[family] FAMILY_PARENTS_ACT_FOR_KIDS=1: a parent in the tree may save their own kids\' data.');
-  try { handler = createHandler({ dataDir, verifier, admins, parentsActForKids }); }
+  try { handler = createHandler({ dataDir, verifier, admins, statsViewers, parentsActForKids }); }
   catch (e) { return fail(e.message); }
   const server = http.createServer(handler);
   server.on('error', (e) => fail(e.message));
   // Loopback only: cloudflared (and Cloudflare Access in front of it) is the way in.
   server.listen(port, '127.0.0.1', () => {
-    console.log('Zavala family site running on 127.0.0.1:' + port + ' (Cloudflare Access team ' + access.teamName(team) + ', ' + admins.length + ' admin(s))');
+    console.log('Zavala family site running on 127.0.0.1:' + port + ' (Cloudflare Access team ' + access.teamName(team) + ', ' + admins.length + ' admin(s), Actividad for ' + (statsViewers.length ? statsViewers.length + ' viewer(s)' : 'the admins') + ')');
     verifier.preload();
   });
   return server;
 }
 
-module.exports = { main, createHandler, injectPage, pageAssets, cleanLink, defaultName, CATALOG, HUB };
+module.exports = { main, createHandler, injectPage, pageAssets, cleanLink, defaultName, CATALOG, HUB, STATS_PAGE };

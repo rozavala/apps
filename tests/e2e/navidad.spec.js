@@ -159,6 +159,19 @@ test.describe('Navidad', () => {
   test.beforeEach(async () => { S = await site(); });
   test.afterEach(async () => { await S.close(); });
 
+  test("the tabs opened are noted for the organizer's Actividad: the tab's name only", async ({ page }) => {
+    const seen = /** @type {any[]} */ ([]);
+    page.on('request', r => { if (r.url().endsWith('/api/family/seen')) seen.push(r.postDataJSON()); });
+    await S.open(page, DAD);
+    await page.getByRole('button', { name: 'Guion' }).click();
+    await expect.poll(() => seen.filter(b => b.k === 'tab').map(b => b.i)).toEqual(['reparto', 'guion']);
+    expect(seen.every(b => b.a === 'navidad' && Object.keys(b).sort().join() === 'a,i,k')).toBe(true);
+    await expect.poll(async () => {
+      const d = (await S.call('GET', '/api/family/activity?range=7', ADMIN)).body;
+      return (d.items.tab || []).map(t => t.id).sort();
+    }).toEqual(['guion', 'reparto']);
+  });
+
   test('the cast page at phone width: the poster\'s round cards, two to a row, nothing wider than the screen', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await S.open(page, DAD);

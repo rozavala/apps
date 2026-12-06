@@ -68,6 +68,12 @@ What the family gets:
   calls them, up to 20 characters: shown next to the name in the hub's
   list, Navidad and Tenis, and found by the member search), change their
   tree person, give an email they will sign in with, remove.
+- **Actividad** (`actividad.html`, for the site's organizer only:
+  `FAMILY_STATS_VIEWERS`, else the admins): who comes in, how often, for
+  how long (estimated) and what they open; a link in the hub's settings.
+  Everyone else gets a 404 and sees no link. The hub's footer says, for
+  everyone, that the site notes which pages are visited and that only the
+  organizer sees it. See "Actividad" below.
 
 The household server is unchanged: with `ZS_SITE` unset it starts exactly as
 before (port 3333, `../data`, tailnet only).
@@ -92,7 +98,8 @@ before (port 3333, `../data`, tailnet only).
   tree's photos, documents and voice notes), `/api/ping`, `/api/me`,
   `/api/family/people`, `/api/family/config`, `/api/family/links`,
   `/api/family/members`, `/api/family/tree-search` and, while Tenis is
-  on, `/api/family/tenis/…` (while Navidad is on, `/api/family/navidad/…`; while Cancionero is on, `/api/family/cancionero/…`; while Álbumes is on, `/api/family/albumes/…`). No media, photo reading,
+  on, `/api/family/tenis/…` (while Navidad is on, `/api/family/navidad/…`; while Cancionero is on, `/api/family/cancionero/…`; while Álbumes is on, `/api/family/albumes/…`), `/api/family/seen` (the pages' beacon for Actividad) and, for
+  Actividad's viewers only, `/api/family/activity…` (a 404 for everyone else). No media, photo reading,
   diag, calendars, scores, market, `/private` or profiles.
 - **Who may write what.**
   - A person writes only their own bucket (`DATA_DIR/<their id>/`).
@@ -195,6 +202,7 @@ before (port 3333, `../data`, tailnet only).
   _cancionero/files/<id>.<ext>  their recordings (audio and video)
   _albumes/albums/<id>.json      one photo album each (see "Álbumes")
   _albumes/covers/<id>.<ext>     their cover pictures (jpg, png, webp)
+  _activity/<YYYY-MM-DD>.jsonl   what was opened that Pacific day, one event a line (see "Actividad"); kept ~400 days
   _household/           the shared tree (family_tree*.json) and files/ (photos, recordings)
   p<id>/                each person's own app data
   .history/             the last 10 copies of each shared item; _tenis/<year>/ and _navidad/<year>/: the last 30;
@@ -241,11 +249,12 @@ a terminal.
      'CLOUDFLARE_ACCESS_TEAM=<team name>' \
      'CLOUDFLARE_ACCESS_AUD=<AUD tag>' \
      'FAMILY_ADMINS=<admin email>,<another admin email>' \
+     'FAMILY_STATS_VIEWERS=<the organizer email>' \
      | sudo tee /etc/zavala-sync/family.env >/dev/null
    sudo chown root:root /etc/zavala-sync/family.env
    sudo chmod 600 /etc/zavala-sync/family.env
    sudo ls -l /etc/zavala-sync/family.env       # -rw------- 1 root root
-   sudo grep -c '=' /etc/zavala-sync/family.env  # 3 (counts lines, prints no values)
+   sudo grep -c '=' /etc/zavala-sync/family.env  # 4 (counts lines, prints no values)
    ```
 
    (`sudo install -m 600 /dev/stdin <file>` does not work here: it fails with
@@ -332,6 +341,8 @@ a terminal.
   to their tree person with Editar, so their birthday shows.
 - **Someone leaves:** remove them from the Access policy. Their data stays.
 - **A new admin:** add the email to `FAMILY_ADMINS`, restart the service.
+- **Who sees Actividad:** `FAMILY_STATS_VIEWERS` in `/etc/zavala-sync/family.env`
+  (see "Actividad"), then restart the service.
 - **Turn the site off:** `systemctl --user stop zavala-family-cloudflared.service`
   (the server keeps running on loopback, unreachable).
 - **A tree change to undo:** the last 10 copies of each tree piece are in
@@ -676,9 +687,89 @@ times while they come). One that fails is tried again after 6 hours, or at
 once with "Buscar portadas que faltan". An album nobody added through the
 page is edited by admins only.
 
+## Actividad
+
+*Quién entra al sitio, cuánto rato y qué abre. Solo lo ve quien organiza el sitio.*
+
+**Who sees it.** The emails in `FAMILY_STATS_VIEWERS` (comma-separated, in
+`/etc/zavala-sync/family.env`); when it is unset or empty, the admins
+(`FAMILY_ADMINS`). Everyone else, an admin left off the list included, gets
+a 404 for `actividad.html`, its own `js/`/`css/` files and
+`/api/family/activity…` (never a 403: the page is not there for them), and
+the hub shows them no link. A viewer finds it at hub → Ajustes → Actividad
+del sitio (a viewer who is not an admin gets a "Ajustes" with only that).
+To set it, add one line and restart:
+
+```bash
+printf '%s\n' 'FAMILY_STATS_VIEWERS=<the organizer email>' | sudo tee -a /etc/zavala-sync/family.env >/dev/null
+sudo grep -c '^FAMILY_STATS_VIEWERS=' /etc/zavala-sync/family.env   # 1 (prints no values)
+sudo systemctl restart zavala-family.service
+journalctl -u zavala-family.service -n 5    # "... Actividad for 1 viewer(s)"
+```
+
+**What is recorded** (`vps/family-activity.js`), for each signed-in person:
+
+- a page they open: the hub or a catalog page (`page`), when the server
+  serves its HTML;
+- a song or poem they open (`song`, its id), when the page asks the server
+  for it;
+- from the pages' small beacon (`js/family-seen.js`, a same-origin POST to
+  `/api/family/seen`): an album opened in Google Photos (from Álbumes or
+  the hub's "Recuerdos"), a Navidad tab, a person's page in the tree; "alive"
+  when someone uses a page again after 5 minutes or more (a tap, a key, a
+  scroll), so a long visit counts its time; "end" when the page is hidden or
+  left. At most 120 beacons in 10 minutes a person; an app that is off
+  records nothing.
+
+Each event: the time, the person's roster id, the app, what (one of a fixed
+list), the item id when there is one (checked against its pattern; a
+Navidad tab from its fixed list), phone / tablet / desktop (worked out from
+the User-Agent, which is then dropped) and the two-letter country of
+`CF-IPCountry` when Cloudflare sends it. **Never** an IP address, the
+User-Agent, a query string, a request body or anything someone typed; never
+the dashboard's own requests, static files, `/api/ping`, a `HEAD`, the
+service worker or any other API call. The beacon sends nothing that
+identifies the device and goes nowhere but the site itself.
+
+**Files.** `DATA_DIR/_activity/<YYYY-MM-DD>.jsonl`, one per day in Pacific
+time (America/Los_Angeles), one JSON event a line, append only (folder 700,
+files 600):
+
+```
+{"t":1796500800000,"m":"p0123456789ab","a":"cancionero","k":"song","i":"s1f11c24283","d":"phone","c":"CL"}
+```
+
+Events wait in memory and are written every 3 seconds (never on a
+request's path); a failure to write is logged (at most once a minute) and
+never fails the request. A day file stops at 4 MB (the rest of that day is
+dropped, logged once); at most 5000 events wait in memory. Files older than
+400 days are deleted at start and then once a day. A line that is not a
+clean event is skipped when read. To forget everything: stop the service,
+`rm -r DATA_DIR/_activity`, start it.
+
+**Visits and time.** A visit is one person's events with no gap over 30
+minutes; its time is its last event minus its first, at least a minute
+(a one-page visit). An "end" closes an open visit but starts none. A visit
+counts on the Pacific day it started. The page says that times are
+estimates.
+
+**The page** (`actividad.html`, `js/actividad.js`, `css/actividad.css`): 7 /
+30 / 90 days or everything kept; people, visits and time; visits and people
+per day (bars and a line on one axis, a tooltip by pointer or arrow keys,
+"Ver como tabla"); the people (name and nickname, last seen, visits, time,
+apps, device), with whoever is on the roster with an email and never came
+listed as "Todavía no ha entrado" (and those with no email apart); each
+app's visits; the most opened songs, albums, people in the tree and Navidad
+tabs, titled from their own stores ("(ya no está)" when deleted). A tap on
+a person: their recent visits (60 at most), each with when, how long, the
+device, the country and what they opened. iPads that ask for the desktop
+site count as desktop.
+
 ## For developers
 
 - Code: `vps/family-site.js` (routes, people, roster and members, settings, email links, static list),
+  `vps/family-activity.js` (Actividad: the event store, visits, the dashboard's numbers) with
+  `js/family-seen.js` (the pages' beacon) and `js/actividad.js` (the dashboard),
   `vps/family-tennis.js` (Tenis: its routes, checks and file) with `js/tenis-engine.js` (its maths, shared with the page),
   `vps/family-navidad.js` (Navidad) with `js/navidad-engine.js` (ages, costume progress, lines and cues, shared with the page)
   and `js/navidad-art.js` (the costume pictures, also on the hub's card),
@@ -714,7 +805,8 @@ page is edited by admins only.
   `tests/e2e/cancionero.spec.js` (`CANCIONERO_SHOTS=<folder>` also saves screenshots),
   `tests/unit/albumes-engine.spec.js`, `tests/unit/album-cover.spec.js` (the fetcher against a stub on
   127.0.0.1), `tests/unit/family-albums-server.spec.js`, `tests/e2e/albumes.spec.js`
-  (`ALBUMES_SHOTS=<folder>`). The albums' tests never reach Google: the handler takes
+  (`ALBUMES_SHOTS=<folder>`), `tests/unit/family-activity.spec.js`, `tests/e2e/actividad.spec.js`
+  (`ACT_SHOTS=<folder>`). The albums' tests never reach Google: the handler takes
   `albumsFetch` (a fake) and the fetcher takes a `transport`.
   `tests/helpers/fake-access.js` stands in for Cloudflare Access.
 - Árbol's "who am I" (`meId()` in `js/arbol.js`): the tree's own link
