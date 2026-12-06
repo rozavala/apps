@@ -216,6 +216,20 @@
 .fam-nseg button:focus-visible { outline: 3px solid var(--fam-clay); outline-offset: 2px; }
 .fam-nseg button[disabled] { opacity: .6; }
 
+/* ---------- the songbook's card (song of the day) ---------- */
+.fam-canc {
+  display: grid; grid-template-columns: 64px 1fr 24px; align-items: center; gap: 12px;
+  padding: 12px 14px; border-radius: var(--radius); text-decoration: none; color: var(--fam-ink);
+  background: linear-gradient(160deg, #F8EEDD 0%, #FFFCF5 100%); border: 1px solid #EADCC3; box-shadow: var(--mod-shadow-sm);
+}
+.fam-canc:focus-visible { outline: 3px solid var(--fam-clay); outline-offset: 2px; }
+.fam-canc .fam-art { width: 64px; height: 64px; border-radius: 16px; display: grid; place-items: center; background: #fff; }
+.fam-canc h2 { margin: 0; font-family: var(--font-display); font-weight: 800; font-size: 1.15rem; line-height: 1.15; color: #5E3018; overflow-wrap: anywhere; }
+.fam-canc .fam-tmeta { margin: 0 0 2px; color: #A0612F; font-weight: 800; font-size: .85rem; }
+.fam-canc .fam-cline { margin: 2px 0 0; font-family: Georgia, serif; font-style: italic; color: #6A5A48; font-size: .95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fam-canc .fam-go { color: #8A4B2A; }
+.fam-canc.bday { background: linear-gradient(160deg, #FCE6DA 0%, #FFFCF5 100%); border-color: #F0C9B4; }
+
 /* ---------- admin ---------- */
 .fam-admin {
   background: #fff; border: 1px solid var(--border-subtle); border-radius: var(--radius);

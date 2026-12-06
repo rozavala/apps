@@ -11,6 +11,7 @@ on:
       - 'arbol-familiar.html'
       - 'tenis.html'
       - 'navidad.html'
+      - 'cancionero.html'
       - 'js/**'
       - 'css/**'
       - 'icons/**'

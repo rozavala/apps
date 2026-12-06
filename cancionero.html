@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Cancionero · Familia</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/zs-theme.css">
+  <link rel="stylesheet" href="css/familia.css?v=6">
+  <link rel="stylesheet" href="css/cancionero.css?v=1">
+  <meta name="theme-color" content="#8A4B2A">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="apple-touch-icon" href="icons/icon.svg">
+</head>
+<!-- The family songbook (apps.rozavala.com/cancionero.html, a catalog app of the
+     family site): see vps/family-songs.js. js/cancionero.js draws it; elsewhere it
+     only says where it belongs. The sound and the guitar chord boxes are the
+     household's own (Guitar Jam and Oído y Ritmo). -->
+<body class="fam">
+  <main class="fam-wrap cn-wrap" id="cn-root" aria-live="polite">
+    <p class="fam-loading">Cargando…</p>
+  </main>
+  <noscript><p class="fam-loading">Esta página necesita JavaScript. · This page needs JavaScript.</p></noscript>
+
+  <script src="js/auth.js?v=31"></script>
+  <script src="js/guitar-jam-audio.js?v=1"></script>
+  <script src="js/guitar-jam-art.js?v=2"></script>
+  <script src="js/oido-audio.js?v=1"></script>
+  <script src="js/cancionero-engine.js?v=1"></script>
+  <script src="js/cancionero-art.js?v=1"></script>
+  <script src="js/cancionero.js?v=1"></script>
+</body>
+</html>
