@@ -21,9 +21,8 @@
        (GET /api/family/tenis/next; the server decides when it shows);
      - the Christmas play's card, while Navidad is on and the day is at
        most 30 days off (and on the day): date, time and place, the roles
-       of the person and their kids with how far each costume is, and
-       "¿Vienes?" with a quick answer for each of them
-       (GET /api/family/navidad/next, PUT …/rsvp/<member id>);
+       of the person and their kids with how far each costume is
+       (GET /api/family/navidad/next);
      - the songbook's small card, while Cancionero is on and it has a
        song: the song of the day (the same all day), or on someone's
        birthday a song tagged "cumpleaños" (GET /api/family/cancionero/today);
@@ -51,7 +50,7 @@
     err: null,
     adminOpen: false, draft: null, msg: null, saving: false,
     mf: null, mdel: null, mmsg: null, msaving: false,
-    tenis: null, navidad: null, navBusy: false, canc: null, recu: null
+    tenis: null, navidad: null, canc: null, recu: null
   };
   var BDAY_DAYS = 30;
   var MON_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -302,32 +301,12 @@
           (prog ? '<small class="' + (r.done === r.total ? 'ok' : '') + '">' + esc(prog) + '</small>' : '') + '</span></li>';
       }).join('') + '</ul>';
     }
-    if (Array.isArray(n.rsvp) && n.rsvp.length) {
-      h += '<div class="fam-nrsvp"><p class="fam-nq">' + esc(n.rsvp.length > 1 ? T('¿Vienen?', 'Coming?') : T('¿Vienes?', 'Are you coming?')) + '</p><ul>' + n.rsvp.map(function(x) {
-        var nm = x.id === S.me.id ? T('Tú', 'You') : x.nick || String(x.name || '').trim().split(/\s+/)[0];
-        return '<li><span>' + esc(nm) + '</span><span class="fam-nseg" role="group" aria-label="' + esc(T('¿Viene ', 'Is ') + nm + T('?', ' coming?')) + '">' + [['yes', T('Sí', 'Yes')], ['maybe', T('Quizás', 'Maybe')], ['no', T('No', 'No')]].map(function(o) {
-          return '<button type="button" data-act="navrsvp" data-id="' + esc(x.id) + '" data-v="' + o[0] + '" aria-pressed="' + (x.status === o[0]) + '"' + (S.navBusy ? ' disabled' : '') + '>' + esc(o[1]) + '</button>';
-        }).join('') + '</span></li>';
-      }).join('') + '</ul></div>';
-    }
     return h + '</div></section>';
   }
   function loadNavidad() {
     var on = S.cfg && S.cfg.apps.some(function(a) { return a.id === 'navidad' && a.enabled; });
     if (!on) { S.navidad = null; return; }
     api('GET', '/api/family/navidad/next').then(function(d) { S.navidad = d && typeof d === 'object' ? d : null; render(); }, function() {});
-  }
-  function navRsvp(id, v) {
-    var n = S.navidad;
-    if (!n || S.navBusy) return;
-    var cur = (n.rsvp || []).filter(function(x) { return x.id === id; })[0];
-    S.navBusy = true; render();
-    api('PUT', '/api/family/navidad/' + encodeURIComponent(n.id) + '/rsvp/' + encodeURIComponent(id), { status: cur && cur.status === v ? null : v }).then(function() {
-      return api('GET', '/api/family/navidad/next');
-    }).then(function(d) {
-      S.navBusy = false; S.navidad = d; render();
-      var b = root.querySelector('[data-act="navrsvp"][data-id="' + id + '"][data-v="' + v + '"]'); if (b) b.focus();
-    }, function() { S.navBusy = false; render(); });
   }
 
   // ---------------------------------------------------------------
@@ -660,7 +639,6 @@
     else if (act === 'mdel') { S.mf = null; S.mmsg = null; S.mdel = el.getAttribute('data-id'); render(); }
     else if (act === 'mdelno') { S.mdel = null; render(); }
     else if (act === 'mdelok') removeMember(el.getAttribute('data-id'));
-    else if (act === 'navrsvp') navRsvp(el.getAttribute('data-id'), el.getAttribute('data-v'));
   });
   root.addEventListener('input', function(ev) {
     var t = ev.target, D = S.draft;

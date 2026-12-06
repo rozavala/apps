@@ -17,8 +17,8 @@
      - Ensayar: one line at a time, the cue (the line before, and who
        says it) in big type, their own line hidden until "Ver mi línea",
        and the cue read aloud in Spanish when the device can;
-     - El día: date, time, place, the program, who comes (sí / no /
-       quizás, for yourself and your kids) and who brings what;
+     - El día: date, time, place, the program and who brings what
+       (everyone has already said they are coming, so there is no RSVP);
      - Ajustes (admins): the day's details and program. Admins also add,
        edit, move and remove roles and script lines in place.
    Spanish first, English with one tap (saved with the person). Light,
@@ -61,7 +61,6 @@
     return T(w[0] + ' ' + x.getUTCDate() + ' de ' + m[0], w[1] + ', ' + m[1] + ' ' + x.getUTCDate());
   }
   var TYPE = { scene: ['Escena', 'Scene'], stage: ['Indicación', 'Stage direction'], line: ['Línea', 'Line'], song: ['Canción', 'Song'] };
-  var RSVP = { yes: ['Sí', 'Yes'], no: ['No', 'No'], maybe: ['Quizás', 'Maybe'] };
   function groupName(id) { for (var i = 0; i < E.GROUPS.length; i++) if (E.GROUPS[i].id === id) return W(E.GROUPS[i]); return id; }
   function artName(id) { for (var i = 0; i < E.ARTS.length; i++) if (E.ARTS[i].id === id) return W(E.ARTS[i]); return id; }
 
@@ -538,12 +537,6 @@
   // ---------------------------------------------------------------
   // El día
   // ---------------------------------------------------------------
-  function rsvpButtons(id, cur) {
-    return '<span class="nav-seg" role="group" aria-label="' + esc(T('¿Viene?', 'Coming?')) + '">' + ['yes', 'maybe', 'no'].map(function (s) {
-      return '<button type="button" data-act="rsvp" data-id="' + esc(id) + '" data-v="' + s + '" aria-pressed="' + (cur === s) + '">' + esc(W({ es: RSVP[s][0], en: RSVP[s][1] })) + '</button>';
-    }).join('') + '</span>';
-  }
-
   function pageDay() {
     var v = V(), s = v.settings, h = '';
     h += '<section class="fam-sec nav-info"><dl>' +
@@ -555,30 +548,6 @@
         return '<li><b>' + esc(p.time || '') + '</b><span>' + esc(p.text) + '</span></li>';
       }).join('') + '</ol>';
     } else if (v.admin) h += '<p class="fam-note">' + esc(T('Agrega el programa del día en «Ajustes».', 'Add the day\'s program under "Settings".')) + '</p>';
-    h += '</section>';
-
-    // RSVP
-    var ms = mine();
-    h += '<section class="fam-sec nav-rsvp" aria-labelledby="nav-rsvp-h"><h2 class="fam-h2" id="nav-rsvp-h">' + esc(T('¿Quién viene?', 'Who is coming?')) + '</h2>';
-    if (ms.length) {
-      h += '<ul class="nav-rlist mine">' + ms.map(function (p) {
-        return '<li><b>' + esc(p.id === v.me ? T('Tú', 'You') + ' (' + callName(p) + ')' : nameAge(p)) + '</b>' + rsvpButtons(p.id, v.rsvp[p.id] || null) + '</li>';
-      }).join('') + '</ul>';
-    }
-    var by = { yes: [], maybe: [], no: [], none: [] };
-    v.people.forEach(function (p) { (by[v.rsvp[p.id]] || by.none).push(p); });
-    h += '<div class="nav-counts">' + [['yes', T('Sí', 'Yes')], ['maybe', T('Quizás', 'Maybe')], ['no', T('No', 'No')], ['none', T('Sin responder', 'No answer')]].map(function (x) {
-      return '<span class="nav-cnt ' + x[0] + '"><strong>' + by[x[0]].length + '</strong> ' + esc(x[1]) + '</span>';
-    }).join('') + '</div>';
-    [['yes', T('Vienen', 'Coming')], ['maybe', T('Quizás', 'Maybe')], ['no', T('No vienen', 'Not coming')], ['none', T('Todavía no responden', 'Not answered yet')]].forEach(function (x) {
-      var list = by[x[0]];
-      if (!list.length) return;
-      if (v.admin) {
-        h += '<details class="nav-rall"><summary><b>' + esc(x[1]) + '</b> (' + list.length + ')</summary><ul class="nav-rlist">' + list.map(function (p) {
-          return '<li><span>' + esc(p.name + nickTag(p)) + '</span>' + rsvpButtons(p.id, v.rsvp[p.id] || null) + '</li>';
-        }).join('') + '</ul></details>';
-      } else h += '<p class="nav-rnames"><b>' + esc(x[1]) + ':</b> ' + esc(list.map(function (p) { return p.name; }).join(', ')) + '</p>';
-    });
     h += '</section>';
 
     // Who brings what
@@ -843,11 +812,6 @@
       return;
     }
     // the day
-    if (a === 'rsvp') {
-      var cur = V().rsvp[id] || null, val = el.getAttribute('data-v');
-      act('PUT', edUrl('/rsvp/' + encodeURIComponent(id)), { status: cur === val ? null : val }).then(function () { refocus('[data-act="rsvp"][data-id="' + id + '"][data-v="' + val + '"]'); }, noop);
-      return;
-    }
     if (a === 'claim') { act('PUT', edUrl('/bring/' + encodeURIComponent(id)), { claim: true }, T('¡Gracias! Lo llevas tú.', 'Thanks! You bring it.')).catch(noop); return; }
     if (a === 'release') { act('PUT', edUrl('/bring/' + encodeURIComponent(id)), { claim: false }, T('Quedó libre.', 'It is free again.')).catch(noop); return; }
     if (a === 'bdel') { act('DELETE', edUrl('/bring/' + encodeURIComponent(id)), undefined, T('Quitado de la lista.', 'Removed from the list.')).catch(noop); return; }

@@ -15,7 +15,6 @@
          costume:  { <role id>: { items: { <item id>: 'falta' | 'closet' | 'listo' }, note, at, by } },
          script:   [{ id, type: 'scene' | 'stage' | 'line' | 'song',
                       roles: [role ids], groups: [group ids], label, text, lyrics }],
-         rsvp:     { <member id>: { status: 'yes' | 'no' | 'maybe', at, by } },
          bring:    [{ id, text, note, by: <member id> | null, owner: <member id> | null }],
          updatedAt }
      DATA_DIR/.history/_navidad/<year>/   the copy each write replaced (the last 30)
@@ -42,8 +41,7 @@
 
    Who may do what (all of it only while the app is turned on):
      - everyone signed in reads everything;
-     - a person answers the RSVP for themselves and their own kids, and
-       ticks the costume checklist and note of the roles played by
+     - a person ticks the costume checklist and note of the roles played by
        themselves or their own kids (vps/family-kin.js: tree parents; a
        kid is under 18 on the day or does not sign in);
      - a person claims a bring item for themselves ("Lo llevo yo") or
@@ -64,7 +62,6 @@ const kin = require('./family-kin.js');
 const EDITION = /^20\d{2}$/;
 const MEMBER_ID = /^p[a-f0-9]{12}$/;
 const ITEM_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$/;
-const STATUS = ['yes', 'no', 'maybe'];
 const TICK = ['falta', 'closet', 'listo'];
 const GROUP_IDS = E.GROUPS.map(g => g.id);
 const ART_IDS = E.ARTS.map(a => a.id);
@@ -253,7 +250,7 @@ function normalize(ed, d) {
     settings.program = st.program.filter(x => isPlainObject(x) && cleanText(x.text, LIMITS.progText))
       .slice(0, LIMITS.program).map(x => ({ time: E.validTime(x.time) ? x.time : '', text: cleanText(x.text, LIMITS.progText) }));
   }
-  const doc = { v: 1, id: ed, settings, roles: [], costume: {}, script: [], rsvp: {}, bring: [], updatedAt: str(d.updatedAt) ? d.updatedAt : '' };
+  const doc = { v: 1, id: ed, settings, roles: [], costume: {}, script: [], bring: [], updatedAt: str(d.updatedAt) ? d.updatedAt : '' };
 
   const roleIds = new Set();
   for (const r of Array.isArray(d.roles) ? d.roles : []) {
@@ -308,14 +305,6 @@ function normalize(ed, d) {
     });
   }
 
-  if (isPlainObject(d.rsvp)) {
-    for (const id of Object.keys(d.rsvp)) {
-      const x = d.rsvp[id];
-      if (!MEMBER_ID.test(id) || !isPlainObject(x) || !STATUS.includes(x.status)) continue;
-      doc.rsvp[id] = { status: x.status, at: str(x.at) ? x.at : '', by: str(x.by) ? x.by : '' };
-    }
-  }
-
   const bringIds = new Set();
   for (const b of Array.isArray(d.bring) ? d.bring : []) {
     if (doc.bring.length >= LIMITS.bring) break;
@@ -333,7 +322,7 @@ function normalize(ed, d) {
 }
 
 function newDoc(ed, settings) {
-  return { v: 1, id: ed, settings, roles: [], costume: {}, script: [], rsvp: {}, bring: [], updatedAt: '' };
+  return { v: 1, id: ed, settings, roles: [], costume: {}, script: [], bring: [], updatedAt: '' };
 }
 
 // ---------------------------------------------------------------
@@ -389,11 +378,9 @@ function create(deps) {
       list.push(o);
     }
     list.sort((x, y) => x.name.localeCompare(y.name, 'es'));
-    const rsvp = {};
-    for (const id of Object.keys(doc.rsvp)) if (ps.has(id)) rsvp[id] = doc.rsvp[id].status;
     return {
       id: doc.id, admin, me: me.id, settings: doc.settings, roles,
-      costume: doc.costume, script: doc.script, rsvp,
+      costume: doc.costume, script: doc.script,
       bring: doc.bring.map(b => Object.assign({}, b, { mine: b.by === me.id, own: b.owner === me.id })),
       people: list
     };
@@ -416,11 +403,9 @@ function create(deps) {
       return Object.assign({ id: r.id, name: r.name, art: r.art, group: r.group, member: r.member, who: who.name, age: shownAge(who), done: p.done, total: p.total },
         who.nick ? { nick: who.nick } : {});
     });
-    const ids = [...mine].sort((a, b) => (a === me.id ? -1 : b === me.id ? 1 : ps.get(a).name.localeCompare(ps.get(b).name, 'es')));
     return {
       show: true, id: doc.id, title: s.title, date: s.date, time: s.time, place: s.place, left,
-      roles,
-      rsvp: ids.map(id => Object.assign({ id, name: ps.get(id).name, status: doc.rsvp[id] ? doc.rsvp[id].status : null }, ps.get(id).nick ? { nick: ps.get(id).nick } : {}))
+      roles
     };
   }
 
@@ -454,7 +439,6 @@ function create(deps) {
       roles: { n: [2, 3], methods: ['POST', 'PUT', 'DELETE'], admin: true },
       script: { n: [2, 3], methods: ['POST', 'PUT', 'DELETE'], admin: true },
       costume: { n: [3], methods: ['PUT'], admin: false },
-      rsvp: { n: [3], methods: ['PUT'], admin: false },
       bring: { n: [2, 3], methods: ['POST', 'PUT', 'DELETE'], admin: false }
     };
     const rt = Object.prototype.hasOwnProperty.call(routes, what) ? routes[what] : null;
@@ -588,15 +572,6 @@ function create(deps) {
       c.at = new Date().toISOString(); c.by = me.id;
       doc.costume[id] = c;
       return done('a costume ticked');
-    }
-
-    if (what === 'rsvp') {
-      if (!MEMBER_ID.test(id || '') || !ps.has(id)) return send(res, 404, { error: 'no such member' });
-      if (!me.isAdmin && !mine.has(id)) return send(res, 403, { error: 'only for yourself or your kids' });
-      if (body.status === null) delete doc.rsvp[id];
-      else if (STATUS.includes(body.status)) doc.rsvp[id] = { status: body.status, at: new Date().toISOString(), by: me.id };
-      else return send(res, 400, { error: 'status is yes, no, maybe or null' });
-      return done('an answer');
     }
 
     if (what === 'bring') {
