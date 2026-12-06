@@ -18,8 +18,16 @@
                      English or Spanish chord names (kept per person on this
                      device), the chords' guitar boxes and piano keys (tap to
                      hear), "Tocar acordes" at a tempo (strum 4/4, tango 2/4
-                     marcato, vals 3/4), the melody on a staff, recordings,
-                     "Modo atril" (big type, slow auto-scroll), print
+                     marcato, vals 3/4; a song tagged tango or vals starts in
+                     its rhythm), the melody on a staff, recordings,
+                     "Modo atril" (big type, slow auto-scroll), print. A poem
+                     is read aloud line by line by the device's voice
+                     ("Leer en voz alta", speechSynthesis). While chords play
+                     or a poem is read, a bar at the bottom pauses, goes on
+                     and stops; the page follows the lyrics until the reader
+                     scrolls by hand ("Seguir la letra" brings it back). An
+                     iPhone in silent mode still plays (audioSession
+                     "playback", or a silent <audio> on older iOS).
      #/s/<id>/editar, #/nueva   the editor, with a live preview
    A song may link to its Google Photos album ("Ver fotos en Google Fotos",
    a new tab); the link is checked and cleaned as in Álbumes
@@ -104,7 +112,7 @@
   // What this reader chose, on this device (per person)
   // ---------------------------------------------------------------
   var PREF_KEY = null;
-  var P = { songs: {}, acc: 'auto', notation: 'auto', inst: 'guitar', mode: 'chords', size: 24, speed: 22, pattern: 'rasgueo', bars: 1, names: false };
+  var P = { songs: {}, acc: 'auto', notation: 'auto', inst: 'guitar', mode: 'chords', size: 24, speed: 22, pattern: 'rasgueo', bars: 1, names: false, rate: 0.9 };
   function loadPrefs() {
     try {
       var raw = localStorage.getItem(PREF_KEY);
@@ -120,6 +128,7 @@
         if (['rasgueo', 'tango', 'vals'].indexOf(d.pattern) >= 0) P.pattern = d.pattern;
         if ([1, 2, 4].indexOf(d.bars) >= 0) P.bars = d.bars;
         P.names = !!d.names;
+        if (d.rate === 0.75 || d.rate === 0.9) P.rate = d.rate;
       }
     } catch (e) {}
   }
@@ -127,12 +136,21 @@
   function sp() {
     var id = S.song && S.song.id;
     var o = id && P.songs[id] || {};
-    return { t: o.t | 0, capo: o.capo | 0, bpm: o.bpm | 0 };
+    return { t: o.t | 0, capo: o.capo | 0, bpm: o.bpm | 0, pat: PATTERNS[o.pat] ? o.pat : '' };
+  }
+  // The rhythm: the one picked for this song, else what its tags say (a tango, a waltz), else the last one picked.
+  function patFor() {
+    var p = sp().pat;
+    if (p) return p;
+    var tags = S.song ? S.song.tags.map(E.fold) : [];
+    if (tags.indexOf('tango') >= 0) return 'tango';
+    if (tags.indexOf('vals') >= 0) return 'vals';
+    return P.pattern;
   }
   function setSp(k, v) {
     var id = S.song.id, o = P.songs[id] || {};
     o[k] = v;
-    if (!o.t && !o.capo && !o.bpm) delete P.songs[id]; else P.songs[id] = o;
+    if (!o.t && !o.capo && !o.bpm && !o.pat) delete P.songs[id]; else P.songs[id] = o;
     savePrefs();
   }
 
@@ -166,7 +184,28 @@
   // ---------------------------------------------------------------
   // Sound
   // ---------------------------------------------------------------
-  function unlock() { try { if (GA) GA.unlock(); } catch (e) {} try { if (PA) PA.unlock(); } catch (e) {} }
+  function unlock() {
+    // an iPhone in silent mode mutes web sound but not videos: ask for "playback" like a music app
+    try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch (e) {}
+    try { if (GA) GA.unlock(); } catch (e) {} try { if (PA) PA.unlock(); } catch (e) {}
+  }
+  // Older iPhones (before iOS 17) have no audioSession: a silent sound playing in an <audio>
+  // element does the same while the chords play.
+  var hush = null;
+  function silentSession(on) {
+    if (navigator.audioSession) return;
+    if (!/iP(hone|ad|od)|Macintosh/.test(navigator.userAgent || '') || !('ontouchend' in document)) return;
+    try {
+      if (!hush && on) {
+        var n = 8000, b = new ArrayBuffer(44 + n * 2), d = new DataView(b), w = function (o, t) { for (var i = 0; i < t.length; i++) d.setUint8(o + i, t.charCodeAt(i)); };
+        w(0, 'RIFF'); d.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true);
+        d.setUint32(24, 8000, true); d.setUint32(28, 16000, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); w(36, 'data'); d.setUint32(40, n * 2, true);
+        hush = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' })));
+        hush.loop = true; hush.setAttribute('playsinline', '');
+      }
+      if (hush) { if (on) { var pr = hush.play(); if (pr && pr.catch) pr.catch(function () {}); } else hush.pause(); }
+    } catch (e) {}
+  }
   function shapeFor(text) {
     var ch = E.parseChord(text);
     if (!ch) return null;
@@ -218,23 +257,31 @@
       notes.forEach(function (m) { PA.piano(m, when, dur, vel * 0.75); });
     }
   }
-  function playStart() {
+  function playingAt() { var st = S.play; return st ? Math.max(0, st.paused ? st.i : st.cur) : -1; }
+  function playStart(from) {
     if (!S.parsed || !S.parsed.sequence.length) return;
+    readStop();
     unlock();
     var inst = P.inst === 'guitar' && GA ? 'guitar' : PA ? 'piano' : null;
     if (!inst) return;
-    var pat = PATTERNS[P.pattern], bpm = playBpm(), beat = 60 / bpm;
+    var pat = PATTERNS[patFor()], bpm = playBpm(), beat = 60 / bpm;
     var clock = inst === 'guitar' ? GA : PA;
     if (inst === 'guitar') GA.init(); else PA.ensure();
+    silentSession(true);
     var seq = S.parsed.sequence.slice();
     var t0 = clock.now() + 0.15;
     // a bar of clicks to count in
     for (var c = 0; c < pat.beats; c++) {
       if (inst === 'guitar') GA.click(t0 + c * beat, c === 0); else PA.block(t0 + c * beat, c === 0);
     }
-    var start = t0 + pat.beats * beat;
-    var st = { inst: inst, seq: seq, i: 0, bar: 0, next: start, beat: beat, pat: pat, timers: [], clock: clock, on: true, cur: -1 };
-    S.play = st;
+    var i0 = from > 0 && from < seq.length ? from : 0;
+    var st = { inst: inst, seq: seq, i: i0, bar: 0, next: t0 + pat.beats * beat, beat: beat, pat: pat, timers: [], clock: clock, on: true, paused: false, cur: -1 };
+    S.play = st; S.follow = true;
+    schedule(st);
+    renderPlayer(); renderDock();
+  }
+  function schedule(st) {
+    var seq = st.seq, pat = st.pat, beat = st.beat, clock = st.clock, inst = st.inst;
     function tick() {
       if (S.play !== st || !st.on) return;
       var now = clock.now();
@@ -242,33 +289,57 @@
         var at = st.next, text = seq[st.i], idx = st.i;
         pat.ev.forEach(function (e) { stroke(inst, text, e[1], at + e[0] * beat, e[2], pat.short, beat); });
         (function (k, t) {
-          st.timers.push(setTimeout(function () { if (S.play === st) { st.cur = k; showPlaying(); } }, Math.max(0, (t - clock.now()) * 1000)));
+          st.timers.push(setTimeout(function () { if (S.play === st && st.on) { st.cur = k; showPlaying(); } }, Math.max(0, (t - clock.now()) * 1000)));
         })(idx, at);
         st.next += pat.beats * beat;
         st.bar++;
         if (st.bar >= P.bars) { st.bar = 0; st.i++; }
       }
       if (st.i >= seq.length) {
-        st.timers.push(setTimeout(function () { if (S.play === st) playStop(); }, Math.max(0, (st.next - clock.now()) * 1000)));
+        st.timers.push(setTimeout(function () { if (S.play === st && st.on) playStop(); }, Math.max(0, (st.next - clock.now()) * 1000)));
         return;
       }
       st.timer = setTimeout(tick, 60);
     }
     tick();
-    renderPlayer();
+  }
+  function hushNow(st) {
+    clearTimeout(st.timer);
+    st.timers.forEach(clearTimeout);
+    st.timers = [];
+    try { if (st.inst === 'guitar') { GA.cancelScheduled(); GA.mute(); } else PA.stop(); } catch (e) {}
+  }
+  // Pause: the sound stops; "Seguir" goes on from the chord that was playing.
+  function playPause() {
+    var st = S.play;
+    if (!st || st.paused) return;
+    st.on = false; st.paused = true;
+    hushNow(st);
+    st.i = Math.max(0, st.cur); st.bar = 0;
+    silentSession(false);
+    renderPlayer(); renderDock();
+  }
+  function playResume() {
+    var st = S.play;
+    if (!st || !st.paused) return;
+    unlock(); silentSession(true);
+    st.on = true; st.paused = false;
+    st.next = st.clock.now() + 0.25;
+    S.follow = true;
+    schedule(st);
+    renderPlayer(); renderDock();
   }
   function playStop() {
     var st = S.play;
     if (!st) return;
     st.on = false;
-    clearTimeout(st.timer);
-    st.timers.forEach(clearTimeout);
-    try { if (st.inst === 'guitar') { GA.cancelScheduled(); GA.mute(); } else PA.stop(); } catch (e) {}
+    hushNow(st);
     S.play = null;
+    silentSession(false);
     showPlaying();
-    renderPlayer();
+    renderPlayer(); renderDock();
   }
-  function playBpm() { return sp().bpm || (S.parsed && S.parsed.meta.tempo) || PATTERNS[P.pattern].bpm; }
+  function playBpm() { return sp().bpm || (S.parsed && S.parsed.meta.tempo) || PATTERNS[patFor()].bpm; }
 
   // ---------------------------------------------------------------
   // Drawing a song's text
@@ -292,7 +363,7 @@
   // The song's text as HTML. seq: chord cells are numbered in playing order (data-seq).
   function songHtml(parsed, o) {
     o = o || {};
-    var withChords = !o.lyricsOnly && parsed.hasChords, n = 0, lastChorusLen = 0, h = '';
+    var withChords = !o.lyricsOnly && parsed.hasChords, n = 0, ln = 0, lastChorusLen = 0, h = '';
     parsed.sections.forEach(function (sec) {
       if (sec.kind === 'ref') {
         h += '<div class="cn-sec ref" data-seq-from="' + n + '" data-seq-to="' + (n + lastChorusLen - 1) + '"><p class="cn-label">' + esc(sec.label || T('Estribillo', 'Chorus')) + ' <span>' + esc(T('(otra vez)', '(again)')) + '</span></p></div>';
@@ -318,11 +389,11 @@
           return;
         }
         if (!withChords || !l.parts.some(function (p) { return p.c; })) {
-          h += '<p class="cn-line cn-plain">' + esc(l.parts.map(function (p) { return p.t; }).join('').replace(/\s+/g, ' ').trim()) + '</p>';
+          h += '<p class="cn-line cn-plain" data-ln="' + (ln++) + '">' + esc(l.parts.map(function (p) { return p.t; }).join('').replace(/\s+/g, ' ').trim()) + '</p>';
           l.parts.forEach(function (p) { if (p.c && E.parseChord(p.c)) n++; });
           return;
         }
-        h += '<p class="cn-line">' + cellsOf(l.parts).map(function (g) {
+        h += '<p class="cn-line" data-ln="' + (ln++) + '">' + cellsOf(l.parts).map(function (g) {
           return '<span class="cn-w">' + g.map(function (c, gi) {
             var top = '';
             if (c.c) {
@@ -491,17 +562,66 @@
       '<button type="button" data-act="inst" data-v="guitar" aria-pressed="' + (P.inst === 'guitar') + '">' + A.icon.guitar + '<span>' + esc(T('Guitarra', 'Guitar')) + '</span></button>' +
       '<button type="button" data-act="inst" data-v="piano" aria-pressed="' + (P.inst === 'piano') + '">' + A.icon.piano + '<span>' + esc(T('Piano', 'Piano')) + '</span></button></div>' +
       '<label class="cn-sel"><span class="cn-sr">' + esc(T('Ritmo', 'Rhythm')) + '</span><select data-act="pattern" id="cn-pattern">' + Object.keys(PATTERNS).map(function (k) {
-        return '<option value="' + k + '"' + (P.pattern === k ? ' selected' : '') + '>' + esc(T(PATTERNS[k].es, PATTERNS[k].en)) + '</option>';
+        return '<option value="' + k + '"' + (patFor() === k ? ' selected' : '') + '>' + esc(T(PATTERNS[k].es, PATTERNS[k].en)) + '</option>';
       }).join('') + '</select></label>' +
       '<label class="cn-sel"><span class="cn-sr">' + esc(T('Compases por acorde', 'Bars per chord')) + '</span><select data-act="bars" id="cn-bars">' + [1, 2, 4].map(function (b) {
         return '<option value="' + b + '"' + (P.bars === b ? ' selected' : '') + '>' + esc(b === 1 ? T('1 compás por acorde', '1 bar a chord') : T(b + ' compases por acorde', b + ' bars a chord')) + '</option>';
       }).join('') + '</select></label></div>' +
       '<div class="cn-prow"><label class="cn-tempo" for="cn-bpm"><span>' + esc(T('Tempo', 'Tempo')) + '</span><input id="cn-bpm" type="range" min="40" max="200" step="2" value="' + bpm + '" data-act="bpm"><output id="cn-bpm-out">' + bpm + '</output></label>' +
-      (st ? '<button type="button" class="fam-btn" data-act="pstop">' + A.icon.stop + '<span>' + esc(T('Parar', 'Stop')) + '</span></button>'
+      (st ? (st.paused ? '<button type="button" class="fam-btn" data-act="dresume">' + A.icon.play + '<span>' + esc(T('Seguir', 'Resume')) + '</span></button>'
+          : '<button type="button" class="fam-btn" data-act="dpause">' + A.icon.pause + '<span>' + esc(T('Pausa', 'Pause')) + '</span></button>') +
+          '<button type="button" class="fam-btn ghost" data-act="pstop">' + A.icon.stop + '<span>' + esc(T('Parar', 'Stop')) + '</span></button>'
         : '<button type="button" class="fam-btn" data-act="pstart">' + A.icon.play + '<span>' + esc(T('Tocar', 'Play')) + '</span></button>') + '</div>' +
       '<div class="cn-now" aria-live="polite">' + (cur ? '<b>' + esc(shown(cur)) + '</b>' + (nxt ? '<span>' + esc(T('luego ', 'then ') + shown(nxt)) + '</span>' : '') : st ? '<span>' + esc(T('Cuenta…', 'Count-in…')) + '</span>' : '') + '</div></section>';
   }
   function renderPlayer() { var el = document.getElementById('cn-player'); if (el) el.outerHTML = playerHtml(); }
+  // Keep what is playing (or being read) in view, in the page or in the music stand,
+  // unless the reader scrolled away (S.follow false until "Seguir la letra").
+  function bringIntoView(el) {
+    if (!el || !el.getBoundingClientRect) return;
+    var pg = S.atril ? document.getElementById('cn-apage') : null;
+    var rc = el.getBoundingClientRect(), top = pg ? pg.getBoundingClientRect().top : 0;
+    var bottom = window.innerHeight - (document.getElementById('cn-dock') ? 110 : 60);
+    if (rc.top < top + 90 || rc.bottom > bottom) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  function followAgain() {
+    S.follow = true;
+    var box = S.atril ? document.getElementById('cn-atril') : root;
+    var el = box && box.querySelector('.cn-ch.now, .cn-sec.ref.now, .cn-line.reading');
+    if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    renderDock();
+  }
+  // The bar at the bottom of the screen while something plays: pause, go on, stop, back to the lyrics.
+  function dockHtml() {
+    var st = S.play, r = S.read;
+    if (!st && !r) return '';
+    var paused = st ? st.paused : r.paused, h = '<div class="cn-dock cn-noprint" id="cn-dock" role="region" aria-label="' + esc(T('Reproducción', 'Playback')) + '"><div class="cn-dnow" aria-hidden="true">';
+    if (st) {
+      var k = st.paused ? st.i : st.cur, cur = k >= 0 ? st.seq[k] : null, nxt = k >= 0 ? st.seq[k + 1] : null;
+      h += cur ? '<b>' + esc(shown(cur)) + '</b>' + (nxt ? '<span>' + esc(T('luego ', 'then ') + shown(nxt)) + '</span>' : '') : '<span>' + esc(T('Cuenta…', 'Count-in…')) + '</span>';
+    } else {
+      h += '<span>' + esc(T('Verso ', 'Line ') + (r.i + 1) + T(' de ', ' of ') + r.n) + '</span>';
+    }
+    h += '</div><div class="cn-dbtns">' +
+      (paused ? '<button type="button" class="fam-btn small" data-act="dresume">' + A.icon.play + '<span>' + esc(T('Seguir', 'Resume')) + '</span></button>'
+        : '<button type="button" class="fam-btn small" data-act="dpause">' + A.icon.pause + '<span>' + esc(T('Pausa', 'Pause')) + '</span></button>') +
+      '<button type="button" class="fam-btn small ghost" data-act="dstop">' + A.icon.stop + '<span>' + esc(T('Parar', 'Stop')) + '</span></button>' +
+      (!S.follow && !paused ? '<button type="button" class="fam-btn small ghost" data-act="dfollow">' + esc(T('Seguir la letra', 'Follow the lyrics')) + '</button>' : '') +
+      '</div></div>';
+    return h;
+  }
+  function renderDock() {
+    var html = dockHtml(), old = document.getElementById('cn-dock');
+    var focused = old && old.contains(document.activeElement) ? document.activeElement.getAttribute('data-act') : null;
+    if (!html) { if (old) old.remove(); document.documentElement.classList.remove('cn-dock-on'); return; }
+    if (old) { if (old.outerHTML === html) return; old.outerHTML = html; } else document.body.insertAdjacentHTML('beforeend', html);
+    document.documentElement.classList.add('cn-dock-on');
+    if (focused) {
+      var swap = { dpause: 'dresume', dresume: 'dpause' };
+      var b = document.querySelector('#cn-dock [data-act="' + focused + '"]') || document.querySelector('#cn-dock [data-act="' + (swap[focused] || 'dstop') + '"]');
+      if (b) b.focus();
+    }
+  }
   function showPlaying() {
     var on = document.querySelectorAll('.cn-ch.now, .cn-sec.now');
     for (var i = 0; i < on.length; i++) on[i].classList.remove('now');
@@ -515,17 +635,112 @@
       }
       if (el) {
         el.classList.add('now');
-        if (!S.atril && el.getBoundingClientRect) {
-          var rc = el.getBoundingClientRect();
-          if (rc.top < 120 || rc.bottom > window.innerHeight - 60) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        }
+        if (S.follow) bringIntoView(el);
       }
     }
+    renderDock();
     var now = root.querySelector('.cn-now');
     if (now) {
       var cur = st && st.cur >= 0 ? st.seq[st.cur] : null, nxt = st && st.cur >= 0 ? st.seq[st.cur + 1] : null;
       now.innerHTML = cur ? '<b>' + esc(shown(cur)) + '</b>' + (nxt ? '<span>' + esc(T('luego ', 'then ') + shown(nxt)) + '</span>' : '') : st ? '<span>' + esc(T('Cuenta…', 'Count-in…')) + '</span>' : '';
     }
+  }
+
+  // ---- a poem read aloud by the device's voice, line by line ----
+  var SY = typeof window.speechSynthesis !== 'undefined' && typeof window.SpeechSynthesisUtterance !== 'undefined' ? window.speechSynthesis : null;
+  function canRead() { return !!(SY && S.song && S.song.kind === 'poema' && S.parsed && S.parsed.sections.some(function (sec) { return sec.lines && sec.lines.some(function (l) { return l.type === 'lyrics' && l.parts.some(function (p) { return p.t.trim(); }); }); })); }
+  function spanishVoice() {
+    var vs = [];
+    try { vs = SY.getVoices() || []; } catch (e) {}
+    var pick = function (re) { for (var i = 0; i < vs.length; i++) if (re.test(vs[i].lang)) return vs[i]; return null; };
+    return pick(/^es[-_]CL/i) || pick(/^es[-_](419|US|MX|AR|CO)/i) || pick(/^es[-_]ES/i) || pick(/^es\b/i);
+  }
+  function readerHtml() {
+    if (!canRead()) return '';
+    var r = S.read;
+    return '<section class="fam-sec cn-reader cn-noprint" id="cn-reader" aria-labelledby="cn-read-h"><h2 class="fam-h2" id="cn-read-h">' + esc(T('Escuchar el poema', 'Hear the poem')) + '</h2>' +
+      '<p class="fam-note">' + esc(T('La voz del teléfono o del computador lo lee verso a verso, y la letra lo sigue.', 'The phone\'s or computer\'s voice reads it line by line, and the text follows.')) + '</p>' +
+      '<div class="cn-prow"><div class="cn-seg" role="group" aria-label="' + esc(T('Velocidad', 'Speed')) + '">' +
+      '<button type="button" data-act="rrate" data-v="0.9" aria-pressed="' + (P.rate !== 0.75) + '">' + esc(T('Normal', 'Normal')) + '</button>' +
+      '<button type="button" data-act="rrate" data-v="0.75" aria-pressed="' + (P.rate === 0.75) + '">' + esc(T('Lento', 'Slow')) + '</button></div>' +
+      (r ? (r.paused ? '<button type="button" class="fam-btn" data-act="rresume">' + A.icon.play + '<span>' + esc(T('Seguir', 'Resume')) + '</span></button>'
+          : '<button type="button" class="fam-btn" data-act="rpause">' + A.icon.pause + '<span>' + esc(T('Pausa', 'Pause')) + '</span></button>') +
+          '<button type="button" class="fam-btn ghost" data-act="rstop">' + A.icon.stop + '<span>' + esc(T('Parar', 'Stop')) + '</span></button>'
+        : '<button type="button" class="fam-btn" data-act="rstart">' + A.icon.play + '<span>' + esc(T('Leer en voz alta', 'Read aloud')) + '</span></button>') + '</div></section>';
+  }
+  function renderReader() { var el = document.getElementById('cn-reader'); if (el) el.outerHTML = readerHtml(); }
+  function readLines() {
+    return [].slice.call(root.querySelectorAll('#cn-lyrics .cn-line[data-ln]')).map(function (el) {
+      var c = el.cloneNode(true), b = c.querySelectorAll('.cn-ch, .cn-ann');
+      for (var i = 0; i < b.length; i++) b[i].remove();
+      return { ln: el.getAttribute('data-ln'), text: c.textContent.replace(/\s+/g, ' ').trim(), stanzaEnd: !!(el.nextElementSibling && el.nextElementSibling.classList.contains('cn-gap')) };
+    }).filter(function (x) { return x.text; });
+  }
+  function showReading() {
+    var on = document.querySelectorAll('.cn-line.reading');
+    for (var i = 0; i < on.length; i++) on[i].classList.remove('reading');
+    var r = S.read;
+    if (r && r.lines[r.i]) {
+      var els = document.querySelectorAll('.cn-line[data-ln="' + r.lines[r.i].ln + '"]'), mine = null;
+      for (var j = 0; j < els.length; j++) { els[j].classList.add('reading'); if (S.atril ? els[j].closest('#cn-atril') : !els[j].closest('#cn-atril')) mine = els[j]; }
+      if (S.follow && mine) bringIntoView(mine);
+    }
+    renderDock();
+  }
+  function speakLine(r) {
+    if (S.read !== r || !r.on) return;
+    if (r.i >= r.lines.length) { readStop(); return; }
+    var line = r.lines[r.i], u = new SpeechSynthesisUtterance(line.text), v = spanishVoice();
+    u.lang = v ? v.lang : 'es-CL';
+    if (v) u.voice = v;
+    u.rate = P.rate === 0.75 ? 0.75 : 0.9;
+    var token = r.token = (r.token || 0) + 1;
+    u.onend = function () {
+      if (S.read !== r || !r.on || r.token !== token) return;
+      r.i++;
+      showReading();
+      r.timer = setTimeout(function () { speakLine(r); }, line.stanzaEnd ? 700 : 180);
+    };
+    u.onerror = function () { if (S.read === r && r.on && r.token === token) { r.i++; showReading(); r.timer = setTimeout(function () { speakLine(r); }, 180); } };
+    showReading();
+    try { SY.speak(u); } catch (e) { readStop(); }
+  }
+  function readStart() {
+    if (!canRead()) return;
+    playStop();
+    readStop();
+    var lines = readLines();
+    if (!lines.length) return;
+    try { SY.cancel(); } catch (e) {}
+    S.read = { lines: lines, n: lines.length, i: 0, on: true, paused: false };
+    S.follow = true;
+    renderReader();
+    speakLine(S.read);
+  }
+  // Pause stops the voice; "Seguir" reads the same line again (phones do not resume a line reliably).
+  function readPause() {
+    var r = S.read;
+    if (!r || r.paused) return;
+    r.on = false; r.paused = true; clearTimeout(r.timer);
+    try { SY.cancel(); } catch (e) {}
+    renderReader(); renderDock();
+  }
+  function readResume() {
+    var r = S.read;
+    if (!r || !r.paused) return;
+    r.on = true; r.paused = false; S.follow = true;
+    if (r.i >= r.n) r.i = 0;
+    renderReader();
+    speakLine(r);
+  }
+  function readStop() {
+    var r = S.read;
+    if (!r) return;
+    r.on = false; clearTimeout(r.timer);
+    S.read = null;
+    try { SY.cancel(); } catch (e) {}
+    showReading();
+    renderReader(); renderDock();
   }
 
   function melodyHtml() {
@@ -660,7 +875,7 @@
     var h = songHead() + tools() + message() + lyricsHtml();
     if (P.mode !== 'lyrics' || !S.parsed.hasChords) h += chordCards();
     else h += '<div class="cn-chords-slot"></div>';
-    h += playerHtml() + melodyHtml() + recsHtml() + songFoot();
+    h += playerHtml() + readerHtml() + melodyHtml() + recsHtml() + songFoot();
     return h;
   }
   // after a transpose or a setting: what depends on it, not the recordings (they may be playing)
@@ -875,7 +1090,7 @@
     m = /^\/\?tag=(.*)$/.exec(h);
     return { page: 'list', tag: m ? decodeURIComponent(m[1]) : null };
   }
-  function leaveSong() { playStop(); melStop(); atrilClose(); S.hist = null; S.confirm = null; S.up = null; }
+  function leaveSong() { playStop(); readStop(); melStop(); atrilClose(); S.hist = null; S.confirm = null; S.up = null; }
   function route() {
     var r = parseRoute(), prev = S.route;
     if (prev.page === 'song' && (r.page !== 'song' || r.id !== prev.id)) leaveSong();
@@ -1043,8 +1258,15 @@
     if (a === 'acc') { P.acc = v; savePrefs(); refreshSong(); refocus('[data-act="acc"][data-v="' + v + '"]'); return; }
     if (a === 'notation') { P.notation = v; savePrefs(); refreshSong(); refocus('[data-act="notation"][data-v="' + v + '"]'); return; }
     if (a === 'mode') { P.mode = v; savePrefs(); refreshSong(); refocus('[data-act="mode"][data-v="' + v + '"]'); return; }
-    if (a === 'inst') { var was = !!S.play; playStop(); P.inst = v; savePrefs(); renderPlayer(); if (was) playStart(); refocus('[data-act="inst"][data-v="' + v + '"]'); return; }
-    if (a === 'pstart') { playStart(); refocus('[data-act="pstop"]'); return; }
+    if (a === 'inst') { var at = playingAt(); playStop(); P.inst = v; savePrefs(); renderPlayer(); if (at >= 0) playStart(at); refocus('[data-act="inst"][data-v="' + v + '"]'); return; }
+    if (a === 'pstart') { playStart(); refocus('#cn-player [data-act="dpause"]'); return; }
+    if (a === 'dpause') { playPause(); refocus('#cn-player [data-act="dresume"]'); return; }
+    if (a === 'dresume') { playResume(); refocus('#cn-player [data-act="dpause"]'); return; }
+    if (a === 'rrate') { P.rate = Number(v) === 0.75 ? 0.75 : 0.9; savePrefs(); renderReader(); refocus('#cn-reader [data-act="rrate"][data-v="' + v + '"]'); return; }
+    if (a === 'rstart') { readStart(); refocus('#cn-reader [data-act="rpause"]'); return; }
+    if (a === 'rpause') { readPause(); refocus('#cn-reader [data-act="rresume"]'); return; }
+    if (a === 'rresume') { readResume(); refocus('#cn-reader [data-act="rpause"]'); return; }
+    if (a === 'rstop') { readStop(); refocus('#cn-reader [data-act="rstart"]'); return; }
     if (a === 'pstop') { playStop(); refocus('[data-act="pstart"]'); return; }
     if (a === 'mplay') { melPlay(); refocus('[data-act="mstop"]'); return; }
     if (a === 'mstop') { melStop(); refocus('[data-act="mplay"]'); return; }
@@ -1123,7 +1345,7 @@
       return;
     }
     if (a === 'bpm') {
-      setSp('bpm', Number(t.value) === ((S.parsed && S.parsed.meta.tempo) || PATTERNS[P.pattern].bpm) ? 0 : Number(t.value));
+      setSp('bpm', Number(t.value) === ((S.parsed && S.parsed.meta.tempo) || PATTERNS[patFor()].bpm) ? 0 : Number(t.value));
       var o = document.getElementById('cn-bpm-out'); if (o) o.textContent = t.value;
       if (S.play) { var keep = S.play.cur; playStop(); playStart(); if (keep >= 0) { /* starts again from the top */ } }
       return;
@@ -1141,7 +1363,7 @@
     if (!t || !t.getAttribute) return;
     var a = t.getAttribute('data-act');
     if (a === 'capo') { setSp('capo', Number(t.value) || 0); refreshSong(); refocus('#cn-capo'); return; }
-    if (a === 'pattern') { var was = !!S.play; playStop(); P.pattern = t.value; savePrefs(); renderPlayer(); if (was) playStart(); refocus('#cn-pattern'); return; }
+    if (a === 'pattern' && PATTERNS[t.value]) { var at = playingAt(); playStop(); P.pattern = t.value; setSp('pat', t.value); renderPlayer(); if (at >= 0) playStart(at); refocus('#cn-pattern'); return; }
     if (a === 'bars') { P.bars = Number(t.value) || 1; savePrefs(); refocus('#cn-bars'); return; }
     if (a === 'names') { P.names = !!t.checked; savePrefs(); var st = document.getElementById('cn-staves'); if (st) st.innerHTML = stavesHtml(); return; }
   });
@@ -1179,6 +1401,32 @@
     if (t && t.getAttribute && t.getAttribute('data-act') === 'speed' && S.atril) { P.speed = Number(t.value); savePrefs(); }
   });
   document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && S.atril) atrilClose(); });
+  // the bottom bar lives outside the page's root too
+  document.addEventListener('click', function (ev) {
+    var box = document.getElementById('cn-dock');
+    var el = ev.target.closest ? ev.target.closest('[data-act]') : null;
+    if (!box || !el || !box.contains(el)) return;
+    var a = el.getAttribute('data-act');
+    if (a === 'dpause') { if (S.play) playPause(); else readPause(); }
+    else if (a === 'dresume') { if (S.play) playResume(); else readResume(); }
+    else if (a === 'dstop') { playStop(); readStop(); var b = root.querySelector('[data-act="pstart"], [data-act="rstart"]'); if (b) b.focus(); }
+    else if (a === 'dfollow') followAgain();
+  });
+  // Scrolling by hand while something plays: the page stops following it (until "Seguir la letra").
+  function handScroll(ev) {
+    if (!S.follow || !((S.play && !S.play.paused) || (S.read && !S.read.paused))) return;
+    if (ev.type === 'keydown') {
+      var t = ev.target, k = ev.key;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].indexOf(k) < 0) return;
+      if (k === ' ' && t && t.closest && t.closest('button, a')) return;
+    }
+    S.follow = false;
+    renderDock();
+  }
+  window.addEventListener('wheel', handScroll, { passive: true });
+  window.addEventListener('touchmove', handScroll, { passive: true });
+  window.addEventListener('keydown', handScroll);
   var resizeTimer = null;
   window.addEventListener('resize', function () {
     clearTimeout(resizeTimer);
