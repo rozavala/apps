@@ -127,8 +127,6 @@ async function site() {
   for (const text of ['Ensaladas', 'Postre', 'Hielo']) await call('POST', N + '/bring', ADMIN, { text });
   const doc0 = JSON.parse(fs.readFileSync(path.join(dataDir, '_navidad', '2026.json'), 'utf8'));
   await call('PUT', N + '/bring/' + doc0.bring[1].id, MOM, { claim: true });
-  await call('PUT', N + '/rsvp/' + ids.lola, MOM, { status: 'yes' });
-  await call('PUT', N + '/rsvp/' + ids.diego, ADMIN, { status: 'maybe' });
   await call('PUT', N + '/costume/' + R.rey1, DAD, { items: { [doc0.roles.find(r => r.id === R.rey1).costume[0].id]: 'listo' } });
   return {
     dataDir, ids, R, L, call,
@@ -213,16 +211,12 @@ test.describe('Navidad', () => {
     await expect(det.locator('.nav-item')).toHaveCount(2);
     await expect(det.locator('[data-act="tick"]')).toHaveCount(0);
     await expect(det.locator('.nav-st').first()).toHaveText('Falta');
-    // the day: answer for Bruno
+    // the day: the details and what to bring; no "who is coming" (everyone already said yes)
     await page.getByRole('button', { name: 'El día' }).click();
     await expect(page.locator('.nav-info')).toContainText('jueves 24 de diciembre · 13:00');
     await expect(page.locator('.nav-map')).toHaveAttribute('href', 'https://maps.example.com/abuelos');
-    const bruno = page.locator('.nav-rlist.mine li', { hasText: 'Bruno (6)' });
-    await bruno.getByRole('button', { name: 'Sí' }).click();
-    await expect(bruno.getByRole('button', { name: 'Sí' })).toHaveAttribute('aria-pressed', 'true');
-    expect(S.doc().rsvp[S.ids.bruno]).toMatchObject({ status: 'yes', by: expect.stringMatching(/^p[a-f0-9]{12}$/) });
-    await expect(page.locator('.nav-cnt.yes strong')).toHaveText('2');
-    await expect(page.locator('.nav-rnames', { hasText: 'Vienen' })).toContainText('Bruno Prueba');
+    await expect(page.getByText('¿Quién viene?')).toHaveCount(0);
+    await expect(page.locator('[data-act="rsvp"]')).toHaveCount(0);
     // who brings what: claim the ice
     const ice = page.locator('.nav-bitem', { hasText: 'Hielo' });
     await ice.getByRole('button', { name: 'Lo llevo yo' }).click();
@@ -335,7 +329,7 @@ test.describe('Navidad', () => {
     await expect(page.locator('.nav-line', { hasText: '¿Puedo ir yo también?' })).toHaveCount(0);
   });
 
-  test('the hub card: the day, my kids\' roles with their costumes, and a quick answer', async ({ page }) => {
+  test('the hub card: the day and my kids\' roles with their costumes, no RSVP', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await S.open(page, DAD, '/familia.html');
     const card = page.locator('.fam-navidad');
@@ -344,11 +338,8 @@ test.describe('Navidad', () => {
     await expect(card.locator('.fam-tcta')).toHaveText('Faltan 19 días');
     await expect(card.locator('.fam-nroles li')).toHaveText([/Sofía \(9\) María\s*Disfraz 0\/2/, /Bruno \(6\) Rey Melchor\s*Disfraz 1\/3/]);
     await expect(card.locator('.fam-nroles svg.nav-av')).toHaveCount(2);
-    const row = card.locator('.fam-nrsvp li', { hasText: 'Sofía' });
-    await row.getByRole('button', { name: 'Quizás' }).click();
-    await expect(row.getByRole('button', { name: 'Quizás' })).toHaveAttribute('aria-pressed', 'true');
-    expect(S.doc().rsvp[S.ids.sofia].status).toBe('maybe');
-    await expect(card.locator('.fam-nrsvp li').first()).toContainText('Tú');
+    await expect(card.getByText('¿Vienes?')).toHaveCount(0);
+    await expect(card.getByText('¿Vienen?')).toHaveCount(0);
     await shot(page, '4-hub-card-phone.png');
   });
 
@@ -394,7 +385,6 @@ test.describe('Navidad', () => {
     // the hub: the nickname on the card and in the people list
     await S.open(page, DAD, '/familia.html');
     await expect(page.locator('.fam-navidad .fam-nroles li').first()).toContainText('Sofía «Sofi» (9)');
-    await expect(page.locator('.fam-navidad .fam-nrsvp li', { hasText: 'Sofi' }).locator('span').first()).toHaveText('Sofi');
     await expect(page.locator('.fam-people li', { hasText: 'Sofía' }).locator('.fam-nick')).toHaveText('«Sofi»');
   });
 

@@ -90,7 +90,7 @@ const CATALOG = [
     id: 'navidad',
     page: 'navidad.html',
     title: { es: 'Navidad en familia', en: 'Christmas together' },
-    about: { es: 'El pesebre viviente: reparto y disfraces, el guion para ensayar, y el día: quién viene y quién trae qué.', en: 'The nativity play: cast and costumes, the script to practise, and the day: who comes and who brings what.' },
+    about: { es: 'El pesebre viviente: reparto y disfraces, el guion para ensayar, y el día: el programa y quién trae qué.', en: 'The nativity play: cast and costumes, the script to practise, and the day: the program and who brings what.' },
     shared: [],
     on: false
   },

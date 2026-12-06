@@ -410,7 +410,7 @@ after each change (the copy it replaces goes to
 ## Navidad
 
 *La Navidad de la familia: el pesebre viviente (reparto, disfraces y
-guion para ensayar) y el almuerzo (quién viene y quién trae qué).*
+guion para ensayar) y el almuerzo (el programa y quién trae qué).*
 
 **What the organizer does (an admin):**
 
@@ -452,8 +452,10 @@ highlighted with how many each has ("Sofía tiene 2 líneas y 1 canción"),
 any person or role, or the whole script; "Imprimir" prints it clean.
 Ensayar: pick a child or a role; the line before (and who says it) in big
 type, "Escuchar" reads it aloud in Spanish when the device has a voice,
-and "Ver mi línea" shows theirs. El día: the details, "¿Quién viene?"
-for oneself and one's kids, the counts and who has not answered.
+and "Ver mi línea" shows theirs. El día: the details, the program and who
+brings what. There is no RSVP: everyone has already said they are coming
+(it was taken out after the first year's setup; an old file's `rsvp` is
+ignored and dropped at the next write).
 
 **Ages** are on the day of the play, from the tree's date of birth
 (none without a birth year); only under-18s show one.

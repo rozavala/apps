@@ -217,16 +217,6 @@
 .nav-program { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .nav-program li { display: grid; grid-template-columns: 64px 1fr; gap: 10px; padding: 8px 0; border-bottom: 1px dashed #E9DFCC; }
 .nav-program b { color: var(--nav-night); }
-.nav-rlist { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
-.nav-rlist li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px 8px 14px; background: #fff; border: 1px solid var(--border-subtle); border-radius: var(--radius-xs); }
-.nav-rlist.mine li { background: #FFFBF2; border-color: #EBD9A8; }
-.nav-counts { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
-.nav-cnt { padding: 6px 12px; border-radius: 99px; background: #fff; border: 1px solid var(--border-subtle); font-weight: 700; }
-.nav-cnt strong { font-size: 1.15rem; }
-.nav-cnt.yes { background: #EEF6EB; } .nav-cnt.no { background: #FBEDEA; } .nav-cnt.maybe { background: #FBF5E8; }
-.nav-rnames { margin: 6px 0; }
-.nav-rall { margin: 6px 0; }
-.nav-rall summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
 .nav-blist { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
 .nav-bitem { display: grid; gap: 8px; padding: 12px 14px; background: #fff; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); }
 .nav-bitem.taken { background: #F8FBF6; }

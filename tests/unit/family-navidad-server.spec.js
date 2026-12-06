@@ -147,7 +147,8 @@ test.describe('Navidad on the family site', () => {
     const r = await S.json('PUT', ed('/settings'), { as: ADMIN, body: Object.assign({}, SETTINGS, { title: '  Navidad\nde   prueba ' }) });
     expect(r.status).toBe(200);
     expect(r.body.settings).toEqual(Object.assign({}, SETTINGS, { title: 'Navidad de prueba' }));
-    expect(r.body).toMatchObject({ id: '2026', admin: true, roles: [], script: [], bring: [], rsvp: {} });
+    expect(r.body).toMatchObject({ id: '2026', admin: true, roles: [], script: [], bring: [] });
+    expect(r.body.rsvp).toBeUndefined();
     const v = await view(DAD);
     expect(v.admin).toBe(false);
     expect(v.settings.place).toBe('Casa de los abuelos');
@@ -252,25 +253,9 @@ test.describe('Navidad on the family site', () => {
     expect(after.roles.filter(r => r.edit).map(r => r.id)).toEqual([R.narra]);
   });
 
-  test('RSVP: for yourself and your own kids; counts per member; status is checked', async () => {
-    const rsvp = (as, id, status) => S.json('PUT', ed('/rsvp/' + id), { as, body: { status } });
-    expect((await rsvp(DAD, ids.pedro, 'yes')).status).toBe(200);
-    expect((await rsvp(DAD, ids.sofia, 'yes')).status).toBe(200);
-    expect((await rsvp(DAD, ids.camila, 'maybe')).status).toBe(200);
-    expect((await rsvp(DAD, ids.martin, 'no')).status).toBe(403);
-    expect((await rsvp(DAD, ids.tomas, 'no')).status).toBe(403);
-    expect((await rsvp(DAD, ids.ana, 'no')).status).toBe(403);
-    expect((await rsvp(GROWN, ids.martin, 'no')).status).toBe(200);
-    expect((await rsvp(ADMIN, ids.primo, 'yes')).status).toBe(200);
-    expect((await rsvp(DAD, ids.pedro, 'si')).status).toBe(400);
-    expect((await rsvp(DAD, 'p0000000000ff', 'yes')).status).toBe(404);
-    expect((await rsvp(DAD, 'nope', 'yes')).status).toBe(404);
-    let v = await view(MOM);
-    expect(v.rsvp).toEqual({ [ids.pedro]: 'yes', [ids.sofia]: 'yes', [ids.camila]: 'maybe', [ids.martin]: 'no', [ids.primo]: 'yes' });
-    // null takes an answer back
-    expect((await rsvp(DAD, ids.camila, null)).status).toBe(200);
-    v = await view(MOM);
-    expect(v.rsvp[ids.camila]).toBeUndefined();
+  test('no RSVP: the route is gone and an old file\'s answers are dropped', async () => {
+    expect((await S.req('PUT', ed('/rsvp/' + ids.pedro), { as: DAD, body: { status: 'yes' } })).status).toBe(404);
+    expect((await view(MOM)).rsvp).toBeUndefined();
   });
 
   test('the script: only an admin adds, edits, moves and removes; types, roles and lengths are checked', async () => {
@@ -416,7 +401,7 @@ test.describe('Navidad on the family site', () => {
       { id: 'b', type: 'scene', roles: [], groups: [], label: '', text: 'Escena', lyrics: '' },
       { id: 'd', type: 'song', roles: [], groups: [], label: '', text: 'Canción', lyrics: 'uno\ndos' }
     ]);
-    expect(v.rsvp).toEqual({ [ids.pedro]: 'yes' });
+    expect(v.rsvp).toBeUndefined();                     // an old file's answers are ignored
     expect(v.bring).toEqual([{ id: 'x1', text: 'Postre', note: '', by: ids.lola, owner: null, mine: false, own: false }]);
     // the current Christmas is the latest year
     expect((await S.json('GET', N, { as: DAD })).body.current).toBe('2026');
@@ -434,13 +419,12 @@ test.describe('Navidad on the family site', () => {
     expect(old.roles.length).toBeGreaterThan(0);
     expect(old.roles.every(x => x.member === null)).toBe(true);
     expect(old.costume).toEqual({});
-    expect(old.rsvp).toEqual({});
     expect(old.bring).toEqual([]);
     expect(old.script.length).toBeGreaterThan(0);
     fs.unlinkSync(path.join(S.dataDir, '_navidad', '2027.json'));
   });
 
-  test('the hub card: from 30 days before until the day, with my roles, costume progress and answers', async () => {
+  test('the hub card: from 30 days before until the day, with my roles and costume progress', async () => {
     S.clock.now = new Date('2026-11-20T15:00:00Z');     // 34 days before
     expect((await S.json('GET', N + '/next', { as: DAD })).body).toEqual({ show: false });
     S.clock.now = new Date('2026-11-24T15:00:00Z');     // 30 days before
@@ -449,12 +433,10 @@ test.describe('Navidad on the family site', () => {
     expect(n.roles.map(r => [r.name, r.who, r.age, r.done, r.total]).sort()).toEqual([
       ['Estrella', 'Sofía Prueba', 9, 0, 0], ['María', 'Sofía Prueba', 9, 1, 2], ['Rey Melchor', 'Bruno Prueba', 6, 2, 3], ['Ángel', 'Camila Prueba', 15, 1, 1]
     ].sort());
-    expect(n.rsvp[0]).toEqual({ id: ids.pedro, name: 'Pedro Prueba', status: 'yes' });
-    expect(n.rsvp.map(x => x.id).sort()).toEqual([ids.pedro, ids.sofia, ids.bruno, ids.camila].sort());
-    // someone with no kids and no role: just their own answer
+    expect(n.rsvp).toBeUndefined();
+    // someone with no kids: just their own role
     n = (await S.json('GET', N + '/next', { as: GRAN })).body;
     expect(n.roles.map(r => r.name)).toEqual(['Narradora']);
-    expect(n.rsvp).toEqual([{ id: ids.ana, name: 'Ana Prueba', status: null }]);
     S.clock.now = new Date('2026-12-24T23:00:00Z');     // the day itself, evening in Chile
     expect((await S.json('GET', N + '/next', { as: DAD })).body).toMatchObject({ show: true, left: 0 });
     S.clock.now = new Date('2026-12-25T15:00:00Z');
@@ -473,15 +455,14 @@ test.describe('Navidad on the family site', () => {
     expect((await S.req('PUT', ed('/roles'), { as: ADMIN, body: {} })).status).toBe(405);
     expect((await S.req('POST', ed('/costume/' + R.maria), { as: ADMIN, body: {} })).status).toBe(405);
     expect((await S.req('PUT', ed('/nope'), { as: ADMIN, body: {} })).status).toBe(404);
-    expect((await S.req('PUT', ed('/rsvp'), { as: ADMIN, body: {} })).status).toBe(404);
-    expect((await S.req('PUT', ed('/rsvp/' + ids.pedro), { as: DAD, body: '{bad json' })).status).toBe(400);
-    expect((await S.req('PUT', ed('/rsvp/' + ids.pedro), { as: DAD, body: [1] })).status).toBe(400);
+    expect((await S.req('PUT', ed('/costume/' + R.maria), { as: DAD, body: '{bad json' })).status).toBe(400);
+    expect((await S.req('PUT', ed('/costume/' + R.maria), { as: DAD, body: [1] })).status).toBe(400);
     expect((await S.req('POST', N, { as: ADMIN, body: {} })).status).toBe(405);
     const hist = path.join(S.dataDir, '.history', '_navidad', '2026');
     const n = fs.readdirSync(hist).length;
     expect(n).toBeGreaterThan(5);
     expect(n).toBeLessThanOrEqual(30);
-    expect(S.logs.some(l => /navidad 2026: an answer by p[a-f0-9]{12}/.test(l))).toBe(true);
+    expect(S.logs.some(l => /navidad 2026: a costume ticked by p[a-f0-9]{12}/.test(l))).toBe(true);
     // emails never reach a member through the app
     expect(JSON.stringify(await view(DAD))).not.toContain('@example.com');
   });
@@ -526,7 +507,5 @@ test.describe('Navidad on the family site', () => {
     expect(v.people.find(p => p.id === ids.bruno).nick).toBeUndefined();
     const n = (await S.json('GET', N + '/next', { as: DAD })).body;
     expect(n.roles.find(r => r.id === R.maria).nick).toBe('Sofi');
-    expect(n.rsvp.find(x => x.id === ids.sofia).nick).toBe('Sofi');
-    expect(n.rsvp.find(x => x.id === ids.pedro).nick).toBeUndefined();
   });
 });
