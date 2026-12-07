@@ -14,8 +14,8 @@
        their recent visits and what they opened in each. Who is on the
        roster and never came in is listed apart;
      - each app's visits, and the most opened songs, albums, memories
-       (and played videos) of Recuerdos, people in the tree and Navidad
-       tabs, with their titles.
+       (and played videos, people's pages and suggestions sent) of
+       Recuerdos, people in the tree and Navidad tabs, with their titles.
    Times are Pacific (America/Los_Angeles), like the day files.
    Everything from the server is drawn through esc(). This page loads no
    beacon: looking at it is never recorded.
@@ -44,7 +44,9 @@
     person: ['Personas del árbol más vistas', 'Most viewed people in the tree'],
     tab: ['Navidad: pestañas más vistas', 'Christmas: most viewed tabs'],
     memory: ['Recuerdos más abiertos', 'Most opened memories'],
-    play: ['Videos más vistos (Recuerdos)', 'Most played videos (Memories)']
+    play: ['Videos más vistos (Recuerdos)', 'Most played videos (Memories)'],
+    persona: ['Personas más vistas (Recuerdos)', 'Most viewed people (Memories)'],
+    suggest: ['Recuerdos con más sugerencias', 'Memories with the most suggestions']
   };
   var C_VISITS = '#3F8A57', C_PEOPLE = '#6a4ce2';   // validated together (dataviz validator, light surface)
 
@@ -114,6 +116,8 @@
     if (s.k === 'person') return T('Árbol: ', 'Tree: ') + what;
     if (s.k === 'memory') return T('Recuerdo: ', 'Memory: ') + what;
     if (s.k === 'play') return T('Video: ', 'Video: ') + what;
+    if (s.k === 'persona') return T('Recuerdos de: ', 'Memories of: ') + what;
+    if (s.k === 'suggest') return T('Sugerencia en: ', 'Suggestion on: ') + what;
     return P(APP[s.a]);
   }
 
@@ -248,7 +252,7 @@
       }).join('') + '</ul></section>';
   }
   function itemsSection(items) {
-    var kinds = ['song', 'album', 'memory', 'play', 'person', 'tab'].filter(function(k) { return items && items[k] && items[k].length; });
+    var kinds = ['song', 'album', 'memory', 'play', 'persona', 'suggest', 'person', 'tab'].filter(function(k) { return items && items[k] && items[k].length; });
     if (!kinds.length) return '';
     return '<section class="fam-sec act-card" aria-labelledby="act-items-h"><h2 class="fam-h2" id="act-items-h">' + esc(T('Lo más abierto', 'Most opened')) + '</h2><div class="act-items">' +
       kinds.map(function(k) {

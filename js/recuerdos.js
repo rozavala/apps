@@ -11,19 +11,31 @@
      - a quick jump to a decade or a year;
      - a search box over the title, the text, the place, the people and
        the tags (accents and capitals don't matter: "nipas" finds Ñipas);
-     - filters that combine: what (videos, albums, recordings), a person,
-       a place, a tag, each with how many there are. They live in the
+     - filters that combine: what (videos, albums, recordings), a person
+       (the people linked to someone in the tree or on the roster), a
+       place, a tag, each with how many there are. They live in the
        address (?q=…&tipo=…&persona=…&lugar=…&tema=…), so a filtered view
        can be shared or kept as a bookmark;
+     - a person's page: ?persona=t:<tree id> (or m:<roster id>) shows who
+       they are (name, years, "Ver en el Árbol") over their memories, with
+       the other filters still there. Every linked name on a card or a
+       sheet leads there;
      - a tap on a card opens it in a sheet: a video plays its clip
        (<video playsinline>, the server gives byte ranges), with the
        moments before and after it on the same tape and the tape in Google
        Photos ("desde 1:19:40"); an album opens in Google Photos; a
        recording on its song's page. recuerdos.html#<memory id> opens one
-       (the hub's "Un día como hoy" links there); Back closes it.
-   A name the data marks " (revisar)" shows as the name with "por
-   confirmar". Spanish first, English with one tap (saved with the
-   person). Light, phone first, big tap targets. Everything from the
+       (the hub's "Un día como hoy" links there); Back closes it;
+     - "¿Nos ayudas?" on a sheet: anyone signed in may say who a name
+       nobody has confirmed is (searching the tree and the family, or
+       typing it), who else was in an album, or leave a short note
+       (POST /api/family/recuerdos/suggestions); an admin reviews them;
+     - admins: "Sugerencias (N)" (?sugerencias=1), the queue to approve or
+       dismiss, and "Editar este momento" on a video's sheet (title, date,
+       place, summary, tags and people, linked or not).
+   A name the data marks " (revisar)" (or unsure: true) shows as the name
+   with "por confirmar". Spanish first, English with one tap (saved with
+   the person). Light, phone first, big tap targets. Everything from the
    server is drawn through esc().
    ================================================================ */
 (function () {
@@ -35,9 +47,12 @@
   var BASE = '/api/family/recuerdos';
 
   var S = {
-    me: null, list: null, byId: {}, sources: {}, err: null, loading: true,
+    me: null, list: null, byId: {}, persons: {}, sources: {}, nsug: 0, err: null, loading: true,
     f: { q: '', kind: '', person: '', place: '', tag: '' },
-    open: null, fromPage: false, back: null
+    view: 'list', queue: null, qmsg: null, qbusy: null,
+    open: null, fromPage: false, back: null,
+    help: null,   // the "¿Nos ayudas?" panel on the open sheet
+    edit: null    // an admin editing the open moment
   };
 
   // ---------------------------------------------------------------
@@ -67,18 +82,40 @@
     return A.icon.recording + '<span>' + esc(T('Grabación', 'Recording')) + '</span>';
   }
   var KIND_WORDS = { video: ['Videos', 'Videos'], album: ['Álbumes', 'Albums'], recording: ['Grabaciones', 'Recordings'] };
+  var MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  var MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  /** A person's years: "1931 – 2010", "n. 1931", "† 2010" or ''. */
+  function years(p) {
+    if (!p) return '';
+    var b = typeof p.by === 'number' ? p.by : null, d = typeof p.dy === 'number' ? p.dy : null;
+    if (b !== null && d !== null) return b + ' – ' + d;
+    if (b !== null) return T('n. ' + b, 'b. ' + b);
+    if (d !== null) return '† ' + d;
+    return '';
+  }
+  function isAdmin() { return !!(S.me && S.me.isAdmin); }
+  function isPersonKey(k) { return E.PERSON_KEY.test(String(k || '')); }
+  function personHref(key) { return 'recuerdos.html?persona=' + encodeURIComponent(key); }
+  /** A person's key as the server's { tree } / { member }. */
+  function refOf(key) {
+    var m = /^([tm]):(.+)$/.exec(String(key || ''));
+    return !m ? null : m[1] === 't' ? { tree: m[2] } : { member: m[2] };
+  }
 
   function api(method, url, body) {
     var o = { method: method, credentials: 'same-origin', headers: {} };
     if (body !== undefined) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(body); }
     return fetch(url, o).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (d) {
-        if (!res.ok) { var e = new Error((d && d.error) || ('http ' + res.status)); e.status = res.status; throw e; }
+        if (!res.ok) { var e = new Error((d && d.error) || ('http ' + res.status)); e.status = res.status; e.code = d && d.code; throw e; }
         return d;
       });
     });
   }
-  function seen(kind, id) { if (typeof zsSeen === 'function' && E.MEMORY_ID.test(id || '')) zsSeen('recuerdos', kind, id); }
+  function seen(kind, id) {
+    if (typeof zsSeen !== 'function') return;
+    if (kind === 'persona' ? isPersonKey(id) : E.MEMORY_ID.test(id || '')) zsSeen('recuerdos', kind, id);
+  }
 
   // ---------------------------------------------------------------
   // Pieces
@@ -90,29 +127,32 @@
       '<button type="button" data-act="lang" data-lang="es" aria-pressed="' + (l !== 'en') + '">ES</button>' +
       '<button type="button" data-act="lang" data-lang="en" aria-pressed="' + (l === 'en') + '">EN</button></div></header>';
   }
+  /** A person on a card or a sheet: a link to their page when they are linked to someone real. */
   function chip(raw) {
-    var p = E.parseName(raw);
-    return '<span class="rc-chip' + (p.unsure ? ' unsure' : '') + '">' + esc(p.name) +
-      (p.unsure ? ' <small class="rc-unsure">' + esc(T('por confirmar', 'not confirmed')) + '</small>' : '') + '</span>';
+    var p = E.personOf(raw);
+    var inner = esc(p.name) + (p.unsure ? ' <small class="rc-unsure">' + esc(T('por confirmar', 'not confirmed')) + '</small>' : '');
+    var cls = 'rc-chip' + (p.unsure ? ' unsure' : '');
+    if (p.key) return '<a class="' + cls + ' linked" href="' + esc(personHref(p.key)) + '" data-persona="' + esc(p.key) + '">' + inner + '</a>';
+    return '<span class="' + cls + '">' + inner + '</span>';
   }
-  function picture(m, big) {
-    var label = big ? '' : '';
+  function picture(m) {
     if (m.cover && localUrl(m.cover)) return '<img src="' + esc(m.cover) + '" alt="" loading="lazy" decoding="async">';
-    return A.placeholder(m.kind, m.id, label, m.tags);
+    return A.placeholder(m.kind, m.id, '', m.tags);
   }
   function whenWhere(m) { return [dateText(m.date), m.place].filter(Boolean).join(' · '); }
+  // A card: the title is the link to the memory (stretched over the card); the people's links sit on top of it
   function card(m) {
     var people = m.people || [];
-    var h = '<li><a class="rc-card k-' + m.kind + '" href="#' + esc(m.id) + '" data-id="' + esc(m.id) + '">' +
+    var h = '<li><article class="rc-card k-' + m.kind + '" data-id="' + esc(m.id) + '">' +
       '<span class="rc-pic">' + picture(m) + '<span class="rc-badge">' + kindBadge(m) + '</span></span>' +
       '<span class="rc-body"><span class="rc-when">' + esc(whenWhere(m)) + '</span>' +
-      '<span class="rc-title">' + esc(m.title) + '</span>';
+      '<a class="rc-open rc-title" href="#' + esc(m.id) + '" data-id="' + esc(m.id) + '">' + esc(m.title) + '</a>';
     if (m.lead) h += '<span class="rc-lead">' + esc(m.lead) + '</span>';
     if (people.length) {
       h += '<span class="rc-people">' + people.slice(0, 6).map(chip).join('') +
         (people.length > 6 ? '<span class="rc-more">' + esc(T('y ' + (people.length - 6) + ' más', 'and ' + (people.length - 6) + ' more')) + '</span>' : '') + '</span>';
     }
-    return h + '</span></a></li>';
+    return h + '</span></article></li>';
   }
 
   // ---------------------------------------------------------------
@@ -133,8 +173,20 @@
     h += items.map(function (x) { return '<option value="' + esc(x.name) + '"' + (x.key === fc ? ' selected' : '') + '>' + esc(x.name + ' (' + x.n + ')') + '</option>'; }).join('');
     return h + '</select></label>';
   }
+  // the people: their keys are the values (two people may share a name)
+  function personSelect(items, cur) {
+    var has = items.some(function (x) { return x.key === cur; });
+    var h = '<label class="rc-sel" for="rc-person"><span>' + esc(T('Persona', 'Person')) + '</span><select id="rc-person" data-act="person">' +
+      '<option value="">' + esc(T('Todas las personas', 'Everyone')) + '</option>';
+    if (cur && !has) {
+      var p = S.persons[cur];
+      h += '<option value="' + esc(cur) + '" selected>' + esc((p ? p.name : isPersonKey(cur) ? '?' : cur) + ' (0)') + '</option>';
+    }
+    h += items.map(function (x) { return '<option value="' + esc(x.key) + '"' + (x.key === cur ? ' selected' : '') + '>' + esc(x.name + ' (' + x.n + ')') + '</option>'; }).join('');
+    return h + '</select></label>';
+  }
   function filtersHtml() {
-    var fc = E.facets(S.list || [], S.f);
+    var fc = E.facets(S.list || [], S.f, S.persons);
     var kinds = ['video', 'album', 'recording'].filter(function (k) { return (S.list || []).some(function (m) { return m.kind === k; }); });
     var h = '';
     if (kinds.length > 1) {
@@ -146,7 +198,7 @@
         }).join('') + '</div>';
     }
     h += '<div class="rc-sels">';
-    if (fc.person.length || S.f.person) h += select('rc-person', 'person', T('Persona', 'Person'), T('Todas las personas', 'Everyone'), fc.person, S.f.person);
+    if (fc.person.length || S.f.person) h += personSelect(fc.person, S.f.person);
     if (fc.place.length || S.f.place) h += select('rc-place', 'place', T('Lugar', 'Place'), T('Todos los lugares', 'All places'), fc.place, S.f.place);
     if (fc.tag.length || S.f.tag) h += select('rc-tag', 'tag', T('Tema', 'Tag'), T('Todos los temas', 'All tags'), fc.tag, S.f.tag);
     h += '</div>';
@@ -167,12 +219,12 @@
       decs.map(function (d) {
         return '<button type="button" class="rc-dec" data-act="jump" data-v="' + (d === null ? 'rc-d-none' : 'rc-d-' + d) + '">' + esc(decadeName(d)) + '</button>';
       }).join('') + '</div>';
-    var years = [];
-    tl.decades.forEach(function (d) { d.years.forEach(function (y) { years.push(y); }); });
-    if (years.length > 1) {
+    var ys = [];
+    tl.decades.forEach(function (d) { d.years.forEach(function (y) { ys.push(y); }); });
+    if (ys.length > 1) {
       h += '<label class="rc-yearjump"><span class="rc-sr">' + esc(T('Ir al año', 'Go to year')) + '</span><select data-act="year">' +
         '<option value="">' + esc(T('Ir al año…', 'Go to year…')) + '</option>' +
-        years.map(function (y) { return '<option value="' + y.y + '">' + y.y + ' (' + y.items.length + ')</option>'; }).join('') + '</select></label>';
+        ys.map(function (y) { return '<option value="' + y.y + '">' + y.y + ' (' + y.items.length + ')</option>'; }).join('') + '</select></label>';
     }
     return h + '</nav>';
   }
@@ -199,6 +251,11 @@
     }
     return h;
   }
+  function adminEntry() {
+    if (!isAdmin()) return '';
+    return '<p class="rc-add"><a class="rc-plain rc-sugs" href="recuerdos.html?sugerencias=1" data-act="queue">' + A.icon.inbox +
+      '<span>' + esc(T('Sugerencias', 'Suggestions') + ' (' + S.nsug + ')') + '</span></a></p>';
+  }
   function intro() {
     var c = { video: 0, album: 0, recording: 0 };
     (S.list || []).forEach(function (m) { c[m.kind]++; });
@@ -210,10 +267,34 @@
       '<p>' + esc(T('Los videos de la familia, los álbumes de fotos y las grabaciones, en una sola línea del tiempo: de lo más nuevo a lo más antiguo.', 'The family\'s home videos, photo albums and recordings on one timeline, newest first.')) + '</p>' +
       (parts.length ? '<p class="rc-small">' + esc(parts.join(' · ')) + '</p>' : '') +
       (S.sources.albumes ? '<p class="rc-add"><a class="rc-plain" href="albumes.html#/nuevo">' + A.icon.plus + '<span>' + esc(T('Agregar un álbum', 'Add an album')) + '</span></a></p>' : '') +
-      '</div></section>';
+      adminEntry() + '</div></section>';
+  }
+  function initials(name) {
+    var w = String(name || '?').trim().split(/\s+/).filter(function (x) { return /^[\p{L}]/u.test(x); });
+    return ((w[0] || '?').charAt(0) + (w.length > 1 ? w[w.length - 1].charAt(0) : '')).toUpperCase();
+  }
+  // A person's page: who they are, over their memories
+  function personHero() {
+    var key = S.f.person, p = S.persons[key];
+    var n = (S.list || []).filter(function (m) { return E.hasPerson(m, key); }).length;
+    var back = '<p class="rc-small rc-allback"><a class="rc-plain" href="recuerdos.html" data-act="everyone">' + A.icon.back + '<span>' + esc(T('Todos los recuerdos', 'All memories')) + '</span></a></p>';
+    if (!p) {
+      return '<section class="rc-hero rc-phero">' + A.logo(76) + '<div>' + back + '<h1>' + esc(T('No encontramos a esa persona', 'We could not find that person')) + '</h1>' +
+        '<p>' + esc(T('Puede que el enlace sea antiguo, o que todavía no aparezca en ningún recuerdo.', 'The link may be old, or they are not in any memory yet.')) + '</p></div></section>';
+    }
+    var tree = p.tree && S.sources.arbol ? '<a class="fam-btn small ghost rc-totree" href="arbol-familiar.html?person=' + encodeURIComponent(p.tree) + '">' + A.icon.tree + '<span>' + esc(T('Ver en el Árbol', 'See in the family tree')) + '</span></a>' : '';
+    var y = years(p);
+    return '<section class="rc-hero rc-phero"><span class="rc-avatar" aria-hidden="true">' + esc(initials(p.full || p.name)) + '</span><div>' + back +
+      '<h1 id="rc-pname">' + esc(p.name) + '</h1>' +
+      (p.full && E.fold(p.full) !== E.fold(p.name) ? '<p class="rc-full">' + esc(p.full) + '</p>' : '') +
+      (y ? '<p class="rc-years">' + esc(y) + '</p>' : '') +
+      '<p class="rc-small">' + esc(n ? plural(n, T('recuerdo', 'memory'), T('recuerdos', 'memories')) : T('Todavía sin recuerdos', 'No memories yet')) + '</p>' +
+      (tree ? '<p class="rc-add">' + tree + '</p>' : '') + adminEntry() + '</div></section>';
   }
   function pageHtml() {
-    var h = top() + intro();
+    if (S.view === 'queue') return top() + queueHtml();
+    var personPage = isPersonKey(S.f.person);
+    var h = top() + (personPage ? personHero() : intro());
     if (!S.list.length) {
       return h + '<section class="fam-sec"><h2 class="fam-h2">' + esc(T('Todavía no hay recuerdos', 'No memories yet')) + '</h2><p class="fam-empty">' +
         esc(T('Aquí van a aparecer los videos de la familia (cuando estén cargados), los álbumes de Álbumes de fotos y las grabaciones con fecha de Canciones y poemas.', 'The family\'s videos (once they are loaded), the albums of Photo albums and the dated recordings of Songs & poems will show here.')) + '</p></section>';
@@ -226,7 +307,8 @@
   }
   function renderAll() {
     document.documentElement.lang = lang() === 'en' ? 'en' : 'es';
-    document.title = T('Recuerdos · Familia', 'Memories · Family');
+    var p = isPersonKey(S.f.person) ? S.persons[S.f.person] : null;
+    document.title = p ? p.name + ' · ' + T('Recuerdos', 'Memories') : S.view === 'queue' ? T('Sugerencias · Recuerdos', 'Suggestions · Memories') : T('Recuerdos · Familia', 'Memories · Family');
     if (S.err) {
       root.innerHTML = (S.me ? top() : '') + '<section class="fam-hello"><h1>' + esc(T('No se pudo cargar', 'It could not be loaded')) + '</h1><p>' +
         esc(T('Revisa la conexión y recarga la página.', 'Check the connection and reload the page.')) + '</p><button class="fam-btn" type="button" data-act="reload">' + esc(T('Recargar', 'Reload')) + '</button></section>';
@@ -234,6 +316,7 @@
     }
     if (S.loading || !S.list) { root.innerHTML = top() + '<p class="fam-loading">' + esc(T('Cargando…', 'Loading…')) + '</p>'; return; }
     root.innerHTML = pageHtml();
+    if (p) seen('persona', S.f.person);
     if (S.open) renderSheet();
   }
   // after a filter: the filters and the timeline, not the search box (it keeps its focus)
@@ -244,9 +327,117 @@
     writeAddress();
     if (focusSel) { var el = root.querySelector(focusSel); if (el) el.focus(); }
   }
+  function queryString() {
+    if (S.view === 'queue') return '?sugerencias=1';
+    return E.writeQuery(S.f);
+  }
   function writeAddress() {
-    var url = location.pathname + E.writeQuery(S.f) + location.hash;
+    var url = location.pathname + queryString() + location.hash;
     if (url !== location.pathname + location.search + location.hash) history.replaceState(history.state, '', url);
+  }
+  /** Go to a person's page (or back to everyone, key ''): the other filters cleared, a new step in history. */
+  function goPerson(key, replace) {
+    S.f = { q: '', kind: '', person: key || '', place: '', tag: '' };
+    S.view = 'list';
+    var url = location.pathname + E.writeQuery(S.f);
+    if (replace) history.replaceState(history.state, '', url); else history.pushState({ rc: 1 }, '', url);
+    renderAll();
+    window.scrollTo(0, 0);
+    var h = root.querySelector('h1'); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
+  }
+
+  // ---------------------------------------------------------------
+  // The admin's queue of suggestions
+  // ---------------------------------------------------------------
+  function whoText(w) {
+    if (!w) return '?';
+    if (w.gone) return T('(ya no está)', '(no longer there)');
+    if (w.text) return '«' + w.text + '»';
+    var y = years(w);
+    return (w.full || w.name) + (w.full && w.name && E.fold(w.full).indexOf(E.fold(w.name)) < 0 ? ' «' + w.name + '»' : '') + (y ? ' (' + y + ')' : '');
+  }
+  function shortDay(iso) {
+    var d = new Date(iso);
+    if (isNaN(d)) return '';
+    return lang() === 'en' ? MONTHS_EN[d.getMonth()].slice(0, 3) + ' ' + d.getDate() : d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3);
+  }
+  function suggestionHtml(s) {
+    var what, kind;
+    if (s.kind === 'person') {
+      kind = T('Quién es', 'Who it is');
+      what = s.who && s.who.text ? T('«' + (s.target && s.target.name) + '» se llama ' + whoText(s.who), '“' + (s.target && s.target.name) + '” is called ' + whoText(s.who))
+        : T('«' + (s.target && s.target.name) + '» es ' + whoText(s.who), '“' + (s.target && s.target.name) + '” is ' + whoText(s.who));
+    } else if (s.kind === 'album') {
+      kind = T('Quién estaba', 'Who was there');
+      what = T('Estaba en el álbum: ', 'Was in the album: ') + whoText(s.who);
+    } else {
+      kind = T('Nota', 'Note');
+      what = '«' + (s.text || '') + '»';
+    }
+    var state = {
+      changed: T('El recuerdo ya cambió: esa persona ya está, o ese nombre ya no está.', 'The memory has changed: that person is there already, or that name is not any more.'),
+      gone: T('El recuerdo o la persona ya no está.', 'The memory or the person is not there any more.'),
+      'tree-only': T('Esta persona está en el árbol pero no en la lista de la familia, y un álbum solo lleva personas de la lista. Agrégala en Inicio → Ajustes → Miembros, o guárdala como nota.', 'This person is in the tree but not on the family roster, and an album only takes people on the roster. Add them in Home → Settings → Members, or keep it as a note.')
+    }[s.state];
+    var busy = S.qbusy === s.id;
+    var btns = '';
+    if (s.state === 'ok') btns += '<button type="button" class="fam-btn small" data-act="sapprove" data-sid="' + esc(s.id) + '"' + (busy ? ' disabled' : '') + '>' + A.icon.check + '<span>' + esc(T('Aprobar', 'Approve')) + '</span></button>';
+    if (s.state === 'tree-only') btns += '<button type="button" class="fam-btn small" data-act="snote" data-sid="' + esc(s.id) + '"' + (busy ? ' disabled' : '') + '><span>' + esc(T('Guardar como nota', 'Keep as a note')) + '</span></button>';
+    if (s.state === 'note') btns += '<button type="button" class="fam-btn small" data-act="sapprove" data-sid="' + esc(s.id) + '"' + (busy ? ' disabled' : '') + '>' + A.icon.check + '<span>' + esc(T('Hecho', 'Done')) + '</span></button>';
+    btns += '<button type="button" class="fam-btn small ghost" data-act="sdismiss" data-sid="' + esc(s.id) + '"' + (busy ? ' disabled' : '') + '><span>' + esc(T('Descartar', 'Dismiss')) + '</span></button>';
+    var m = S.byId[s.memory];
+    return '<li class="rc-sug" data-sid="' + esc(s.id) + '"><p class="rc-sug-kind">' + esc(kind) + '</p>' +
+      (m ? '<a class="rc-open rc-sug-mem" href="#' + esc(s.memory) + '" data-id="' + esc(s.memory) + '"><span>' + esc(m.title) + '</span><small>' + esc(dateText(m.date)) + '</small></a>'
+        : '<p class="rc-sug-mem">' + esc(s.title || T('(un recuerdo que ya no está)', '(a memory no longer here)')) + '</p>') +
+      '<p class="rc-sug-what">' + esc(what) + '</p>' +
+      '<p class="rc-sug-by">' + esc(T('Enviada por ', 'Sent by ') + (s.by && s.by.name || '?') + ' · ' + shortDay(s.at)) + '</p>' +
+      (state ? '<p class="rc-sug-state">' + esc(state) + '</p>' : '') +
+      (s.state === 'note' && m && m.kind === 'video' ? '<p class="fam-note">' + esc(T('Una nota se aprueba editando el momento: ábrelo y toca «Editar este momento».', 'A note is approved by editing the moment: open it and tap “Edit this moment”.')) + '</p>' : '') +
+      (s.state === 'note' && m && m.kind === 'album' ? '<p class="fam-note">' + esc(T('Un álbum se corrige en Álbumes de fotos.', 'An album is corrected in Photo albums.')) + '</p>' : '') +
+      '<div class="fam-row rc-sug-btns">' + btns + '</div></li>';
+  }
+  function queueHtml() {
+    var h = '<section class="rc-hero rc-qhero">' + A.logo(76) + '<div><p class="rc-small rc-allback"><a class="rc-plain" href="recuerdos.html" data-act="everyone">' + A.icon.back + '<span>' + esc(T('Recuerdos', 'Memories')) + '</span></a></p>' +
+      '<h1>' + esc(T('Sugerencias', 'Suggestions')) + '</h1><p>' + esc(T('Lo que la familia propone: quién es quién, quién estaba en un álbum, y notas. Aprobar hace el cambio (y guarda una copia del archivo anterior).', 'What the family suggests: who is who, who was in an album, and notes. Approving makes the change (and keeps a copy of the file before).')) + '</p></div></section>';
+    if (S.qmsg) h += '<p class="fam-msg' + (S.qmsg.err ? ' err' : '') + ' rc-qmsg" role="status">' + esc(S.qmsg.text) + '</p>';
+    if (!S.queue) return h + '<p class="fam-loading">' + esc(T('Cargando…', 'Loading…')) + '</p>';
+    if (!S.queue.length) return h + '<p class="fam-empty">' + esc(T('No hay sugerencias por revisar.', 'There are no suggestions to review.')) + '</p>';
+    return h + '<ul class="rc-sugs-list">' + S.queue.map(suggestionHtml).join('') + '</ul>';
+  }
+  function loadQueue() {
+    api('GET', BASE + '/suggestions').then(function (d) {
+      S.queue = Array.isArray(d.suggestions) ? d.suggestions : [];
+      S.nsug = S.queue.length;
+      if (S.view === 'queue') renderAll();
+    }, function () {
+      S.queue = []; S.qmsg = { err: 1, text: T('No se pudieron cargar las sugerencias.', 'The suggestions could not be loaded.') };
+      if (S.view === 'queue') renderAll();
+    });
+  }
+  function goQueue() {
+    S.view = 'queue'; S.queue = null; S.qmsg = null;
+    history.pushState({ rc: 1 }, '', location.pathname + '?sugerencias=1');
+    renderAll(); window.scrollTo(0, 0);
+    loadQueue();
+  }
+  function act(sid, what) {
+    if (S.qbusy) return;
+    S.qbusy = sid; S.qmsg = null; renderAll();
+    api('POST', BASE + '/suggestions/' + encodeURIComponent(sid) + '/' + what, {}).then(function (d) {
+      S.qbusy = null;
+      S.queue = Array.isArray(d.suggestions) ? d.suggestions : S.queue;
+      S.nsug = S.queue.length;
+      S.qmsg = { text: what === 'approve' ? T('Aprobada: el cambio está hecho.', 'Approved: the change is made.') : what === 'note' ? T('Guardada como nota.', 'Kept as a note.') : T('Descartada.', 'Dismissed.') };
+      renderAll();
+      if (what === 'approve') reloadList();
+    }, function (e) {
+      S.qbusy = null;
+      S.qmsg = { err: 1, text: e && e.code === 'tree-only' ? T('Solo las personas de la lista de la familia pueden estar en un álbum.', 'Only people on the family roster can be on an album.')
+        : e && (e.code === 'changed' || e.code === 'gone') ? T('No se pudo: el recuerdo cambió mientras tanto. ', 'It could not be done: the memory changed meanwhile. ') + (e.message || '')
+        : T('No se pudo: ', 'It could not be done: ') + (e && e.message || '') };
+      renderAll();
+      loadQueue();
+    });
   }
 
   // ---------------------------------------------------------------
@@ -261,17 +452,79 @@
     sheet.setAttribute('aria-labelledby', 'rc-st');
     document.body.appendChild(sheet);
     sheet.addEventListener('cancel', function (ev) { ev.preventDefault(); close(); });
-    sheet.addEventListener('click', function (ev) {
-      if (ev.target === sheet) { close(); return; }   // the backdrop
-      var el = ev.target.closest ? ev.target.closest('[data-act]') : null;
-      if (!el) return;
-      var a = el.getAttribute('data-act');
-      if (a === 'close') { close(); return; }
-      if (a === 'go') { var id = el.getAttribute('data-id'); if (S.byId[id]) show(id, true); return; }
-    });
+    sheet.addEventListener('click', sheetClick);
+    sheet.addEventListener('input', sheetInput);
+    sheet.addEventListener('change', sheetInput);
+    sheet.addEventListener('submit', function (ev) { ev.preventDefault(); });
     return sheet;
   }
+  // "¿Nos ayudas?": the names nobody has confirmed, who else was in an album, a note
+  function helpHtml(m) {
+    var H = S.help && S.help.id === m.id ? S.help : null;
+    if (H && H.sent) {
+      return '<section class="rc-help" aria-labelledby="rc-hh"><h3 id="rc-hh">' + esc(T('¿Nos ayudas?', 'Can you help?')) + '</h3>' +
+        '<p class="fam-msg rc-thanks" role="status">' + A.icon.check + '<span>' + esc(T('Gracias, un administrador lo revisará.', 'Thank you, an admin will review it.')) + '</span></p>' +
+        '<button type="button" class="fam-btn small ghost" data-act="hagain">' + esc(T('Sugerir otra cosa', 'Suggest something else')) + '</button></section>';
+    }
+    if (H) return '<section class="rc-help" aria-labelledby="rc-hh"><h3 id="rc-hh">' + esc(T('¿Nos ayudas?', 'Can you help?')) + '</h3>' + panelHtml(H) + '</section>';
+    var asks = '';
+    if (m.kind === 'video') {
+      (m.people || []).forEach(function (raw) {
+        var p = E.personOf(raw);
+        if (p.key && !p.unsure) return;
+        asks += '<button type="button" class="rc-ask" data-act="who" data-name="' + esc(p.name) + '"' + (p.key ? ' data-key="' + esc(p.key) + '"' : '') + '>' + A.icon.ask +
+          '<span>' + esc(T('¿Sabes quién es «' + p.name + '»?', 'Do you know who “' + p.name + '” is?')) + '</span></button>';
+      });
+    }
+    if (m.kind === 'album') asks += '<button type="button" class="rc-ask" data-act="whoalbum">' + A.icon.people + '<span>' + esc(T('¿Quién más estaba?', 'Who else was there?')) + '</span></button>';
+    asks += '<button type="button" class="rc-ask" data-act="note">' + A.icon.edit + '<span>' + esc(T('Corregir la fecha, el lugar u otra cosa', 'Correct the date, the place or something else')) + '</span></button>';
+    return '<section class="rc-help" aria-labelledby="rc-hh"><h3 id="rc-hh">' + esc(T('¿Nos ayudas?', 'Can you help?')) + '</h3>' +
+      '<p class="rc-hnote">' + esc(T('Si sabes quién es alguien o ves un error, cuéntanos. Un administrador lo revisa antes de cambiarlo.', 'If you know who someone is or see a mistake, tell us. An admin reviews it before it changes.')) + '</p>' +
+      '<div class="rc-asks">' + asks + '</div></section>';
+  }
+  function resultsHtml(H) {
+    if (H.searching) return '<p class="fam-note">' + esc(T('Buscando…', 'Searching…')) + '</p>';
+    if (!H.results) return '';
+    var h = '';
+    if (H.noTree) h += '<p class="fam-note">' + esc(T('El árbol no está abierto ahora: se busca en la lista de la familia.', 'The family tree is not open now: searching the family roster.')) + '</p>';
+    if (!H.results.length) return h + '<p class="fam-note">' + esc(T('Nadie con ese nombre.', 'Nobody with that name.')) + '</p>';
+    return h + H.results.map(function (r) {
+      var y = years(r);
+      return '<button type="button" class="fam-mpick" data-act="hpick" data-key="' + esc(r.key) + '">' + esc(r.name) +
+        '<small>' + esc([r.full && E.fold(r.full) !== E.fold(r.name) ? r.full : '', y].filter(Boolean).join(' · ') || ' ') + '</small></button>';
+    }).join('');
+  }
+  function panelHtml(H) {
+    var h = '';
+    if (H.mode === 'note') {
+      h += '<label class="rc-lbl" for="rc-hnote">' + esc(T('¿Qué hay que corregir?', 'What should be corrected?')) + '</label>' +
+        '<textarea id="rc-hnote" class="fam-input rc-ta" data-h="text" maxlength="300" rows="3" placeholder="' + esc(T('Por ejemplo: fue en el verano de 1995, en la casa del lago.', 'For example: it was the summer of 1995, at the lake house.')) + '">' + esc(H.text || '') + '</textarea>' +
+        '<p class="fam-note" id="rc-hcount">' + esc(T((H.text || '').length + ' de 300', (H.text || '').length + ' of 300')) + '</p>' +
+        '<div class="fam-row"><button type="button" class="fam-btn small" data-act="hsend"' + (H.busy ? ' disabled' : '') + '>' + esc(T('Enviar', 'Send')) + '</button>' +
+        '<button type="button" class="fam-btn small ghost" data-act="hclose">' + esc(T('Cancelar', 'Cancel')) + '</button></div>';
+    } else if (H.pick) {
+      var y = years(H.pick);
+      var who = H.pick.name + (H.pick.full && E.fold(H.pick.full) !== E.fold(H.pick.name) ? ' (' + H.pick.full + ')' : '') + (y ? ', ' + y : '');
+      h += '<p class="rc-hq">' + esc(H.mode === 'album' ? T('Estaba en este álbum: ', 'Was in this album: ') : T('«' + H.name + '» es ', '“' + H.name + '” is ')) + '<b>' + esc(who) + '</b></p>' +
+        '<div class="fam-row"><button type="button" class="fam-btn small" data-act="hsend"' + (H.busy ? ' disabled' : '') + '>' + esc(T('Enviar', 'Send')) + '</button>' +
+        '<button type="button" class="fam-btn small ghost" data-act="hunpick">' + esc(T('Elegir otra persona', 'Pick someone else')) + '</button></div>';
+    } else {
+      h += '<p class="rc-hq">' + esc(H.mode === 'album' ? T('¿Quién más estaba en este álbum?', 'Who else was in this album?') : T('¿Quién es «' + H.name + '»?', 'Who is “' + H.name + '”?')) + '</p>' +
+        '<label class="rc-lbl" for="rc-hfind">' + esc(T('Búscalo en el árbol o en la familia', 'Find them in the tree or the family')) + '</label>' +
+        '<input id="rc-hfind" class="fam-input" type="search" data-h="q" value="' + esc(H.q || '') + '" autocomplete="off" placeholder="' + esc(T('Un nombre o un apodo', 'A name or a nickname')) + '">' +
+        '<div class="fam-mres rc-hres" id="rc-hres" aria-live="polite">' + resultsHtml(H) + '</div>';
+      if (H.mode === 'who') {
+        h += '<label class="rc-lbl" for="rc-htext">' + esc(T('¿No está? Escribe quién es', 'Not there? Type who it is')) + '</label>' +
+          '<div class="rc-hrow"><input id="rc-htext" class="fam-input" type="text" data-h="text" maxlength="60" value="' + esc(H.text || '') + '" autocomplete="off">' +
+          '<button type="button" class="fam-btn small" data-act="hsendtext"' + (H.busy ? ' disabled' : '') + '>' + esc(T('Enviar', 'Send')) + '</button></div>';
+      }
+      h += '<div class="fam-row"><button type="button" class="fam-btn small ghost" data-act="hclose">' + esc(T('Cancelar', 'Cancel')) + '</button></div>';
+    }
+    if (H.err) h += '<p class="fam-msg err" role="alert">' + esc(H.err) + '</p>';
+    return h;
+  }
   function sheetHtml(m) {
+    if (S.edit && S.edit.id === m.id) return editHtml(m);
     var o = m.open || {};
     var h = '<div class="rc-sbox"><div class="rc-shead"><p class="rc-skind">' + kindBadge(m) +
       (m.kind === 'video' && o.tapeTitle ? '<span class="rc-stape">' + esc(o.tapeTitle + (o.count > 1 ? ' · ' + T(o.index + ' de ' + o.count, o.index + ' of ' + o.count) : '')) + '</span>' : '') + '</p>' +
@@ -280,7 +533,7 @@
       h += '<div class="rc-player"><video controls playsinline preload="metadata"' + (localUrl(m.cover) ? ' poster="' + esc(m.cover) + '"' : '') +
         ' src="' + esc(o.clip) + '" aria-label="' + esc(m.title) + '"></video></div>';
     } else {
-      h += '<div class="rc-spic">' + picture(m, true) + '</div>';
+      h += '<div class="rc-spic">' + picture(m) + '</div>';
     }
     h += '<p class="rc-when">' + esc(whenWhere(m)) + '</p><h2 class="rc-stitle" id="rc-st" tabindex="-1">' + esc(m.title) + '</h2>';
     if (m.lead) h += '<p class="rc-stext">' + esc(m.lead) + '</p>';
@@ -307,6 +560,11 @@
       h += '<div class="rc-tapebox"><a class="fam-btn rc-gp" href="' + esc(o.href) + '">' + A.icon.recording +
         '<span>' + esc(o.media === 'video' ? T('Ver en Canciones y poemas', 'Watch in Songs & poems') : T('Escuchar en Canciones y poemas', 'Listen in Songs & poems')) + '</span></a></div>';
     }
+    h += helpHtml(m);
+    if (m.kind === 'video' && isAdmin()) {
+      h += '<div class="rc-adminbox"><button type="button" class="fam-btn small ghost" data-act="edit">' + A.icon.edit + '<span>' + esc(T('Editar este momento', 'Edit this moment')) + '</span></button>' +
+        (S.edit && S.edit.err && S.edit.id === m.id ? '<p class="fam-msg err" role="alert">' + esc(S.edit.err) + '</p>' : '') + '</div>';
+    }
     return h + '</div>';
   }
   function renderSheet() {
@@ -314,13 +572,16 @@
     if (!m) return;
     var old = d.querySelector('video');
     if (old) { try { old.pause(); } catch (e) {} }
+    var box = d.querySelector('.rc-sbox'), top = box ? box.scrollTop : 0;
     d.innerHTML = sheetHtml(m);
+    var nb = d.querySelector('.rc-sbox'); if (nb && top) nb.scrollTop = top;
     var v = d.querySelector('video');
     if (v) v.addEventListener('play', function () { seen('play', m.id); });
   }
   /** Open a memory. step: a move to the moment before or after (the address is replaced, not added to). */
   function show(id, step) {
     if (!S.byId[id]) return;
+    if (S.open !== id) { S.help = null; S.edit = null; }
     S.open = id;
     var d = sheetEl();
     renderSheet();
@@ -334,7 +595,7 @@
   }
   function hide() {
     var d = sheet;
-    S.open = null;
+    S.open = null; S.help = null; S.edit = null;
     if (!d) return;
     var v = d.querySelector('video');
     if (v) { try { v.pause(); } catch (e) {} }
@@ -342,7 +603,7 @@
     d.innerHTML = '';
     document.documentElement.classList.remove('rc-noscroll');
     // back to the card it came from
-    var back = S.back && root.querySelector('a.rc-card[data-id="' + S.back + '"]');
+    var back = S.back && root.querySelector('a.rc-open[data-id="' + S.back + '"]');
     if (back) back.focus({ preventScroll: false });
   }
   // the close button, Escape, the backdrop: back in history when a card opened it here, else the address loses its #
@@ -364,6 +625,313 @@
     if (S.open) hide();
   }
 
+  // ---- "¿Nos ayudas?" ----
+  var findTimer = null, findSeq = 0;
+  function rerenderHelp(focusSel) {
+    var m = S.byId[S.open], box = sheet && sheet.querySelector('.rc-help');
+    if (!m || !box) return;
+    box.outerHTML = helpHtml(m);
+    if (focusSel) { var el = sheet.querySelector(focusSel); if (el) { el.focus(); if (el.setSelectionRange && el.value) try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} } }
+  }
+  function find(H, after) {
+    var q = String(H.q || '').trim(), seq = ++findSeq;
+    if (!q) { H.results = null; H.searching = false; after(); return; }
+    H.searching = true; after();
+    api('GET', BASE + '/find?q=' + encodeURIComponent(q)).then(function (d) {
+      if (seq !== findSeq) return;
+      H.searching = false; H.noTree = d.tree === false; H.results = Array.isArray(d.results) ? d.results.filter(function (r) { return r && isPersonKey(r.key); }) : [];
+      after();
+    }, function () {
+      if (seq !== findSeq) return;
+      H.searching = false; H.results = []; H.err = T('No se pudo buscar. Inténtalo otra vez.', 'The search did not work. Try again.');
+      after();
+    });
+  }
+  function helpResults() { var b = sheet && sheet.querySelector('#rc-hres'); if (b && S.help) b.innerHTML = resultsHtml(S.help); }
+  function sendHelp(kind, extra) {
+    var H = S.help, m = S.byId[S.open];
+    if (!H || !m || H.busy) return;
+    var body = { memory: m.id, kind: kind };
+    Object.keys(extra).forEach(function (k) { body[k] = extra[k]; });
+    H.busy = true; H.err = null; rerenderHelp();
+    api('POST', BASE + '/suggestions', body).then(function () {
+      H.busy = false; H.sent = true; rerenderHelp('.rc-thanks');
+      if (isAdmin()) S.nsug++;
+    }, function (e) {
+      H.busy = false;
+      H.err = e && e.code === 'limit' ? T('Ya enviaste muchas sugerencias hoy. ¡Gracias! Puedes seguir mañana.', 'You have sent many suggestions today. Thank you! You can go on tomorrow.')
+        : e && e.code === 'there' ? T('Esa persona ya está en el álbum.', 'That person is on the album already.')
+        : T('No se pudo enviar: ', 'It could not be sent: ') + (e && e.message || '');
+      rerenderHelp();
+    });
+  }
+  function helpSend() {
+    var H = S.help;
+    if (!H) return;
+    if (H.mode === 'note') {
+      var t = String(H.text || '').trim();
+      if (!t) { H.err = T('Escribe qué hay que corregir.', 'Write what should be corrected.'); rerenderHelp('#rc-hnote'); return; }
+      return sendHelp('note', { text: t });
+    }
+    if (!H.pick) return;
+    var who = refOf(H.pick.key);
+    if (H.mode === 'album') return sendHelp('album', { who: who });
+    var extra = { name: H.name, who: who };
+    if (H.key) extra.key = H.key;
+    sendHelp('person', extra);
+  }
+  function sheetInput(ev) {
+    var t = ev.target;
+    if (!t || !t.getAttribute) return;
+    var h = t.getAttribute('data-h');
+    if (h && S.help) {
+      var H = S.help;
+      if (h === 'text') {
+        H.text = t.value;
+        var c = sheet.querySelector('#rc-hcount'); if (c) c.textContent = T(t.value.length + ' de 300', t.value.length + ' of 300');
+      }
+      if (h === 'q' && ev.type === 'input') {
+        H.q = t.value; H.err = null;
+        clearTimeout(findTimer);
+        findTimer = setTimeout(function () { find(H, helpResults); }, 250);
+      }
+      return;
+    }
+    var f = t.getAttribute('data-f');
+    if (f && S.edit) editField(t, f, ev.type);
+  }
+  function sheetClick(ev) {
+    if (ev.target === sheet) { close(); return; }   // the backdrop
+    var link = ev.target.closest ? ev.target.closest('a[data-persona]') : null;
+    if (link && !(ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button)) {
+      // a person on the sheet: their page, in place of the sheet (Back goes to where the sheet was opened from)
+      ev.preventDefault();
+      var key = link.getAttribute('data-persona');
+      S.fromPage = false;
+      hide();
+      goPerson(key, true);
+      return;
+    }
+    var el = ev.target.closest ? ev.target.closest('[data-act]') : null;
+    if (!el) return;
+    var a = el.getAttribute('data-act'), m = S.byId[S.open];
+    if (a === 'close') { close(); return; }
+    if (a === 'go') { var id = el.getAttribute('data-id'); if (S.byId[id]) show(id, true); return; }
+    if (!m) return;
+    if (a === 'who') { S.help = { id: m.id, mode: 'who', name: el.getAttribute('data-name') || '', key: el.getAttribute('data-key') || null, q: el.getAttribute('data-name') || '' }; rerenderHelp('#rc-hfind'); if (S.help.q) find(S.help, helpResults); return; }
+    if (a === 'whoalbum') { S.help = { id: m.id, mode: 'album', q: '' }; rerenderHelp('#rc-hfind'); return; }
+    if (a === 'note') { S.help = { id: m.id, mode: 'note', text: '' }; rerenderHelp('#rc-hnote'); return; }
+    if (a === 'hclose' || a === 'hagain') { S.help = null; rerenderHelp(a === 'hagain' ? '.rc-ask' : '.rc-ask'); return; }
+    if (a === 'hpick' && S.help) {
+      var key = el.getAttribute('data-key');
+      var r = (S.help.results || []).filter(function (x) { return x.key === key; })[0];
+      if (r) { S.help.pick = r; S.help.err = null; rerenderHelp('[data-act="hsend"]'); }
+      return;
+    }
+    if (a === 'hunpick' && S.help) { S.help.pick = null; rerenderHelp('#rc-hfind'); return; }
+    if (a === 'hsend') { helpSend(); return; }
+    if (a === 'hsendtext' && S.help) {
+      var t = String(S.help.text || '').trim();
+      if (!t) { S.help.err = T('Escribe quién es.', 'Type who it is.'); rerenderHelp('#rc-htext'); return; }
+      var extra = { name: S.help.name, who: { text: t } };
+      if (S.help.key) extra.key = S.help.key;
+      sendHelp('person', extra);
+      return;
+    }
+    // ---- the admin's editor ----
+    if (a === 'edit') { startEdit(m); return; }
+    editClick(a, el, m);
+  }
+
+  // ---------------------------------------------------------------
+  // The admin's moment editor
+  // ---------------------------------------------------------------
+  function startEdit(m) {
+    var seg = m.id.slice(2);
+    S.edit = { id: m.id, loading: true };
+    api('GET', BASE + '/moments/' + encodeURIComponent(seg)).then(function (d) {
+      var mo = d.moment;
+      if (!S.edit || S.edit.id !== m.id || !mo) return;
+      var dt = mo.date || {};
+      S.edit = {
+        id: m.id, seg: seg,
+        d: {
+          title: mo.title || '', label: dt.label || '', y: dt.y || '', m: dt.m || '', dd: dt.d || '', approx: !!dt.approx,
+          place: mo.place || '', summary: mo.summary || '', tags: (mo.tags || []).join(', '),
+          people: (mo.people || []).map(function (p) { return { name: p.name || '', unsure: !!p.unsure, tree: p.tree || null, member: p.member || null, key: p.key || null, shown: p.shown || '', full: p.full || '', broken: !!p.broken }; })
+        },
+        link: null, q: '', results: null, text: ''
+      };
+      renderSheet();
+      var f = sheet.querySelector('#rc-e-title'); if (f) f.focus();
+    }, function (e) {
+      if (S.edit) { S.edit = { id: m.id, err: T('No se pudo abrir el editor: ', 'The editor could not be opened: ') + (e && e.message || '') }; renderSheet(); }
+    });
+    renderSheet();
+  }
+  function personRow(p, i) {
+    var linked = p.tree || p.member;
+    var who = linked ? (p.broken ? T('vínculo roto', 'broken link') : T('vinculado: ', 'linked: ') + (p.shown || '') + (p.full && E.fold(p.full) !== E.fold(p.shown || '') ? ' (' + p.full + ')' : '')) : T('sin vincular', 'not linked');
+    var linking = S.edit.link === i;
+    return '<li class="rc-eperson' + (linking ? ' linking' : '') + '"><div class="rc-ewho"><b>' + esc(p.name || p.shown || '?') + '</b><small>' + esc(who) + '</small></div>' +
+      '<label class="rc-echk"><input type="checkbox" data-f="unsure" data-i="' + i + '"' + (p.unsure ? ' checked' : '') + '> <span>' + esc(T('por confirmar', 'not confirmed')) + '</span></label>' +
+      '<div class="rc-ebtns">' +
+      '<button type="button" class="fam-btn small ghost" data-act="elink" data-i="' + i + '">' + esc(linked ? T('Cambiar', 'Change') : T('Vincular', 'Link')) + '</button>' +
+      (linked ? '<button type="button" class="fam-btn small ghost" data-act="eunlink" data-i="' + i + '">' + esc(T('Desvincular', 'Unlink')) + '</button>' : '') +
+      '<button type="button" class="fam-btn small danger" data-act="eremove" data-i="' + i + '" aria-label="' + esc(T('Quitar a ', 'Remove ') + (p.name || p.shown || '')) + '">' + esc(T('Quitar', 'Remove')) + '</button></div></li>';
+  }
+  function editFindHtml() {
+    var X = S.edit;
+    var linking = X.link !== null && X.link !== undefined && X.d.people[X.link];
+    return '<div class="rc-efind"><label class="rc-lbl" for="rc-e-find">' + esc(linking ? T('Vincular a «' + (X.d.people[X.link].name || '?') + '» con: busca en el árbol o la familia', 'Link “' + (X.d.people[X.link].name || '?') + '” to: search the tree or the family') : T('Agregar a alguien del árbol o de la familia', 'Add someone from the tree or the family')) + '</label>' +
+      '<input id="rc-e-find" class="fam-input" type="search" data-f="q" value="' + esc(X.q || '') + '" autocomplete="off" placeholder="' + esc(T('Un nombre o un apodo', 'A name or a nickname')) + '">' +
+      '<div class="fam-mres" id="rc-e-res" aria-live="polite">' + editResults() + '</div>' +
+      (linking ? '<button type="button" class="fam-btn small ghost" data-act="elinkcancel">' + esc(T('Cancelar el vínculo', 'Cancel linking')) + '</button>'
+        : '<label class="rc-lbl" for="rc-e-text">' + esc(T('O agregar un nombre sin vincular', 'Or add a name without a link')) + '</label>' +
+          '<div class="rc-hrow"><input id="rc-e-text" class="fam-input" type="text" data-f="text" maxlength="60" value="' + esc(X.text || '') + '" autocomplete="off">' +
+          '<button type="button" class="fam-btn small ghost" data-act="eaddtext">' + esc(T('Agregar', 'Add')) + '</button></div>') + '</div>';
+  }
+  function editResults() {
+    var X = S.edit;
+    if (X.searching) return '<p class="fam-note">' + esc(T('Buscando…', 'Searching…')) + '</p>';
+    if (!X.results) return '';
+    if (!X.results.length) return '<p class="fam-note">' + esc(T('Nadie con ese nombre.', 'Nobody with that name.')) + '</p>';
+    return X.results.map(function (r) {
+      var y = years(r);
+      return '<button type="button" class="fam-mpick" data-act="epick" data-key="' + esc(r.key) + '">' + esc(r.name) +
+        '<small>' + esc([r.full && E.fold(r.full) !== E.fold(r.name) ? r.full : '', y].filter(Boolean).join(' · ') || ' ') + '</small></button>';
+    }).join('');
+  }
+  function editHtml(m) {
+    var X = S.edit;
+    var h = '<div class="rc-sbox"><div class="rc-shead"><p class="rc-skind">' + A.icon.edit + '<span>' + esc(T('Editar el momento', 'Edit the moment')) + '</span></p>' +
+      '<button type="button" class="rc-x" data-act="close" aria-label="' + esc(T('Cerrar', 'Close')) + '">' + A.icon.close + '</button></div>';
+    h += '<h2 class="rc-stitle" id="rc-st" tabindex="-1">' + esc(m.title) + '</h2>';
+    if (X.loading || !X.d) return h + (X.err ? '<p class="fam-msg err" role="alert">' + esc(X.err) + '</p>' : '<p class="fam-loading">' + esc(T('Cargando…', 'Loading…')) + '</p>') + '</div>';
+    var D = X.d;
+    var months = '<option value="">' + esc(T('(sin mes)', '(no month)')) + '</option>' + MONTHS.map(function (mn, i) { return '<option value="' + (i + 1) + '"' + (+D.m === i + 1 ? ' selected' : '') + '>' + esc(lang() === 'en' ? MONTHS_EN[i] : mn) + '</option>'; }).join('');
+    h += '<form class="rc-edit" novalidate>' +
+      '<label class="rc-lbl" for="rc-e-title">' + esc(T('Título (si no hay, se usa la primera frase del resumen)', 'Title (without one, the summary\'s first sentence)')) + '</label>' +
+      '<input id="rc-e-title" class="fam-input" data-f="title" maxlength="100" value="' + esc(D.title) + '">' +
+      '<fieldset class="rc-efs"><legend>' + esc(T('Fecha', 'Date')) + '</legend><div class="rc-edate">' +
+      '<label><span>' + esc(T('Año', 'Year')) + '</span><input class="fam-input" id="rc-e-y" data-f="y" type="number" inputmode="numeric" min="1850" max="2100" value="' + esc(D.y) + '"></label>' +
+      '<label><span>' + esc(T('Mes', 'Month')) + '</span><select class="fam-input" id="rc-e-m" data-f="m">' + months + '</select></label>' +
+      '<label><span>' + esc(T('Día', 'Day')) + '</span><input class="fam-input" id="rc-e-d" data-f="dd" type="number" inputmode="numeric" min="1" max="31" value="' + esc(D.dd) + '"></label></div>' +
+      '<label class="rc-echk"><input type="checkbox" data-f="approx"' + (D.approx ? ' checked' : '') + '> <span>' + esc(T('Aproximada («Hacia 1994»)', 'Approximate (“About 1994”)')) + '</span></label>' +
+      '<label class="rc-lbl" for="rc-e-label">' + esc(T('Cómo decirla (opcional, p. ej. «Nochebuena de 1994»)', 'How to say it (optional, e.g. “Christmas Eve 1994”)')) + '</label>' +
+      '<input id="rc-e-label" class="fam-input" data-f="label" maxlength="60" value="' + esc(D.label) + '"></fieldset>' +
+      '<label class="rc-lbl" for="rc-e-place">' + esc(T('Lugar', 'Place')) + '</label>' +
+      '<input id="rc-e-place" class="fam-input" data-f="place" maxlength="80" value="' + esc(D.place) + '">' +
+      '<label class="rc-lbl" for="rc-e-summary">' + esc(T('Resumen', 'Summary')) + '</label>' +
+      '<textarea id="rc-e-summary" class="fam-input rc-ta" data-f="summary" maxlength="3000" rows="5">' + esc(D.summary) + '</textarea>' +
+      '<label class="rc-lbl" for="rc-e-tags">' + esc(T('Temas, separados por comas', 'Tags, separated by commas')) + '</label>' +
+      '<input id="rc-e-tags" class="fam-input" data-f="tags" value="' + esc(D.tags) + '" autocomplete="off">' +
+      '<fieldset class="rc-efs"><legend>' + esc(T('Personas', 'People')) + '</legend>' +
+      (D.people.length ? '<ul class="rc-epeople">' + D.people.map(personRow).join('') + '</ul>' : '<p class="fam-note">' + esc(T('Nadie todavía.', 'Nobody yet.')) + '</p>') +
+      editFindHtml() + '</fieldset>' +
+      (X.err ? '<p class="fam-msg err" role="alert">' + esc(X.err) + '</p>' : '') +
+      '<div class="fam-row rc-esave"><button type="button" class="fam-btn" data-act="esave"' + (X.busy ? ' disabled' : '') + '>' + esc(X.busy ? T('Guardando…', 'Saving…') : T('Guardar', 'Save')) + '</button>' +
+      '<button type="button" class="fam-btn ghost" data-act="ecancel">' + esc(T('Cancelar', 'Cancel')) + '</button></div>' +
+      '<p class="fam-note">' + esc(T('Se guarda en el archivo de la cinta; antes se guarda una copia del archivo anterior.', 'Saved in the tape\'s file; a copy of the file before is kept first.')) + '</p>' +
+      '</form>';
+    return h + '</div>';
+  }
+  function editField(t, f, type) {
+    var X = S.edit, D = X && X.d;
+    if (!D) return;
+    if (f === 'unsure') { var i = +t.getAttribute('data-i'); if (D.people[i]) D.people[i].unsure = t.checked; return; }
+    if (f === 'approx') { D.approx = t.checked; return; }
+    if (f === 'q') {
+      if (type !== 'input') return;
+      X.q = t.value;
+      clearTimeout(findTimer);
+      findTimer = setTimeout(function () {
+        find(X, function () { var b = sheet && sheet.querySelector('#rc-e-res'); if (b) b.innerHTML = editResults(); });
+      }, 250);
+      return;
+    }
+    if (f === 'text') { X.text = t.value; return; }
+    D[f] = t.value;
+  }
+  function rerenderEdit(focusSel) {
+    renderSheet();
+    if (focusSel) { var el = sheet.querySelector(focusSel); if (el) el.focus(); }
+  }
+  function editClick(a, el, m) {
+    var X = S.edit;
+    if (!X || !X.d) { if (a === 'ecancel') { S.edit = null; renderSheet(); } return; }
+    var D = X.d, i = +el.getAttribute('data-i');
+    if (a === 'ecancel') { S.edit = null; renderSheet(); var b = sheet.querySelector('[data-act="edit"]'); if (b) b.focus(); return; }
+    if (a === 'eremove') { D.people.splice(i, 1); X.link = null; rerenderEdit('#rc-e-find'); return; }
+    if (a === 'eunlink' && D.people[i]) {
+      var p = D.people[i];
+      if (!p.name) p.name = p.shown || '?';
+      p.tree = null; p.member = null; p.key = null; p.shown = ''; p.full = ''; p.broken = false;
+      rerenderEdit('[data-act="elink"][data-i="' + i + '"]'); return;
+    }
+    if (a === 'elink') { X.link = i; X.q = D.people[i] ? D.people[i].name : ''; X.results = null; rerenderEdit('#rc-e-find'); if (X.q) find(X, function () { var b = sheet.querySelector('#rc-e-res'); if (b) b.innerHTML = editResults(); }); return; }
+    if (a === 'elinkcancel') { X.link = null; X.q = ''; X.results = null; rerenderEdit('#rc-e-find'); return; }
+    if (a === 'epick') {
+      var key = el.getAttribute('data-key');
+      var r = (X.results || []).filter(function (x) { return x.key === key; })[0];
+      if (!r) return;
+      var ref = refOf(key);
+      var dup = D.people.some(function (q, j) { return q.key === key && j !== X.link; });
+      if (dup) { X.err = T('Esa persona ya está en el momento.', 'That person is in the moment already.'); rerenderEdit('#rc-e-find'); return; }
+      var row = X.link !== null && X.link !== undefined && D.people[X.link] ? D.people[X.link] : null;
+      if (!row) { row = { name: '', unsure: false }; D.people.push(row); }
+      row.tree = ref.tree || null; row.member = ref.member || null; row.key = key; row.shown = r.name; row.full = r.full || ''; row.broken = false;
+      if (!row.name) row.name = r.name;
+      X.link = null; X.q = ''; X.results = null; X.err = null;
+      rerenderEdit('#rc-e-find'); return;
+    }
+    if (a === 'eaddtext') {
+      var t = String(X.text || '').trim();
+      if (!t) return;
+      D.people.push({ name: t.slice(0, 60), unsure: false, tree: null, member: null, key: null });
+      X.text = '';
+      rerenderEdit('#rc-e-text'); return;
+    }
+    if (a === 'esave') saveEdit(m);
+  }
+  function saveEdit(m) {
+    var X = S.edit, D = X.d;
+    if (X.busy) return;
+    var num = function (v) { var n = parseInt(v, 10); return isFinite(n) && n > 0 ? n : null; };
+    var y = num(D.y), mo = num(D.m), dd = num(D.dd);
+    var body = {
+      title: D.title, place: D.place, summary: D.summary,
+      tags: String(D.tags || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean),
+      date: y || mo || dd || D.label ? { y: y, m: mo, d: dd, approx: !!D.approx, label: D.label } : null,
+      people: D.people.map(function (p) {
+        if (p.tree) return p.unsure ? { name: p.name, tree: p.tree, unsure: true } : { name: p.name, tree: p.tree };
+        if (p.member) return p.unsure ? { name: p.name, member: p.member, unsure: true } : { name: p.name, member: p.member };
+        return p.unsure ? { name: p.name, unsure: true } : p.name;
+      })
+    };
+    X.busy = true; X.err = null; renderSheet();
+    api('PUT', BASE + '/moments/' + encodeURIComponent(X.seg), body).then(function (d) {
+      if (d.persons) S.persons = d.persons;
+      if (d.memory && d.memory.id === m.id) {
+        S.list = S.list.map(function (x) { return x.id === m.id ? d.memory : x; });
+        S.byId[m.id] = d.memory;
+      }
+      S.edit = null;
+      var keep = S.open;
+      root.innerHTML = pageHtml();
+      S.open = keep;
+      renderSheet();
+      var t = sheet.querySelector('#rc-st'); if (t) t.focus();
+      var box = sheet.querySelector('.rc-adminbox');
+      if (box) box.insertAdjacentHTML('beforeend', '<p class="fam-msg rc-saved" role="status">' + esc(T('Guardado.', 'Saved.')) + '</p>');
+    }, function (e) {
+      X.busy = false;
+      X.err = T('No se pudo guardar: ', 'It could not be saved: ') + (e && e.message || '');
+      renderSheet();
+      var er = sheet.querySelector('.rc-edit .fam-msg.err'); if (er) er.scrollIntoView({ block: 'center' });
+    });
+  }
+
   // ---------------------------------------------------------------
   // Actions
   // ---------------------------------------------------------------
@@ -376,11 +944,19 @@
   }
   var qTimer = null;
   root.addEventListener('click', function (ev) {
-    var card = ev.target.closest ? ev.target.closest('a.rc-card') : null;
-    if (card && root.contains(card)) {
+    var plain = !(ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button);
+    var person = ev.target.closest ? ev.target.closest('a[data-persona]') : null;
+    if (person && root.contains(person)) {
+      if (!plain) return;
+      ev.preventDefault();
+      goPerson(person.getAttribute('data-persona'));
+      return;
+    }
+    var open = ev.target.closest ? ev.target.closest('a.rc-open') : null;
+    if (open && root.contains(open)) {
       // the address gets the memory's #, so Back closes it
-      if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button) return;
-      var cid = card.getAttribute('data-id');
+      if (!plain) return;
+      var cid = open.getAttribute('data-id');
       if (!S.byId[cid]) return;
       ev.preventDefault();
       S.back = cid;
@@ -394,9 +970,16 @@
     var a = el.getAttribute('data-act'), v = el.getAttribute('data-v');
     if (a === 'lang') return setLang(el.getAttribute('data-lang'));
     if (a === 'reload') return location.reload();
+    if (a === 'everyone') { if (!plain) return; ev.preventDefault(); goPerson(''); return; }
+    if (a === 'queue') { if (!plain) return; ev.preventDefault(); goQueue(); return; }
+    if (a === 'sapprove') return act(el.getAttribute('data-sid'), 'approve');
+    if (a === 'sdismiss') return act(el.getAttribute('data-sid'), 'dismiss');
+    if (a === 'snote') return act(el.getAttribute('data-sid'), 'note');
     if (a === 'kind') { S.f.kind = v || ''; update('[data-act="kind"][data-v="' + (v || '') + '"]'); return; }
     if (a === 'clear') {
+      var wasPerson = isPersonKey(S.f.person);
       S.f = { q: '', kind: '', person: '', place: '', tag: '' };
+      if (wasPerson) { renderAll(); writeAddress(); var q0 = document.getElementById('rc-q'); if (q0) q0.focus(); return; }
       var q = document.getElementById('rc-q'); if (q) q.value = '';
       update('#rc-q'); return;
     }
@@ -417,7 +1000,14 @@
     var t = ev.target;
     if (!t || !t.getAttribute) return;
     var a = t.getAttribute('data-act');
-    if (a === 'person' || a === 'place' || a === 'tag') { S.f[a] = t.value; update('#rc-' + a); return; }
+    if (a === 'person') {
+      // a person's page, or everyone's: the header changes with it
+      S.f.person = t.value;
+      renderAll(); writeAddress();
+      var sel = document.getElementById('rc-person'); if (sel) sel.focus();
+      return;
+    }
+    if (a === 'place' || a === 'tag') { S.f[a] = t.value; update('#rc-' + a); return; }
     if (a === 'year' && t.value) {
       var sec = document.getElementById('rc-y-' + t.value);
       if (sec) { sec.scrollIntoView({ block: 'start' }); var hd = sec.querySelector('h3'); if (hd) { hd.setAttribute('tabindex', '-1'); hd.focus({ preventScroll: true }); } }
@@ -427,19 +1017,42 @@
   root.addEventListener('keydown', function (ev) {
     if (ev.key === 'Enter' && ev.target && ev.target.id === 'rc-q') { ev.preventDefault(); clearTimeout(qTimer); update(); ev.target.blur(); }
   });
-  window.addEventListener('popstate', fromHash);
+  // Back and Forward: the address's filters and view, then its # (a memory, or none)
+  function fromAddress() {
+    var f = E.readQuery(location.search), view = readView();
+    var same = view === S.view && ['q', 'kind', 'person', 'place', 'tag'].every(function (k) { return String(f[k] || '') === String(S.f[k] || ''); });
+    if (!same && S.list) {
+      S.f = f; S.view = view;
+      if (S.open) hide();
+      renderAll();
+      if (view === 'queue') loadQueue();
+    }
+    fromHash();
+  }
+  function readView() { return isAdmin() && /[?&]sugerencias=1(?:&|$)/.test(location.search) ? 'queue' : 'list'; }
+  window.addEventListener('popstate', fromAddress);
   window.addEventListener('hashchange', fromHash);
 
+  function take(d) {
+    S.list = Array.isArray(d.memories) ? d.memories.filter(function (m) { return m && E.MEMORY_ID.test(m.id || '') && E.KINDS.indexOf(m.kind) >= 0; }) : [];
+    S.byId = {};
+    S.list.forEach(function (m) { S.byId[m.id] = m; });
+    S.persons = d.persons && typeof d.persons === 'object' ? d.persons : {};
+    S.sources = d.sources || {};
+    if (typeof d.suggestions === 'number') S.nsug = d.suggestions;
+  }
   function load() {
     api('GET', BASE).then(function (d) {
       S.loading = false;
-      S.list = Array.isArray(d.memories) ? d.memories.filter(function (m) { return m && E.MEMORY_ID.test(m.id || '') && E.KINDS.indexOf(m.kind) >= 0; }) : [];
-      S.byId = {};
-      S.list.forEach(function (m) { S.byId[m.id] = m; });
-      S.sources = d.sources || {};
+      take(d);
       renderAll();
+      if (S.view === 'queue') loadQueue();
       fromHash();
     }, function () { S.loading = false; S.err = 1; renderAll(); });
+  }
+  // after an approval: the memories again (a person is linked now), the page and an open sheet with them
+  function reloadList() {
+    api('GET', BASE).then(function (d) { take(d); if (S.open && !S.byId[S.open]) S.open = null; renderAll(); }, function () {});
   }
 
   function elsewhere() {
@@ -456,6 +1069,7 @@
   if (!me) { S.err = 1; S.loading = false; renderAll(); return; }
   S.me = { id: me.id, name: me.name, lang: me.lang || 'es', isAdmin: !!me.isAdmin };
   S.f = E.readQuery(location.search);
+  S.view = readView();
   renderAll();
   load();
 })();

@@ -41,7 +41,12 @@
     recording: ico('<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>', 18),
     play: ico('<path d="M8 5v14l11-7z"/>'),
     plus: ico('<path d="M12 5v14M5 12h14"/>'),
-    clear: ico('<path d="M5 12h14"/>', 18)
+    clear: ico('<path d="M5 12h14"/>', 18),
+    tree: ico('<path d="M12 21v-6"/><path d="M12 15c-4.5 0-7-2.3-7-5.2C5 6.6 8.1 3 12 3s7 3.6 7 6.8c0 2.9-2.5 5.2-7 5.2z"/><path d="M12 11l-2.5-2M12 12.5l3-3"/>'),
+    edit: ico('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
+    ask: ico('<path d="M4 5h16v11H9l-5 4z"/><path d="M10 9a2 2 0 113 1.7c-.6.4-1 .8-1 1.5"/><path d="M12 14.3v.1"/>'),
+    check: ico('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+    inbox: ico('<path d="M4 13l2.5-7h11L20 13v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/>')
   };
 
   function logo(px) {

@@ -54,25 +54,55 @@ test('date words', () => {
 });
 
 test('filters combine; search ignores accents and "(revisar)"; counts are by the other filters', () => {
+  const ana = { key: 't:I1', name: 'Ana', unsure: false }, diego = { key: 't:I4', name: 'Diego', unsure: false }, luis = { key: 'm:p0000000000aa', name: 'Luis', unsure: false };
   const list = [
-    mem('v-1', 'video', d(1994), { title: 'Asado en el campo', place: 'Ñipas', people: ['Ana', 'Diego (revisar)'], tags: ['verano'] }),
-    mem('v-2', 'video', d(1995), { title: 'Navidad', place: 'Santiago', people: ['Ana', 'Luis'], tags: ['navidad'] }),
-    mem('a-3', 'album', d(2010), { title: 'Paseo', place: 'Ñipas', people: ['Diego'], tags: ['verano', 'paseo'] }),
-    mem('v-4', 'video', d(1996), { title: 'Cumpleaños', summary: 'La torta de chocolate', place: 'Lago Azul', people: ['Luis'], tags: ['cumpleaños'] })
+    mem('v-1', 'video', d(1994), { title: 'Asado en el campo', place: 'Ñipas', people: [ana, { name: 'Diego', unsure: true }, { name: 'Tía Marta', unsure: false }], tags: ['verano'] }),
+    mem('v-2', 'video', d(1995), { title: 'Navidad', place: 'Santiago', people: [ana, luis], tags: ['navidad'] }),
+    mem('a-3', 'album', d(2010), { title: 'Paseo', place: 'Ñipas', people: [diego], tags: ['verano', 'paseo'] }),
+    mem('v-4', 'video', d(1996), { title: 'Cumpleaños', summary: 'La torta de chocolate', place: 'Lago Azul', people: [luis], tags: ['cumpleaños'] }),
+    // an older list's plain names still read
+    mem('v-5', 'video', d(1997), { title: 'Vieja', people: ['Pedro (revisar)'] })
   ];
   const run = (f) => list.filter(m => R.matches(m, R.normFilters(f))).map(m => m.id);
   expect(run({ q: 'nipas' })).toEqual(['v-1', 'a-3']);
   expect(run({ q: 'CHOCOLATE torta' })).toEqual(['v-4']);
   expect(run({ q: 'revisar' })).toEqual([]);
+  // free-text names are found by the search
+  expect(run({ q: 'tia marta' })).toEqual(['v-1']);
+  expect(run({ q: 'pedro' })).toEqual(['v-5']);
+  // a person is a key: the linked Diego only (the unsure free-text "Diego" is someone else until linked)
+  expect(run({ person: 't:I4' })).toEqual(['a-3']);
+  expect(run({ person: 't:I1', tag: 'verano', kind: 'video' })).toEqual(['v-1']);
+  expect(run({ person: 'm:p0000000000aa' })).toEqual(['v-2', 'v-4']);
+  // an older address with a name still finds that name
   expect(run({ person: 'diego' })).toEqual(['v-1', 'a-3']);
-  expect(run({ person: 'Diego', tag: 'verano', kind: 'video' })).toEqual(['v-1']);
   expect(run({ place: 'ñipas', tag: 'paseo' })).toEqual(['a-3']);
+  expect(R.normFilters({ person: 't:I1' }).person).toBe('t:I1');
+  expect(R.normFilters({ person: 'T:i1' }).person).toBe('t:i1');
   const f = R.facets(list, { tag: 'verano' });
   expect(f.kind).toEqual({ video: 1, album: 1, recording: 0 });
-  expect(f.person).toEqual([{ key: 'ana', name: 'Ana', n: 1 }, { key: 'diego', name: 'Diego', n: 2 }].sort((a, b) => b.n - a.n));
+  // only linked people, most memories first
+  expect(f.person).toEqual([{ key: 't:I1', name: 'Ana', n: 1 }, { key: 't:I4', name: 'Diego', n: 1 }]);
+  expect(R.facets(list, {}).person).toEqual([{ key: 't:I1', name: 'Ana', n: 2 }, { key: 'm:p0000000000aa', name: 'Luis', n: 2 }, { key: 't:I4', name: 'Diego', n: 1 }]);
   // the tag list itself counts as if no tag were picked
   expect(f.tag.map(t => [t.name, t.n])).toEqual([['verano', 2], ['cumpleaños', 1], ['navidad', 1], ['paseo', 1]]);
   expect(f.place.map(t => [t.name, t.n])).toEqual([['Ñipas', 2]]);
+});
+
+test('people: an entry is linked (a key) or free text; two people with one name are told apart by their birth year', () => {
+  expect(R.personOf({ key: 't:I12', name: 'Fernando', unsure: true })).toEqual({ key: 't:I12', name: 'Fernando', unsure: true });
+  expect(R.personOf({ key: 'x:1', name: 'Rosa' })).toEqual({ name: 'Rosa', unsure: false });
+  expect(R.personOf('Rosa (revisar)')).toEqual({ name: 'Rosa', unsure: true });
+  for (const k of ['t:I1', 't:I1234567', 'm:p0123456789ab']) expect(R.PERSON_KEY.test(k), k).toBe(true);
+  for (const k of ['t:I12345678', 't:X1', 'm:p0123', 'I1', 't:I1 ', 'm:P0123456789AB']) expect(R.PERSON_KEY.test(k), k).toBe(false);
+  const fer = (k) => ({ key: k, name: 'Fernando Ejemplo', unsure: false });
+  const list = [mem('v-1', 'video', d(1960), { people: [fer('t:I1'), fer('t:I2')] }), mem('v-2', 'video', d(1990), { people: [fer('t:I2'), fer('t:I3')] })];
+  const persons = { 't:I1': { name: 'Fernando Ejemplo', by: 1931 }, 't:I2': { name: 'Fernando Ejemplo', by: 1958 }, 't:I3': { name: 'Fernando Ejemplo', by: null } };
+  expect(R.facets(list, {}, persons).person).toEqual([
+    { key: 't:I2', name: 'Fernando Ejemplo (1958)', n: 2 }, { key: 't:I1', name: 'Fernando Ejemplo (1931)', n: 1 }, { key: 't:I3', name: 'Fernando Ejemplo', n: 1 }
+  ]);
+  expect(R.hasPerson(list[0], 't:I1')).toBe(true);
+  expect(R.hasPerson(list[1], 't:I1')).toBe(false);
 });
 
 test('the filters in the address, and back', () => {

@@ -810,7 +810,7 @@ var Arbol = (function() {
       (code || v.birthPlace ? '<p class="ar-born">' + flagHtml(code, 30) + '<span>' + esc(T('Nació en ', 'Born in ')) + esc(v.birthPlace || countryName(code)) + '</span></p>' : '') +
       '</div></section>' +
       '<div class="ar-actions"><button class="ar-btn" data-act="treefrom" data-id="' + esc(id) + '">🌳 ' + esc(T('Ver su árbol', 'See their tree')) + '</button>' +
-      (!isLittle() && me && id !== me ? '<button class="ar-btn alt" data-act="relwith" data-id="' + esc(id) + '">🔗 ' + esc(T('¿Cómo somos parientes?', 'How are we related?')) + '</button>' : '') + '</div>' +
+      (!isLittle() && me && id !== me ? '<button class="ar-btn alt" data-act="relwith" data-id="' + esc(id) + '">🔗 ' + esc(T('¿Cómo somos parientes?', 'How are we related?')) + '</button>' : '') + recuerdosBtn(id) + '</div>' +
       (isLittle() ? '' : (tl ? '<h3 class="ar-h3">' + esc(T('Su vida', 'Their life')) + '</h3><ol class="ar-tl">' + tl + '</ol>' : '')) +
       (!isLittle() && map ? '<h3 class="ar-h3">' + esc(T('Sus lugares', 'Their places')) + '</h3>' + map : '') +
       (notes ? '<h3 class="ar-h3">' + esc(T('Historias', 'Stories')) + '</h3><div class="ar-notes">' + notes + '</div>' : '') +
@@ -1754,6 +1754,23 @@ var Arbol = (function() {
     });
   }
 
+  // The family site, while Recuerdos is on: how many memories each person in the tree has
+  // (GET /api/family/recuerdos/counts, one small request; a 404 while it is off: no link).
+  var recCounts = null;
+  function loadRecuerdos() {
+    if (!FAM || typeof fetch === 'undefined') return;
+    fetch('/api/family/recuerdos/counts', { credentials: 'same-origin' }).then(function(r) { return r.ok ? r.json() : null; }).then(function(d) {
+      if (!d || !d.tree || typeof d.tree !== 'object') return;
+      recCounts = d.tree;
+      if (st.view === 'person') render();
+    }).catch(function() {});
+  }
+  function recuerdosBtn(id) {
+    var n = recCounts && /^I\d{1,7}$/.test(id) ? recCounts[id] : 0;
+    if (!(n > 0)) return '';
+    return '<a class="ar-btn alt ar-recu" href="recuerdos.html?persona=' + encodeURIComponent('t:' + id) + '">🎞️ ' + esc(T('Recuerdos', 'Memories') + ' (' + n + ')') + '</a>';
+  }
+
   // The family site: everyone who has signed in, for "who is each person in the tree"
   // (the roster also has members who never sign in: signsIn false; they are not users here).
   function loadPeople() {
@@ -2161,6 +2178,7 @@ var Arbol = (function() {
     window.addEventListener('pagehide', function() { stopSpeech(); if (recorder) { recorder.cancel(); recorder = null; } Voice.Player.forget(); });
     window.addEventListener('zs:household-synced', function() { if (ready) syncTree(); });
     render();
+    loadRecuerdos();
     loadTree().then(function() {
       // ?person=<id>: opened from another app (the ancestors lane of Línea del Tiempo, the family
       // mission of Misiones de Mapa); home stays one tap back

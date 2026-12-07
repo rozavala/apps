@@ -13,10 +13,13 @@
        a  the app: hub, arbol, tenis, navidad, cancionero, albumes, recuerdos
        k  what: page (the page was loaded), song, album, person (a person
           in the tree), tab (a Navidad tab), memory (a memory opened in
-          Recuerdos), play (a memory's clip played), alive (they used the
-          page after a while: a tap, a key, a scroll, at most every 5
-          minutes), end (they left the page or hid it)
-       i  the item, for song / album / person / tab / memory / play: an id or a tab name
+          Recuerdos), play (a memory's clip played), persona (a person's
+          page in Recuerdos), suggest (a suggestion sent on a memory in
+          Recuerdos), alive (they used the page after a while: a tap, a
+          key, a scroll, at most every 5 minutes), end (they left the
+          page or hid it)
+       i  the item, for song / album / person / tab / memory / play / persona / suggest:
+          an id, a person's key ('t:I12', 'm:p…') or a tab name
        d  phone, tablet or desktop, from the User-Agent
        c  the country Cloudflare gives (CF-IPCountry), two letters
    Never an IP address, a User-Agent, a query string, a request body or
@@ -50,8 +53,8 @@ const GAP_MS = 30 * 60 * 1000;
 const FLOOR_MS = 60 * 1000;
 
 const APPS = ['hub', 'arbol', 'tenis', 'navidad', 'cancionero', 'albumes', 'recuerdos'];
-const KINDS = ['page', 'song', 'album', 'person', 'tab', 'memory', 'play', 'alive', 'end'];
-const ITEM_KINDS = ['song', 'album', 'person', 'tab', 'memory', 'play'];
+const KINDS = ['page', 'song', 'album', 'person', 'tab', 'memory', 'play', 'persona', 'suggest', 'alive', 'end'];
+const ITEM_KINDS = ['song', 'album', 'person', 'tab', 'memory', 'play', 'persona', 'suggest'];
 const MARKERS = ['alive', 'end'];
 const DEVICES = ['phone', 'tablet', 'desktop'];
 const NAVIDAD_TABS = ['afiche', 'reparto', 'guion', 'ensayar', 'dia', 'ajustes'];
@@ -60,6 +63,7 @@ const SONG_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;     // vps/family-songs.js
 const ALBUM_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;    // vps/family-albums.js
 const TREE_ID = /^[A-Za-z0-9_-]{1,40}$/;          // vps/family-site.js
 const MEMORY_ID = /^(?:v-[a-z0-9-]{1,40}|a-[a-z0-9][a-z0-9_-]{0,39}|r-[a-f0-9]{32})$/;   // js/recuerdos-engine.js
+const PERSON_KEY = /^(?:t:I\d{1,7}|m:p[a-f0-9]{12})$/;                                    // js/recuerdos-engine.js
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const FILE = /^(\d{4}-\d{2}-\d{2})\.jsonl$/;
 
@@ -102,7 +106,7 @@ function cleanEvent(e) {
   if (ITEM_KINDS.includes(e.k)) {
     const i = typeof e.i === 'string' ? e.i : '';
     const ok = e.k === 'song' ? SONG_ID.test(i) : e.k === 'album' ? ALBUM_ID.test(i) : e.k === 'person' ? TREE_ID.test(i)
-      : e.k === 'memory' || e.k === 'play' ? MEMORY_ID.test(i) : NAVIDAD_TABS.includes(i);
+      : e.k === 'memory' || e.k === 'play' || e.k === 'suggest' ? MEMORY_ID.test(i) : e.k === 'persona' ? PERSON_KEY.test(i) : NAVIDAD_TABS.includes(i);
     if (!ok) return null;
     out.i = i;
   }

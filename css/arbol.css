@@ -337,3 +337,7 @@ img.ar-face { border-radius: 50%; object-fit: cover; background: #fff3d6; displa
 .ar-vpanel .ar-actions { margin-top: 14px; }
 @media (min-width: 640px) { .ar-vrec { justify-content: center; } }
 @media (prefers-reduced-motion: reduce) { .ar-recdot.on, #ar-wrap .ar-vnote.loading .ar-vico.wait { animation: none; } .ar-vwave svg.on { transition: none; } }
+
+/* the family site: a person's memories in Recuerdos (js/arbol.js recuerdosBtn) */
+.ar-btn.ar-recu { background: #7A3B26; box-shadow: 0 3px 0 #57281A; text-decoration: none; }
+.ar-btn.ar-recu:focus-visible { outline: 3px solid var(--ar-gold); outline-offset: 2px; }

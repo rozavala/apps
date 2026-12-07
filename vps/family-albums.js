@@ -648,7 +648,22 @@ function create(deps) {
   // for tests: wait until the background fetches are done
   async function idle() { while (running !== null || queue.length) await new Promise(r => setTimeout(r, 5)); }
 
-  return { handle, today, idle };
+  /**
+   * Recuerdos: an admin approved someone in an album's "quiénes estaban" (vps/family-recuerdos.js).
+   * The same store and history copy as an edit here. Returns { ok } or { status, error }.
+   */
+  function addMember(id, memberId, byId) {
+    const cur = db.read(id);
+    if (!cur) return { status: 409, error: 'that album is not there any more' };
+    if (cur.members.includes(memberId)) return { ok: true };
+    const chk = checkAlbum({ members: cur.members.concat([memberId]) }, cur, new Set(names().keys()), thisYear());
+    if (chk.error) return { status: 409, error: chk.error };
+    db.write(Object.assign(chk.value, { updatedBy: byId, updatedAt: now().toISOString(), rev: cur.rev + 1 }));
+    log('[family] albumes: someone added to an album by ' + byId + ' (a suggestion in Recuerdos)');
+    return { ok: true };
+  }
+
+  return { handle, today, idle, addMember };
 }
 
 module.exports = { create, checkAlbum, normalize, LIMITS, MAX_COVER, PER_HOUR, RETRY_MS };

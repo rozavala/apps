@@ -19,7 +19,8 @@
        /api/family/navidad/…, in vps/family-navidad.js; the songbook's,
        /api/family/cancionero/…, in vps/family-songs.js; the photo albums',
        /api/family/albumes/…, in vps/family-albums.js; the timeline of memories,
-       /api/family/recuerdos/…, in vps/family-recuerdos.js). Nothing else of the household server
+       its suggestions and an admin's edits, /api/family/recuerdos/…, in
+       vps/family-recuerdos.js). Nothing else of the household server
        (media, photo reading, diag, calendars, scores, market, /private,
        profiles) exists in this mode.
      - Writes: a person writes only their own bucket (their id), plus the
@@ -513,8 +514,15 @@ function createHandler(opts) {
   // vps/album-cover.js (tests give their own fetchAlbum, so they never reach Google)
   const albums = familyAlbums.create({ dataDir, send, readJsonBody, log, now: opts.now, roster: () => roster(false), fetchAlbum: opts.albumsFetch, gap: opts.albumsGap });
   // the timeline of memories: the tapes' moments, and the albums and dated recordings of the
-  // apps that are on (see vps/family-recuerdos.js); it only reads
-  const recuerdos = familyRecuerdos.create({ dataDir, send, log, now: opts.now, roster: () => roster(false), enabled: (id) => config.enabled(id) });
+  // apps that are on, with their people linked to the tree and the roster; the family's
+  // suggestions and an admin's edits of a moment (see vps/family-recuerdos.js)
+  const recuerdos = familyRecuerdos.create({
+    dataDir, send, readJsonBody, log, now: opts.now, roster: () => roster(false), enabled: (id) => config.enabled(id),
+    person: (treeId) => tree.person(treeId),
+    searchTree: (text, limit) => tree.search(text, limit),
+    addAlbumMember: (id, memberId, byId) => albums.addMember(id, memberId, byId),
+    onSuggest: (req, me, memoryId) => seen(req, me, 'recuerdos', 'suggest', memoryId)
+  });
   const history = { dir: path.join(dataDir, '.history'), keep: 10 };
   const catalogById = Object.fromEntries(CATALOG.map(a => [a.id, a]));
   // Actividad: what each signed-in person opens, kept in DATA_DIR/_activity (vps/family-activity.js)
@@ -541,7 +549,7 @@ function createHandler(opts) {
   // titleFn(): one for each dashboard request (the memories are read once for it).
   function titleFn() {
     const memory = recuerdos.titles();
-    return (a, k, i) => (k === 'memory' || k === 'play') ? memory(i) : titleOf(a, k, i);
+    return (a, k, i) => (k === 'memory' || k === 'play' || k === 'suggest') ? memory(i) : k === 'persona' ? recuerdos.personName(i) : titleOf(a, k, i);
   }
   function titleOf(a, k, i) {
     if (k === 'song' && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(i)) { const d = readJson(path.join(dataDir, '_cancionero', 'songs', i + '.json'), null); return d && typeof d.title === 'string' ? cleanText(d.title, 120) : null; }
@@ -968,7 +976,7 @@ function createHandler(opts) {
       const r = await readJsonBody(req);
       if (r.error) return send(res, r.error, { error: 'bad request' });
       const v = r.body;
-      const BEACON = { album: ['albumes', 'hub', 'recuerdos'], tab: ['navidad'], person: ['arbol'], memory: ['recuerdos', 'hub'], play: ['recuerdos'], alive: familyActivity.APPS, end: familyActivity.APPS };
+      const BEACON = { album: ['albumes', 'hub', 'recuerdos'], tab: ['navidad'], person: ['arbol'], memory: ['recuerdos', 'hub'], play: ['recuerdos'], persona: ['recuerdos'], alive: familyActivity.APPS, end: familyActivity.APPS };
       if (!isPlainObject(v) || !BEACON.hasOwnProperty(v.k) || !BEACON[v.k].includes(v.a)) return send(res, 400, { error: 'bad beacon' });
       // an album opened from the hub's "Recuerdos" (or from Recuerdos) counts for Álbumes; a memory from the hub's "Un día como hoy", for Recuerdos
       const app = v.k === 'album' ? 'albumes' : v.k === 'memory' ? 'recuerdos' : v.a;
