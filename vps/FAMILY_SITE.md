@@ -54,25 +54,25 @@ What the family gets:
   Anyone signed in adds and edits. While it is on and has a song, the hub
   shows "Canción del día" (on someone's birthday, a song tagged
   cumpleaños). See "Cancionero" below.
-- **Álbumes de fotos** (`albumes.html`, internal id `albumes`, off until an
-  admin turns it on): the Google Photos shared albums of the days the whole
-  family (or most of it) was together, by year, with a cover, the date,
-  place, occasions and who was there; search, a year and an occasion; each
-  opens in Google Photos in a new tab. The photos stay in Google Photos;
-  the site keeps the links. While it is on and has an album, the hub shows
-  "Recuerdos" (an album from around this date in a past year, "Hace 3
-  años", else the album of the day). See "Álbumes" below.
 - **Recuerdos** (`recuerdos.html`, internal id `recuerdos`, off until an
   admin turns it on): one timeline of the family's memories, newest first,
   by decade and year: the moments of the digitized home-video tapes (each
   plays on the page, with the moment before and after on the same tape and
-  "Abrir la cinta en Google Fotos"), the photo albums of Álbumes and the
-  dated recordings of Canciones y poemas (while those apps are on). Search
+  "Abrir la cinta en Google Fotos"), the family's photo albums (the Google
+  Photos shared albums of the days the whole family, or most of it, was
+  together: anyone adds one with "Agregar un álbum"; each opens in a sheet
+  with its cover, who was there and "Abrir el álbum en Google Fotos") and
+  the dated recordings of Canciones y poemas (while that app is on). Search
   (accents don't matter), filters by kind, person, place and occasion (in
   the address, so a filtered view can be shared). While it is on, the
   hub's memories card becomes "Un día como hoy" (a memory of this day in a
   past year, else this month, else one of the day) and opens it in
-  Recuerdos. See "Recuerdos" below.
+  Recuerdos. See "Recuerdos" and "Álbumes de fotos" below.
+- **Álbumes de fotos** (`albumes.html`, internal id `albumes`) is part of
+  Recuerdos now: while Recuerdos is on, the albums are on with it and
+  Álbumes is not an app of its own (no card, no switch), and its old
+  address leads to the albums in Recuerdos. Its old switch still counts
+  only where Recuerdos is off. See "Álbumes de fotos" below.
 - **An admin panel** on the hub (admins only): turn catalog apps on or off,
   edit the link cards, and the members: add one (search the tree by name;
   the name starts as the tree's), rename, give a nickname (what the family
@@ -109,7 +109,7 @@ before (port 3333, `../data`, tailnet only).
   tree's photos, documents and voice notes), `/api/ping`, `/api/me`,
   `/api/family/people`, `/api/family/config`, `/api/family/links`,
   `/api/family/members`, `/api/family/tree-search` and, while Tenis is
-  on, `/api/family/tenis/…` (while Navidad is on, `/api/family/navidad/…`; while Cancionero is on, `/api/family/cancionero/…`; while Álbumes is on, `/api/family/albumes/…`; while Recuerdos is on, `/api/family/recuerdos…`), `/api/family/seen` (the pages' beacon for Actividad) and, for
+  on, `/api/family/tenis/…` (while Navidad is on, `/api/family/navidad/…`; while Cancionero is on, `/api/family/cancionero/…`; while Recuerdos, or the old Álbumes switch, is on, `/api/family/albumes/…`; while Recuerdos is on, `/api/family/recuerdos…`), `/api/family/seen` (the pages' beacon for Actividad) and, for
   Actividad's viewers only, `/api/family/activity…` (a 404 for everyone else). No media, photo reading,
   diag, calendars, scores, market, `/private` or profiles.
 - **Who may write what.**
@@ -211,7 +211,7 @@ before (port 3333, `../data`, tailnet only).
   _navidad/files/<id>.<ext>      its poster pictures (jpg, png, webp)
   _cancionero/songs/<id>.json   one song or poem each (see "Cancionero")
   _cancionero/files/<id>.<ext>  their recordings (audio and video)
-  _albumes/albums/<id>.json      one photo album each (see "Álbumes")
+  _albumes/albums/<id>.json      one photo album each (see "Álbumes de fotos"; shown in Recuerdos)
   _albumes/covers/<id>.<ext>     their cover pictures (jpg, png, webp)
   _recuerdos/videos/<tape id>.json   one home-video tape each: its moments (see "Recuerdos"); written by hand
                                      (and by an admin's edit or approval on the page)
@@ -633,7 +633,38 @@ card is America/Santiago.
 
 *Los álbumes de Google Fotos de cuando estuvimos toda la familia junta:
 Navidades, veranos, bautizos, matrimonios. Las fotos siguen en Google
-Fotos; aquí van los enlaces.*
+Fotos; aquí van los enlaces. Viven en Recuerdos.*
+
+**Part of Recuerdos.** The albums used to be an app of their own
+(`albumes.html`). They live in Recuerdos now: on its timeline with the
+videos and the recordings, added there ("Agregar un álbum") and opened
+there (an album's sheet). Nothing moved on the server: the same API
+(`/api/family/albumes/…`, `vps/family-albums.js`), the same rules and
+the same data folders (`_albumes/albums/`, `_albumes/covers/`,
+`.history/_albumes/`). The add and edit form is `js/albumes-form.js`,
+which Recuerdos draws in its sheet.
+
+**The rule (on, off, the old switch)** (`ALIAS` in `vps/family-site.js`):
+
+- Recuerdos on: the albums are on (their API, their covers, their files),
+  whatever the old `albumes` switch in `_config.json` says. Álbumes is
+  not listed as an app: no card on the hub, no switch in Ajustes → Apps
+  (`GET /api/family/config` leaves it out). `albumes.html` answers with
+  a redirect (302) to `recuerdos.html?tipo=albumes`; the browser keeps the
+  address's `#`, so an old `albumes.html#/nuevo` opens "Agregar un álbum"
+  and `albumes.html#/a/<id>/editar` that album's sheet (and its editor,
+  for who may edit it).
+- Recuerdos off: the old `albumes` switch works as it always did: on, the
+  old page (`albumes.html`, the same form), its hub card ("Recuerdos", an
+  album from around this date) and its switch in Ajustes; off, no albums
+  at all (a 404 for the API, the covers and the page).
+- So a site that never turned Recuerdos on keeps Álbumes as it was, and
+  one that did needs nothing else: the `albumes` switch can stay as it is.
+
+**Actividad:** an album opened (and anything else of the old app) counts
+for Recuerdos while it is on; the dashboard also shows the days before
+the move (events recorded as `albumes`) under Recuerdos. The day files
+are not rewritten: with Recuerdos off, they show as Álbumes again.
 
 **Why links and not the Google Photos API:** since 2025 the Photos Library
 API no longer lets an app list a person's albums (only what the app itself
@@ -641,18 +672,22 @@ uploaded), so the family pastes each album's share link.
 
 **What the organizer does (an admin):**
 
-1. Hub → Ajustes → Apps: turn on "Álbumes de fotos". It starts empty.
-2. Add albums (or ask the family to): "Agregar" → paste the album's share
-   link (Google Photos → the album → Compartir → Copiar enlace; a link that
-   came by email works too) → "Buscar el álbum": the server checks it, looks
-   it up once and fills in the title and the cover → the date (a year, a
-   month or a day), place, occasions (navidad, año nuevo, verano,
-   cumpleaños, bautizo, matrimonio, aniversario, viaje, paseo… or one's own),
-   who was there (from the roster), a note → "Guardar el álbum".
+1. Hub → Ajustes → Apps: turn on "Recuerdos" (the albums come with it).
+2. Add albums (or ask the family to): Recuerdos → "Agregar un álbum" →
+   paste the album's share link (Google Photos → the album → Compartir →
+   Copiar enlace; a link that came by email works too) → "Buscar el álbum":
+   the server checks it, looks it up once and fills in the title and the
+   cover → the date (a year, a month or a day), place, occasions (navidad,
+   año nuevo, verano, cumpleaños, bautizo, matrimonio, aniversario, viaje,
+   paseo… or one's own), who was there (from the roster), a note →
+   "Guardar el álbum". The album's sheet opens, and it is on the timeline.
 3. An album Google gives no cover for (a private album, or an `/album/`
    link rather than a share link) shows a drawn picture; whoever added it,
-   or an admin, uploads a cover in Editar (the phone makes it about 1200 px
-   JPEG first).
+   or an admin, uploads a cover in its sheet → "Editar el álbum" (the
+   phone makes it about 1200 px JPEG first).
+4. Admins: at the bottom of Recuerdos, "Administrar los álbumes": "Buscar
+   portadas que faltan" and the deleted albums (to bring one back); an
+   album's earlier versions are in its editor ("Versiones anteriores").
 
 **Links** (`normalizeUrl` in `js/albumes-engine.js`, the same on the page
 and the server): only `https://photos.google.com/share/<id>?key=<key>`,
@@ -680,10 +715,10 @@ whole site.
 
 **Who may do what** (server-side, `vps/family-albums.js`): everyone signed
 in sees every album and cover; anyone signed in adds one; whoever added it,
-or an admin, edits it, deletes it, refreshes or uploads its cover. Admins
-see an album's earlier versions and put one back, bring back a deleted
-album (Administrar, at the bottom of the list), and "Buscar portadas que
-faltan".
+or an admin, edits it, deletes it, refreshes or uploads its cover (the
+sheet shows "Editar el álbum" only to them). Admins see an album's earlier
+versions and put one back, bring back a deleted album ("Administrar los
+álbumes", at the bottom of Recuerdos), and "Buscar portadas que faltan".
 
 **Data:** one file per album, `DATA_DIR/_albumes/albums/<id>.json` (format
 in the header of `vps/family-albums.js`), written atomically; an edit keeps
@@ -706,9 +741,9 @@ America/Santiago.
 (the album's own title from Google fills it in); `members` takes roster ids
 (`p` + 12 hex digits); tracking parameters in `url` are dropped when read;
 a file with a link that is not Google Photos is skipped. The cover comes by
-itself: the next time anyone opens Álbumes, albums with no cover are
-fetched in the background, one every 3 seconds (the page looks again a few
-times while they come). One that fails is tried again after 6 hours, or at
+itself: the next time anyone opens Recuerdos (or the old Álbumes page),
+albums with no cover are fetched in the background, one every 3 seconds
+(the page looks again a few times while they come). One that fails is tried again after 6 hours, or at
 once with "Buscar portadas que faltan". An album nobody added through the
 page is edited by admins only.
 
@@ -721,19 +756,21 @@ sola línea del tiempo: de lo más nuevo a lo más antiguo.*
 
 1. Put the tapes' files on the server (below). No restart: a tape added,
    changed or removed shows on the next request.
-2. Hub → Ajustes → Apps: turn on "Recuerdos". Albums (from Álbumes) and
-   recordings with a date (from Canciones y poemas) join the timeline
-   while those apps are on; with them off, their memories are left out
-   (their covers and pages are not served then).
-3. The hub's memories card becomes "Un día como hoy". Turning Recuerdos off
-   brings back Álbumes' "Recuerdos" album card as before.
+2. Hub → Ajustes → Apps: turn on "Recuerdos". The photo albums are part
+   of it (see "Álbumes de fotos": added and edited here). Recordings with
+   a date (from Canciones y poemas) join the timeline while that app is
+   on; with it off, they are left out.
+3. The hub's memories card becomes "Un día como hoy" (there is no Álbumes
+   card or switch while Recuerdos is on). Turning Recuerdos off brings back
+   Álbumes' "Recuerdos" album card as before, if the old `albumes` switch
+   is on.
 
 **The memories** (`vps/family-recuerdos.js` builds them, read only; the
 page never sees the files): each is `{ id, kind, date, title, lead,
 summary, place, people, tags, cover, open }`:
 
-- `kind`: `video` (a moment of a tape: id `v-<segment id>`), `album` (an
-  album of Álbumes: `a-<album id>`, its date, place, occasions and who was
+- `kind`: `video` (a moment of a tape: id `v-<segment id>`), `album` (a
+  photo album: `a-<album id>`, its date, place, occasions and who was
   there, by roster nickname or name) or `recording` (a recording of
   Canciones y poemas with a date: `r-<recording id>`; its song's people and
   occasions).
@@ -942,7 +979,7 @@ do now). For anyone else the queue and its routes are a 404.
   moment changed meanwhile (the name is not there any more) it is refused
   (409) and the queue says so.
 - A note is "approved" by making the change by hand (a moment's editor
-  below; an album in Álbumes), then **Hecho**.
+  below; an album's "Editar el álbum"), then **Hecho**.
 - **Descartar** (`…/dismiss`).
 
 Approved, done and dismissed suggestions move to
@@ -973,11 +1010,18 @@ lines of its summary, people and its kind. A tap opens a sheet (Back or
 Escape closes it): a video plays there, with "Momento anterior" /
 "Momento siguiente" on its tape and "Abrir la cinta en Google Fotos"
 "desde 1:19:40" (Google's link cannot jump to a time, so the page says
-where); an album opens in Google Photos; a recording opens its song in
-Canciones y poemas at that recording. `recuerdos.html#<id>` opens a
-memory; the filters are in the query string (`q`, `tipo` = videos /
-albumes / grabaciones, `persona` = a person's key, `lugar`, `tema`; an
-older `persona=<name>` still finds that name).
+where); an album shows its cover, date, place, who was there (each a
+link to their page), occasions, note and who added it, with "Abrir el
+álbum en Google Fotos" (a new tab) and, for whoever added it or an admin,
+"Editar el álbum" (the form of "Álbumes de fotos", in the sheet: the
+cover, the link and the rest, "Borrar el álbum"; admins: earlier
+versions); a recording opens its song in Canciones y poemas at that
+recording. `recuerdos.html#<id>` opens a memory and
+`recuerdos.html#nuevo-album` "Agregar un álbum"; the filters are in the
+query string (`q`, `tipo` = videos / albumes / grabaciones, `persona` = a
+person's key, `lugar`, `tema`; an older `persona=<name>` still finds that
+name). An album is found by the search, a person, a place and an
+occasion like any memory.
 
 ## Actividad
 
@@ -1008,8 +1052,10 @@ journalctl -u zavala-family.service -n 5    # "... Actividad for 1 viewer(s)"
 - a suggestion they send in Recuerdos (`suggest`, the memory's id), when
   the server stores it;
 - from the pages' small beacon (`js/family-seen.js`, a same-origin POST to
-  `/api/family/seen`): an album opened in Google Photos (from Álbumes,
-  Recuerdos or the hub's card; it counts for Álbumes), a memory opened in
+  `/api/family/seen`): an album opened in Google Photos (from Recuerdos,
+  the hub's card or the old Álbumes page; it counts for Recuerdos while
+  Recuerdos is on, else for Álbumes; the days before the albums moved
+  into Recuerdos show under it too, see "Álbumes de fotos"), a memory opened in
   Recuerdos or from the hub's "Un día como hoy" (`memory`, its id), a
   Recuerdos video played (`play`, its id), a person's page in Recuerdos
   (`persona`, the person's key `t:I12` / `m:p…`), a Navidad tab, a person's page in the tree; "alive"
@@ -1073,10 +1119,13 @@ site count as desktop.
   `vps/family-songs.js` (Cancionero: songs, recordings, history) with `js/cancionero-engine.js`
   (ChordPro, chord names, transposition, guitar shapes and piano voicings, ABC, shared with the page)
   and `js/cancionero-art.js` (piano keys, the staff, icons; its logo is also on the hub's card);
-  `vps/family-albums.js` (Álbumes: albums, covers, the background fetch, history) with
+  `vps/family-albums.js` (the albums: covers, the background fetch, history) with
   `vps/album-cover.js` (the one fetch from Google, its rules), `js/albumes-engine.js`
-  (links, dates, order, the hub's "Recuerdos", shared with the page) and `js/albumes-art.js`
-  (the drawn covers and icons; its logo is also on the hub's card);
+  (links, dates, order, the hub's "Recuerdos", shared with the pages), `js/albumes-form.js`
+  (adding and editing an album, and the admins' missing covers and deleted albums: drawn by
+  Recuerdos in its sheet, and by the old `albumes.html`) and `js/albumes-art.js`
+  (the drawn covers and icons; its logo is also on the hub's card); `ALIAS` and `MOVED` in
+  `vps/family-site.js` (albums on with Recuerdos, the old page's redirect);
   `vps/family-recuerdos.js` (Recuerdos: the tapes' files, the memories built from tapes, albums and
   recordings, the people linked to the tree and the roster, suggestions and their review, the
   admins' moment editor and its history, clip and poster serving, the hub's pick) with `js/recuerdos-engine.js` (order, timeline,
@@ -1106,8 +1155,11 @@ site count as desktop.
   `tests/unit/cancionero-engine.spec.js`, `tests/unit/family-songs-server.spec.js`,
   `tests/e2e/cancionero.spec.js` (`CANCIONERO_SHOTS=<folder>` also saves screenshots),
   `tests/unit/albumes-engine.spec.js`, `tests/unit/album-cover.spec.js` (the fetcher against a stub on
-  127.0.0.1), `tests/unit/family-albums-server.spec.js`, `tests/e2e/albumes.spec.js`
-  (`ALBUMES_SHOTS=<folder>`), `tests/unit/recuerdos-engine.spec.js`,
+  127.0.0.1), `tests/unit/family-albums-server.spec.js` (with the rule above: on with Recuerdos,
+  the old switch, the redirect, Actividad), `tests/e2e/recuerdos-albums.spec.js` (albums in
+  Recuerdos: add, the sheet, edit, delete, covers, the old addresses, the hub, Actividad, a phone;
+  `RECUERDOS_ALBUMS_SHOTS=<folder>`), `tests/e2e/albumes.spec.js` (the old page;
+  `ALBUMES_SHOTS=<folder>`), `tests/unit/recuerdos-engine.spec.js`,
   `tests/unit/family-recuerdos-server.spec.js`, `tests/e2e/recuerdos.spec.js` (`RECUERDOS_SHOTS=<folder>`;
   it makes its clip and posters with ffmpeg at run time), `tests/unit/family-recuerdos-people.spec.js`
   and `tests/e2e/recuerdos-people.spec.js` (linked people, person pages, suggestions, the review, the

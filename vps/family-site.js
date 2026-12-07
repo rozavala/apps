@@ -17,8 +17,8 @@
        /api/me and /api/family/… (the tennis tournament's own routes,
        /api/family/tenis/…, in vps/family-tennis.js; the Christmas play's,
        /api/family/navidad/…, in vps/family-navidad.js; the songbook's,
-       /api/family/cancionero/…, in vps/family-songs.js; the photo albums',
-       /api/family/albumes/…, in vps/family-albums.js; the timeline of memories,
+       /api/family/cancionero/…, in vps/family-songs.js; the photo albums'
+       (part of Recuerdos), /api/family/albumes/…, in vps/family-albums.js; the timeline of memories,
        its suggestions and an admin's edits, /api/family/recuerdos/…, in
        vps/family-recuerdos.js). Nothing else of the household server
        (media, photo reading, diag, calendars, scores, market, /private,
@@ -116,7 +116,10 @@ const CATALOG = [
     on: false
   },
   {
-    // the whole family's Google Photos albums: links and covers, never the photos (vps/family-albums.js)
+    // the whole family's Google Photos albums: links and covers, never the photos (vps/family-albums.js).
+    // They live in Recuerdos: while Recuerdos is on, albums are on with it and this entry is not
+    // offered as an app of its own; 'albumes' is kept as a legacy switch for a site with Recuerdos
+    // off (see ALIAS and configStore below)
     id: 'albumes',
     page: 'albumes.html',
     title: { es: 'Álbumes de fotos', en: 'Photo albums' },
@@ -135,6 +138,13 @@ const CATALOG = [
     on: false
   }
 ];
+
+// An app that is now part of another: on whenever that one is on (its API, its files), and not
+// listed on its own while it is (the hub's cards, the admin's switches). Its own switch still
+// counts while the other is off, so a site that never turned the other on keeps it as it was.
+const ALIAS = { albumes: 'recuerdos' };
+// ...and its page, which sends you to the host's (see serveStatic)
+const MOVED = { '/albumes.html': { app: 'recuerdos', to: '/recuerdos.html?tipo=albumes' } };
 
 const DEFAULT_LINKS = [
   {
@@ -297,8 +307,12 @@ function configStore(dataDir) {
     writeJson(file, cur);
     return { config: cur };
   }
+  // enabled: the switch itself. on: whether the app works now (an alias: its own switch, or its host's)
   function enabled(id) { return !!get().apps[id]; }
-  return { get, put, enabled };
+  function on(id) { const a = get().apps; return !!a[id] || (ALIAS.hasOwnProperty(id) && !!a[ALIAS[id]]); }
+  /** The apps as the hub and the admin see them: an alias whose host is on is not listed. */
+  function listed(cfg) { return CATALOG.filter(app => !(ALIAS.hasOwnProperty(app.id) && cfg.apps[ALIAS[app.id]])); }
+  return { get, put, enabled, on, listed };
 }
 
 // Who uploaded each photo or recording, so its uploader (or an admin) may delete it.
@@ -517,7 +531,7 @@ function createHandler(opts) {
   // apps that are on, with their people linked to the tree and the roster; the family's
   // suggestions and an admin's edits of a moment (see vps/family-recuerdos.js)
   const recuerdos = familyRecuerdos.create({
-    dataDir, send, readJsonBody, log, now: opts.now, roster: () => roster(false), enabled: (id) => config.enabled(id),
+    dataDir, send, readJsonBody, log, now: opts.now, roster: () => roster(false), enabled: (id) => config.on(id),
     person: (treeId) => tree.person(treeId),
     searchTree: (text, limit) => tree.search(text, limit),
     addAlbumMember: (id, memberId, byId) => albums.addMember(id, memberId, byId),
@@ -533,6 +547,8 @@ function createHandler(opts) {
   const pageApp = new Map([['/', 'hub'], ['/' + HUB, 'hub']].concat(CATALOG.map(a => ['/' + a.page, a.id])));
   // Record one event; never throws, never slows the request (it waits in memory).
   function seen(req, me, a, k, i) {
+    // an app that is part of another now counts for that one while it is on (Álbumes → Recuerdos)
+    if (ALIAS.hasOwnProperty(a) && config.enabled(ALIAS[a])) a = ALIAS[a];
     try {
       activity.record({ t: clock(), m: me.id, a, k, i, d: familyActivity.deviceOf(req.headers['user-agent']), c: familyActivity.countryOf(req.headers['cf-ipcountry']) || undefined });
     } catch {}
@@ -550,6 +566,13 @@ function createHandler(opts) {
   function titleFn() {
     const memory = recuerdos.titles();
     return (a, k, i) => (k === 'memory' || k === 'play' || k === 'suggest') ? memory(i) : k === 'persona' ? recuerdos.personName(i) : titleOf(a, k, i);
+  }
+  // the dashboard counts an app that moved into another (Álbumes) under it while that one is on,
+  // the days before the move included
+  function activityAlias() {
+    const out = {};
+    for (const id of Object.keys(ALIAS)) if (config.enabled(ALIAS[id])) out[id] = ALIAS[id];
+    return out;
   }
   function titleOf(a, k, i) {
     if (k === 'song' && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(i)) { const d = readJson(path.join(dataDir, '_cancionero', 'songs', i + '.json'), null); return d && typeof d.title === 'string' ? cleanText(d.title, 120) : null; }
@@ -742,9 +765,19 @@ function createHandler(opts) {
   function serveStatic(req, res, pathname, me) {
     const e = files.get(pathname);
     // a catalog page or file is there only while one of its owners is on; Actividad's only for its viewers
-    const on = e && [...e.owners].some(o => o === 'hub' || (o === 'stats' ? !!me.canSeeActivity : config.enabled(o)));
+    const on = e && [...e.owners].some(o => o === 'hub' || (o === 'stats' ? !!me.canSeeActivity : config.on(o)));
     if (!on) return send(res, 404, { error: 'not found' });
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.setHeader('Allow', 'GET, HEAD'); return send(res, 405, { error: 'method not allowed' }); }
+    // an app that moved into another: its page sends you there while that one is on. The browser
+    // keeps the address's #, so albumes.html#/nuevo lands on recuerdos.html?tipo=albumes#/nuevo
+    // and js/recuerdos.js opens the matching view
+    if (MOVED.hasOwnProperty(pathname) && config.enabled(MOVED[pathname].app)) {
+      res.statusCode = 302;
+      res.setHeader('Location', MOVED[pathname].to);
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Length', 0);
+      return res.end();
+    }
     let stat;
     try { stat = fs.statSync(e.file); } catch { return send(res, 404, { error: 'not found' }); }
     res.statusCode = 200;
@@ -866,7 +899,7 @@ function createHandler(opts) {
 
     if (a === 'family' && n === 3 && b === 'config') {
       const view = (cfg) => ({
-        apps: CATALOG.map(app => ({ id: app.id, page: app.page, title: app.title, about: app.about, enabled: !!cfg.apps[app.id] })),
+        apps: config.listed(cfg).map(app => ({ id: app.id, page: app.page, title: app.title, about: app.about, enabled: !!cfg.apps[app.id] })),
         links: cfg.links
       });
       if (method === 'GET') return send(res, 200, view(config.get()));
@@ -938,7 +971,7 @@ function createHandler(opts) {
     }
     // the photo albums, likewise
     if (a === 'family' && b === 'albumes') {
-      if (!config.enabled('albumes')) { if (method !== 'GET' && method !== 'HEAD') req.resume(); return send(res, 404, { error: 'not found' }); }
+      if (!config.on('albumes')) { if (method !== 'GET' && method !== 'HEAD') req.resume(); return send(res, 404, { error: 'not found' }); }
       return albums.handle(req, res, segs.slice(3), me);
     }
     // the timeline of memories and its clips, likewise
@@ -955,11 +988,11 @@ function createHandler(opts) {
       const range = new URL(req.url || '/', 'http://family.invalid').searchParams.get('range') || '30';
       if (!familyActivity.RANGES.hasOwnProperty(range)) return send(res, 400, { error: 'range is 7, 30, 90 or all' });
       await activity.flush();
-      if (n === 3) return send(res, 200, familyActivity.summary({ store: activity, range, now: clock(), roster: activityRoster(), title: titleFn() }));
+      if (n === 3) return send(res, 200, familyActivity.summary({ store: activity, range, now: clock(), roster: activityRoster(), title: titleFn(), alias: activityAlias() }));
       if (n === 5 && c === 'people') {
         if (!MEMBER_ID.test(d || '')) return send(res, 404, { error: 'no such person' });
         const who = activityRoster().find(p => p.id === d) || null;
-        const out = familyActivity.personVisits({ store: activity, range, now: clock(), id: d, title: titleFn() });
+        const out = familyActivity.personVisits({ store: activity, range, now: clock(), id: d, title: titleFn(), alias: activityAlias() });
         if (!who && !out.visits.length) return send(res, 404, { error: 'no such person' });
         out.person = who ? { id: who.id, name: who.name, nick: who.nick, signsIn: who.signsIn, canSignIn: who.canSignIn } : { id: d, name: '?', gone: true };
         return send(res, 200, out);
@@ -978,11 +1011,12 @@ function createHandler(opts) {
       const v = r.body;
       const BEACON = { album: ['albumes', 'hub', 'recuerdos'], tab: ['navidad'], person: ['arbol'], memory: ['recuerdos', 'hub'], play: ['recuerdos'], persona: ['recuerdos'], alive: familyActivity.APPS, end: familyActivity.APPS };
       if (!isPlainObject(v) || !BEACON.hasOwnProperty(v.k) || !BEACON[v.k].includes(v.a)) return send(res, 400, { error: 'bad beacon' });
-      // an album opened from the hub's "Recuerdos" (or from Recuerdos) counts for Álbumes; a memory from the hub's "Un día como hoy", for Recuerdos
+      // an album opened (from the hub, Recuerdos or the old Álbumes page) and a memory from the hub's
+      // "Un día como hoy" count for Recuerdos (an album: for Álbumes while Recuerdos is off, see seen())
       const app = v.k === 'album' ? 'albumes' : v.k === 'memory' ? 'recuerdos' : v.a;
       const ev = familyActivity.cleanEvent({ t: clock(), m: me.id, a: app, k: v.k, i: v.i, d: 'desktop' });
       if (!ev) return send(res, 400, { error: 'bad beacon' });
-      if ((app === 'hub' || config.enabled(app)) && beaconOk(me.id)) seen(req, me, app, v.k, ev.i);
+      if ((app === 'hub' || config.on(app)) && beaconOk(me.id)) seen(req, me, app, v.k, ev.i);
       res.statusCode = 204;
       res.setHeader('Cache-Control', 'no-store');
       return res.end();

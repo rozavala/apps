@@ -80,7 +80,7 @@ async function start() {
     if (o.as) headers['cf-access-jwt-assertion'] = FA.sign(key, { email: o.as });
     let body = o.body;
     if (body !== undefined && !Buffer.isBuffer(body)) { body = typeof body === 'string' ? body : JSON.stringify(body); headers['content-type'] = headers['content-type'] || 'application/json'; }
-    return fetch(base + url, { method, headers, body });
+    return fetch(base + url, { method, headers, body, redirect: o.redirect || 'follow' });
   }
   const json = async (method, url, o) => { const r = await req(method, url, o); return { status: r.status, body: await r.json().catch(() => null) }; };
   // wait for the background cover fetches
@@ -396,6 +396,81 @@ test.describe('Álbumes on the family site', () => {
     const over = await T.json('POST', A + '/preview', { as: ADMIN, body: { url: 'https://photos.app.goo.gl/BudgetOver' } });
     expect(over.body).toMatchObject({ reason: 'busy', token: null });
     expect(T.fake.calls).toHaveLength(ALB.PER_HOUR);
+    await T.close();
+  });
+
+  test('the albums live in Recuerdos: on with it, the old switch a legacy alias, albumes.html sent there', async () => {
+    const T = await start();
+    await T.json('GET', '/api/me', { as: ADMIN });
+    const ana = (await T.json('POST', '/api/family/members', { as: ADMIN, body: { treeId: 'T1', email: ANA } })).body.id;
+    await T.json('GET', '/api/me', { as: ANA });
+    const listed = async (as = ANA) => (await T.json('GET', '/api/family/config', { as })).body.apps.map(a => a.id + ':' + a.enabled);
+    // both off: no albums anywhere; the old app is offered (off) next to Recuerdos
+    expect((await T.req('GET', A, { as: ANA })).status).toBe(404);
+    expect((await T.req('POST', A + '/preview', { as: ANA, body: { url: share(ID1) } })).status).toBe(404);
+    expect((await T.req('GET', '/albumes.html', { as: ANA })).status).toBe(404);
+    expect(await listed()).toEqual(['arbol:true', 'tenis:false', 'navidad:false', 'cancionero:false', 'albumes:false', 'recuerdos:false']);
+
+    // Recuerdos on, the old switch never touched: the albums are there, and Álbumes is not an app of its own
+    let r = await T.json('PUT', '/api/family/config', { as: ADMIN, body: { apps: { recuerdos: true } } });
+    expect(r.body.apps.map(a => a.id)).toEqual(['arbol', 'tenis', 'navidad', 'cancionero', 'recuerdos']);
+    expect(await listed()).toEqual(['arbol:true', 'tenis:false', 'navidad:false', 'cancionero:false', 'recuerdos:true']);
+    expect(JSON.parse(fs.readFileSync(path.join(T.dataDir, '_config.json'), 'utf8')).apps).toMatchObject({ albumes: false, recuerdos: true });
+    T.fake.pages[share(ID1)] = { title: 'Navidad', image: { buf: jpeg(), type: 'image/jpeg', ext: 'jpg' } };
+    const pv = (await T.json('POST', A + '/preview', { as: ANA, body: { url: share(ID1) } })).body;
+    const add = await T.json('POST', A + '/albums', { as: ANA, body: album({ token: pv.token, members: [ana] }) });
+    expect(add.status).toBe(200);
+    const al = add.body.album;
+    expect((await T.req('GET', al.cover, { as: ANA })).status).toBe(200);
+    const mem = (await T.json('GET', '/api/family/recuerdos', { as: ANA })).body;
+    expect(mem.sources.albumes).toBe(true);
+    expect(mem.memories.find(m => m.id === 'a-' + al.id)).toMatchObject({ kind: 'album', title: 'Navidad en casa de los abuelos', cover: al.cover });
+    for (const u of ['/recuerdos.html', '/js/albumes-form.js', '/js/albumes-engine.js', '/css/albumes.css']) expect((await T.req('GET', u, { as: ANA })).status, u).toBe(200);
+    // the old page sends you to Recuerdos' albums (the browser keeps the #, so #/nuevo and #/a/<id>/editar follow)
+    for (const m of ['GET', 'HEAD']) {
+      const red = await T.req(m, '/albumes.html', { as: ANA, redirect: 'manual' });
+      expect(red.status, m).toBe(302);
+      expect(red.headers.get('location')).toBe('/recuerdos.html?tipo=albumes');
+      expect(red.headers.get('cache-control')).toBe('no-store');
+    }
+    expect((await T.req('GET', '/albumes.html', { redirect: 'manual' })).status).toBe(403);   // still no way in without Access
+    // turning the old switch on or off while Recuerdos is on changes nothing anyone sees
+    await T.json('PUT', '/api/family/config', { as: ADMIN, body: { apps: { albumes: true } } });
+    expect(await listed()).toEqual(['arbol:true', 'tenis:false', 'navidad:false', 'cancionero:false', 'recuerdos:true']);
+    expect((await T.req('GET', '/albumes.html', { as: ANA, redirect: 'manual' })).status).toBe(302);
+
+    // Actividad: an album opened counts for Recuerdos, and so do the old Álbumes days
+    const day = path.join(T.dataDir, '_activity');
+    fs.mkdirSync(day, { recursive: true });
+    const t0 = Date.parse('2026-12-03T18:00:00Z');
+    fs.writeFileSync(path.join(day, '2026-12-03.jsonl'), [{ t: t0, m: ana, a: 'albumes', k: 'page', d: 'phone' }, { t: t0 + 60000, m: ana, a: 'albumes', k: 'album', i: al.id, d: 'phone' }].map(e => JSON.stringify(e)).join('\n') + '\n');
+    expect((await T.req('POST', '/api/family/seen', { as: ANA, body: { a: 'recuerdos', k: 'album', i: al.id } })).status).toBe(204);
+    expect((await T.req('POST', '/api/family/seen', { as: ANA, body: { a: 'albumes', k: 'alive' } })).status).toBe(204);
+    let d = (await T.json('GET', '/api/family/activity?range=7', { as: ADMIN })).body;
+    expect(d.apps.map(x => x.app)).toEqual(['recuerdos']);
+    expect(d.items.album).toEqual([{ app: 'recuerdos', kind: 'album', id: al.id, opens: 2, people: 1, title: 'Navidad en casa de los abuelos' }]);
+    const v = (await T.json('GET', '/api/family/activity/people/' + ana + '?range=7', { as: ADMIN })).body;
+    const steps = v.visits.flatMap(x => x.steps);
+    expect(steps.filter(x => x.k === 'album')).toHaveLength(2);
+    expect([...new Set(steps.map(x => x.a))]).toEqual(['recuerdos']);
+    // what is stored is not rewritten: the old day still says albumes
+    expect(fs.readFileSync(path.join(day, '2026-12-03.jsonl'), 'utf8')).toContain('"a":"albumes"');
+
+    // Recuerdos off, the old switch on: Álbumes as it was (its page, its card, its own count in Actividad)
+    await T.json('PUT', '/api/family/config', { as: ADMIN, body: { apps: { recuerdos: false } } });
+    expect(await listed()).toEqual(['arbol:true', 'tenis:false', 'navidad:false', 'cancionero:false', 'albumes:true', 'recuerdos:false']);
+    const page = await T.req('GET', '/albumes.html', { as: ANA, redirect: 'manual' });
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('zs-family');
+    expect((await T.req('GET', A, { as: ANA })).status).toBe(200);
+    expect((await T.req('GET', '/api/family/recuerdos', { as: ANA })).status).toBe(404);
+    d = (await T.json('GET', '/api/family/activity?range=7', { as: ADMIN })).body;
+    expect(d.apps.map(x => x.app)).toEqual(['albumes', 'recuerdos']);
+    // both off: gone again
+    await T.json('PUT', '/api/family/config', { as: ADMIN, body: { apps: { albumes: false } } });
+    expect((await T.req('GET', A, { as: ANA })).status).toBe(404);
+    expect((await T.req('GET', al.cover, { as: ANA })).status).toBe(404);
+    expect((await T.req('GET', '/albumes.html', { as: ANA, redirect: 'manual' })).status).toBe(404);
     await T.close();
   });
 

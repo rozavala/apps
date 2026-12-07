@@ -47,6 +47,11 @@
    the person who added it or an admin uploads a picture instead (JPEG,
    PNG or WebP, at most 2 MB, its first bytes checked).
 
+   The albums are part of Recuerdos (js/recuerdos.js draws them, with the
+   form of js/albumes-form.js); "the app is on" below means Recuerdos is on,
+   or, with Recuerdos off, the old Álbumes switch (ALIAS in
+   vps/family-site.js). This file is the same either way.
+
    Who may do what (all of it only while the app is turned on):
      - everyone signed in sees every album and cover;
      - anyone signed in adds an album;

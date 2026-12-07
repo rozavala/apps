@@ -257,6 +257,30 @@ html.rc-noscroll, html.rc-noscroll body { overflow: hidden; }
 .rc-efind { margin-top: 6px; }
 .rc-esave { margin-top: 14px; }
 
+/* ---------- the albums: an album's sheet, "Agregar un álbum", its editor ----------
+   The form is js/albumes-form.js with css/albumes.css (loaded before this file), in
+   Recuerdos' colours: its lake blue becomes this app's rust. */
+.rc-wrap, .rc-sheet { --al-blue: var(--rc-rust); --al-blue-dk: var(--rc-rust-dk); --al-mist: #F5E6D8; --al-line: var(--rc-line); }
+.rc-sheet .al-edit { background: transparent; border: 0; padding: 0; margin: 0; }
+.rc-sheet .al-etitle { font-size: 1.45rem; color: var(--rc-rust-dk); }
+.rc-sheet .al-etitle:focus { outline: none; }
+.rc-sheet .al-lbl { color: #4E3E34; }
+.rc-sheet .al-chip { color: #5A4436; border-color: #E2D2C1; }
+.rc-sheet .al-chip[aria-pressed="true"] { background: var(--rc-rust); border-color: var(--rc-rust); color: #fff; }
+.rc-sheet .al-prev, .rc-sheet .al-coverbox { background: var(--rc-cream); border-color: var(--rc-line); }
+.rc-sheet .al-plain { color: var(--rc-red); }
+.rc-sheet .al-danger .fam-btn.danger { background: #fff; color: var(--red, #B3261E); border: 2px solid #F0CACA; }
+.rc-sheet .al-msg.ok { color: #2C6B41; }
+.rc-sheet .al-warn { margin: 6px 0; }
+.rc-sheet .al-date select.fam-input { min-height: 48px; }
+.rc-sheet .al-inline .fam-btn, .rc-sheet .al-save .fam-btn, .rc-sheet .al-coverbox .fam-btn { min-height: 44px; }
+.rc-amsg { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; color: #2C6B41; }
+.rc-aby { margin: 6px 0 0; color: var(--rc-muted); font-size: .9rem; font-weight: 700; }
+.rc-apend { margin: 0 0 6px; color: var(--rc-muted); font-weight: 700; }
+.rc-pmsg { margin: 0 0 10px; color: #2C6B41; }
+.rc-aladmin { margin: 18px 0 8px; }
+.rc-aladmin .al-admin summary { color: var(--rc-rust-dk); }
+
 /* ---------- the admin's queue ---------- */
 .rc-sugs { color: var(--rc-rust-dk); }
 .rc-sugs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
