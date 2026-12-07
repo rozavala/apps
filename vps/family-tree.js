@@ -131,12 +131,27 @@ function normName(s) {
   return plain(s).replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+// The short name Recuerdos shows for a tree person: all the given names and the first
+// surname ("Ana María Prueba" for Ana María / Prueba Ejemplo). Whole names are long on
+// a phone's chips; the given names together are what tells a grandfather, a father
+// and a son called Fernando apart. A surname that starts with a particle keeps it
+// ("de la Fuente"); no given names: the whole surname.
+const PARTICLES = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'da', 'das', 'do', 'dos', 'di', 'van', 'von', 'der', 'den', 'le', 'du', 'mac', 'san']);
+function shortName(g, s) {
+  const given = typeof g === 'string' ? g.replace(/\s+/g, ' ').trim() : '';
+  const words = (typeof s === 'string' ? s : '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  if (!given) return words.join(' ');
+  const first = [];
+  for (const w of words) { first.push(w); if (!PARTICLES.has(w.toLowerCase())) break; }
+  return [given].concat(first).join(' ');
+}
+
 function yearOf(date) {
   const r = /(\d{4})(?!.*\d{4})/.exec(String(date || ''));
   return r ? +r[1] : null;
 }
 
-// The small index kept in memory: id -> { name, key, by, dead, birthday, parents }
+// The small index kept in memory: id -> { name, short, key, by, dy, dead, birthday, parents }
 function indexTree(tree) {
   const people = new Map();
   const P = tree && typeof tree.P === 'object' && tree.P ? tree.P : {};
@@ -157,6 +172,7 @@ function indexTree(tree) {
     const name = [p.g, p.s].filter(x => typeof x === 'string' && x).join(' ').replace(/\s+/g, ' ').trim() || '?';
     people.set(id, {
       name,
+      short: shortName(p.g, p.s) || name,
       key: normName(name + ' ' + (typeof p.k === 'string' ? p.k : '')),
       by: birt ? yearOf(birt[1]) : null,
       dy: death ? yearOf(death[1]) : null,
@@ -219,4 +235,4 @@ function create(dataDir, opts) {
   return { get, person, search };
 }
 
-module.exports = { create, parseBirthday, indexTree };
+module.exports = { create, parseBirthday, indexTree, shortName };

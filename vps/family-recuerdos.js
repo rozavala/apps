@@ -6,7 +6,13 @@
    tapes (indexed into "moments", one short clip each), the Google Photos
    albums of Álbumes (vps/family-albums.js) and the dated recordings of
    Canciones y poemas (vps/family-songs.js). This puts them on one
-   timeline, by event, newest first. It only reads: nothing here writes.
+   timeline, by event, newest first.
+
+   It reads, and writes only three things (see "Suggestions" and "The
+   admin's edits" below): the family's suggestions, an admin's edit of a
+   tape's moment (or a suggestion an admin approves), and an album's
+   "quiénes estaban" through Álbumes' own store when an admin approves
+   someone there.
 
    The tapes, one JSON file each, written by hand (or a script) on the
    server; read again whenever a file changes (its mtime or size), so a
@@ -19,7 +25,9 @@
          "segments": [{ "id": "cinta-04-01", "start": 0, "end": 560,
            "date": { "y": 1994, "m": 1, "d": 4, "approx": false, "label": "Enero de 1994" },
            "title": "…" (optional), "place": "…", "summary": "…",
-           "people": ["Ana", "Luis (revisar)"], "tags": ["verano"],
+           "people": ["Ana", "Luis (revisar)", { "name": "Rodrigo", "tree": "I1" },
+                      { "name": "Hugo", "member": "p0123456789ab", "unsure": true }],
+           "tags": ["verano"],
            "clip": "cinta-04-01.mp4", "poster": "cinta-04-01.jpg" }] }
      DATA_DIR/_recuerdos/clips/<clip>       the moment's mp4 (H.264 + AAC plays everywhere)
      DATA_DIR/_recuerdos/posters/<poster>   its picture (jpg)
@@ -32,6 +40,45 @@
    is skipped and a bad tape file is skipped, each with one log line; a
    bad poster name only loses the poster. Nothing in a file can crash a
    request.
+
+   People: a name as written ("Ana"; " (revisar)" at the end: not sure),
+   or a person linked to someone real: { name, tree: "I<digits>" } (a
+   person in the family tree) or { name, member: "p<12 hex>" } (on the
+   roster), "unsure": true optional. A bad id keeps the name as free text
+   (logged once); so does a tree person or member that is not there (any
+   more), checked on every request. A linked person shows by the roster
+   nickname of the member tied to them, else the tree's given names and
+   first surname, else the member's roster name; never the tape's own
+   spelling (that is only kept for when the link breaks). Every memory
+   gives its people as { key, name, unsure }: key 't:<tree id>' or
+   'm:<member id>' (a member tied to a tree person is 't:'), none for free
+   text. Albums' and songs' members (roster ids) are linked people too.
+
+   Display names (optional), for when the tree's name is wrong or too long
+   (it comes from a GEDCOM export): one file, read again when it changes,
+
+     DATA_DIR/_recuerdos/people.json
+       { "v": 1, "names": { "I6": "Fernando Ejemplo", "p0123456789ab": "Tía Ana" } }
+
+   keys a tree id or a roster id, values at most 60 characters (a longer
+   one, a bad key or a bad file is ignored, logged once). A linked person
+   shows by: the roster nickname > this name > the tree's short name (or
+   the roster name). Admins change one from the person's page; the file
+   is written as a tape is (the old one kept in history/_people/).
+
+   Suggestions ("¿Sabes quién es?"): anyone signed in may say who a name
+   is (a tree person, a member or a typed name), who else was in an album,
+   or leave a short note; one JSON file each in
+   DATA_DIR/_recuerdos/suggestions/<16 hex>.json, moved to its archive/
+   when an admin approves or dismisses it. At most 30 a person in a day.
+
+   The admin's edits: a tape's moment (title, date, place, summary, tags,
+   people) is written back to its tape file, checked exactly as the reader
+   checks it; the file it replaces is kept first in
+   DATA_DIR/_recuerdos/history/<tape id>/<time>.json (the last 30), and the
+   new file is written next to it and renamed over it (never half
+   written). Clips, posters and times are never changed here. An admin's
+   display name for a person goes to people.json the same way.
 
    Albums come in while Álbumes is on, dated recordings while Canciones y
    poemas is on (their pages and covers are not there otherwise).
@@ -46,6 +93,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const R = require('../js/recuerdos-engine.js');
 const AL = require('../js/albumes-engine.js');
 const N = require('../js/navidad-engine.js');   // localDay: the family's calendar day
@@ -59,8 +107,15 @@ const CLIP = /^[a-z0-9-]{1,40}\.mp4$/;
 const POSTER = /^[a-z0-9-]{1,40}\.jpg$/;
 const ALBUM_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const SONG_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+const TREE_REF = /^I\d{1,7}$/;                  // a person in the family tree (Árbol's GEDCOM ids)
+const MEMBER_ID = /^p[a-f0-9]{12}$/;             // a roster id (vps/family-site.js)
+const SUGGESTION_ID = /^[a-f0-9]{16}$/;
+const SUGGESTION_KINDS = ['person', 'album', 'note'];
 const MIN_YEAR = 1850;
-const LIMITS = { tapes: 500, segments: 1000, title: 100, collection: 100, place: 80, summary: 3000, label: 60, people: 40, person: 60, tags: 12, tag: 30, seconds: 100 * 3600 };
+const LIMITS = {
+  tapes: 500, segments: 1000, title: 100, collection: 100, place: 80, summary: 3000, label: 60, people: 40, person: 60, tags: 12, tag: 30, seconds: 100 * 3600,
+  note: 300, perDay: 30, open: 2000, history: 30, find: 12, names: 5000
+};
 const TYPES = { mp4: 'video/mp4', jpg: 'image/jpeg' };
 
 function cleanText(v, max) {
@@ -109,6 +164,128 @@ function checkDate(v, maxYear) {
 }
 
 /**
+ * One entry of a moment's people, as the file has it: a name ("Ana", "Luis (revisar)") or
+ * { name, tree?, member?, unsure? }. Returns { person: { name, unsure, tree?, member? }, problem? }
+ * or { problem } (nothing kept). A bad id keeps the name, as free text.
+ */
+function checkPerson(p) {
+  if (str(p)) {
+    const pn = R.parseName(cleanText(p, LIMITS.person + 20));
+    const name = pn.name.slice(0, LIMITS.person).trim();
+    return name ? { person: { name, unsure: pn.unsure } } : {};
+  }
+  if (!isPlainObject(p)) return { problem: 'a person that is neither a name nor an object; skipped' };
+  const pn = R.parseName(str(p.name) ? cleanText(p.name, LIMITS.person + 20) : '');
+  const out = { name: pn.name.slice(0, LIMITS.person).trim(), unsure: p.unsure === true || pn.unsure };
+  const said = out.name ? '"' + out.name + '"' : 'a person';
+  let problem;
+  const given = (v) => v !== undefined && v !== null && v !== '';
+  if (given(p.tree)) {
+    if (str(p.tree) && TREE_REF.test(p.tree)) out.tree = p.tree;
+    else problem = said + ': a bad tree id (I and digits); kept as a name';
+  }
+  if (given(p.member)) {
+    if (out.tree) problem = problem || said + ': both a tree id and a member; the tree id counts';
+    else if (str(p.member) && MEMBER_ID.test(p.member)) out.member = p.member;
+    else problem = problem || said + ': a bad member id (p and 12 hex digits); kept as a name';
+  }
+  if (!out.name && !out.tree && !out.member) return { problem: problem || 'a person without a name; skipped' };
+  return problem ? { person: out, problem } : { person: out };
+}
+/** One person once in a moment: the same link, or the same name. */
+function slotOf(p) { return p.tree ? 't:' + p.tree : p.member ? 'm:' + p.member : 'n:' + R.fold(p.name); }
+/** A checked person back as the file writes it: a plain name (with " (revisar)") or { name, tree|member, unsure? }. */
+function rawPerson(p) {
+  if (!p.tree && !p.member) return p.name + (p.unsure ? ' (revisar)' : '');
+  const o = { name: p.name };
+  if (p.tree) o.tree = p.tree; else o.member = p.member;
+  if (p.unsure) o.unsure = true;
+  return o;
+}
+
+// ---------------------------------------------------------------
+// People: the links to the tree and the roster, worked out on every request
+// ---------------------------------------------------------------
+/**
+ * roster: [{ id, name, nick?, treeId? }]; person(treeId) -> the tree's { name, short, by, dy } or null;
+ * say(text): log once. Returns { resolve(ref), people(entries, where), members(ids), persons }:
+ * resolve({ tree } | { member }) -> { key, name, full, by, dy, tree, member } or null;
+ * persons: a Map key -> that, of everyone linked so far (for the page's headers).
+ */
+function peopleContext(roster, person, say, names) {
+  const byId = new Map(), byTree = new Map();
+  const own = (id) => (id && names && names.get(id)) || '';
+  for (const r of roster || []) {
+    if (!r || !MEMBER_ID.test(String(r.id))) continue;
+    byId.set(r.id, r);
+    if (str(r.treeId) && TREE_REF.test(r.treeId)) byTree.set(r.treeId, r);
+  }
+  const persons = new Map();
+  const tp = (id) => { try { return person ? person(id) : null; } catch { return null; } };
+  function ofTree(id) {
+    const t = TREE_REF.test(String(id)) ? tp(id) : null;
+    if (!t) return null;
+    const m = byTree.get(id);
+    // the roster nickname > an admin's display name (people.json) > the tree's short name
+    const nick = m && cleanText(m.nick, LIMITS.person), named = own(id) || own(m && m.id);
+    const info = { key: 't:' + id, name: cleanText(nick || named || t.short || t.name, LIMITS.person) || '?', full: cleanText(t.name, 120), by: t.by == null ? null : t.by, dy: t.dy == null ? null : t.dy, tree: id, member: m ? m.id : null };
+    if (nick) info.nick = true;
+    if (named) info.named = named;
+    return info;
+  }
+  function ofMember(id) {
+    const m = byId.get(id);
+    if (!m) return null;
+    if (byTree.get(m.treeId) === m) { const t = ofTree(m.treeId); if (t) return t; }
+    const nick = cleanText(m.nick, LIMITS.person), named = own(id);
+    const info = { key: 'm:' + id, name: cleanText(nick || named || m.name, LIMITS.person) || '?', full: cleanText(m.name, 120), by: null, dy: null, tree: null, member: id };
+    if (nick) info.nick = true;
+    if (named) info.named = named;
+    return info;
+  }
+  function resolve(ref) {
+    if (!ref) return null;
+    return ref.tree ? ofTree(ref.tree) : ref.member ? ofMember(ref.member) : null;
+  }
+  function keep(info) { if (!persons.has(info.key)) persons.set(info.key, info); return info; }
+  function people(entries, where) {
+    const out = [], at = new Map();
+    for (const e of entries || []) {
+      let info = null;
+      if (e.tree || e.member) {
+        info = resolve(e);
+        if (!info && say) say(where + ': ' + (e.tree ? 'tree person ' + e.tree : 'member ' + e.member) + ' is not there; "' + (e.name || '?') + '" shown as written');
+      }
+      if (info) {
+        const had = at.get(info.key);
+        if (had) { if (!e.unsure) had.unsure = false; continue; }
+        keep(info);
+        const o = { key: info.key, name: info.name, unsure: !!e.unsure };
+        at.set(info.key, o); out.push(o);
+      } else if (e.name) {
+        const k = 'n:' + R.fold(e.name);
+        if (at.has(k)) continue;
+        const o = { name: e.name, unsure: !!e.unsure };
+        at.set(k, o); out.push(o);
+      }
+    }
+    return out;
+  }
+  /** Roster ids (an album's or a song's) as linked people; ids no longer on the roster left out. */
+  function members(ids) {
+    const out = [], seen = new Set();
+    for (const id of ids || []) {
+      const info = MEMBER_ID.test(String(id)) ? ofMember(id) : null;
+      if (!info || seen.has(info.key)) continue;
+      seen.add(info.key); keep(info);
+      out.push({ key: info.key, name: info.name, unsure: false });
+    }
+    return out;
+  }
+  return { resolve, people, members, persons, ofTree, ofMember, byId };
+}
+
+/**
  * One tape file, checked. Returns { tape, problems: [text] } (tape null when the file is unusable).
  * thisYear: the latest year a date may have.
  */
@@ -147,9 +324,11 @@ function checkTape(d, fileId, thisYear) {
     }
     const people = [], pseen = new Set();
     for (const p of Array.isArray(s.people) ? s.people : []) {
-      const n = cleanText(p, LIMITS.person);
-      if (!n || pseen.has(R.fold(n)) || people.length >= LIMITS.people) continue;
-      pseen.add(R.fold(n)); people.push(n);
+      if (people.length >= LIMITS.people) break;
+      const c = checkPerson(p);
+      if (c.problem) problems.push(where + ': ' + c.problem);
+      if (!c.person || pseen.has(slotOf(c.person))) continue;
+      pseen.add(slotOf(c.person)); people.push(c.person);
     }
     const tags = [], tseen = new Set();
     for (const t of Array.isArray(s.tags) ? s.tags : []) {
@@ -187,13 +366,14 @@ function titleLead(seg, tape) {
 // ---------------------------------------------------------------
 /**
  * input: { tapes: [checked tapes], albums: [albums as vps/family-albums.js normalizes them],
- *          songs: [songs as vps/family-songs.js normalizes them], roster: [{ id, name, nick? }],
+ *          songs: [songs as vps/family-songs.js normalizes them], roster: [{ id, name, nick?, treeId? }],
+ *          person(treeId) -> the tree's { name, short, by, dy } | null, say(text),
  *          hasPoster(name), hasCover(album) -> url|null }
- * Returns the memories, newest first.
+ * Returns { memories (newest first), persons: { <key>: { name, full, by, dy, tree, member } } }.
  */
-function buildMemories(input) {
+function buildAll(input) {
   const out = [];
-  const names = new Map((input.roster || []).map(p => [p.id, p.nick || p.name]));
+  const ctx = peopleContext(input.roster, input.person, input.say, input.names);
   const hasPoster = input.hasPoster || (() => false);
   for (const tape of input.tapes || []) {
     const segs = tape.segments;
@@ -203,7 +383,7 @@ function buildMemories(input) {
       if (!dt.label) dt.label = R.dateLabel(dt, 'es');
       out.push({
         id: 'v-' + s.id, kind: 'video', date: dt, title: tl.title, lead: tl.lead, summary: s.summary, place: s.place,
-        people: s.people.slice(), tags: s.tags.slice(),
+        people: ctx.people(s.people, 'videos/' + tape.id + '.json: ' + s.id), tags: s.tags.slice(),
         cover: s.poster && hasPoster(s.poster) ? '/api/family/recuerdos/poster/' + s.poster : null,
         open: {
           clip: s.clip ? '/api/family/recuerdos/clip/' + s.clip : null,
@@ -221,7 +401,7 @@ function buildMemories(input) {
     const date = dt ? Object.assign(dt, { label: R.dateLabel(dt, 'es'), auto: true }) : { y: null, m: null, d: null, approx: false, label: R.dateLabel(null, 'es'), auto: true };
     out.push({
       id: 'a-' + a.id, kind: 'album', date, title: a.title, lead: a.notes || '', summary: a.notes || '', place: a.place || '',
-      people: (a.members || []).map(id => names.get(id)).filter(Boolean), tags: (a.tags || []).slice(),
+      people: ctx.members(a.members), tags: (a.tags || []).slice(),
       cover: input.hasCover ? input.hasCover(a) : null,
       open: { url: a.url, album: a.id }
     });
@@ -236,14 +416,22 @@ function buildMemories(input) {
       out.push({
         id: 'r-' + r.id, kind: 'recording', date: Object.assign(dt, { label: R.dateLabel(dt, 'es'), auto: true }),
         title, lead: r.title ? '«' + s.title + '»' + (s.credit ? ' · ' + s.credit : '') : (s.credit || ''), summary: s.family || '',
-        place: r.place || '', people: (s.members || []).map(id => names.get(id)).filter(Boolean), tags: (s.tags || []).slice(),
+        place: r.place || '', people: ctx.members(s.members), tags: (s.tags || []).slice(),
         cover: null,
         open: { href: 'cancionero.html#/s/' + encodeURIComponent(s.id) + '/g/' + r.id, song: s.id, rec: r.id, songTitle: s.title, songKind: s.kind, media: /^video\//.test(r.type) ? 'video' : 'audio' }
       });
     }
   }
-  return R.sortMemories(out);
+  const persons = {};
+  for (const [k, v] of ctx.persons) {
+    persons[k] = { name: v.name, full: v.full, by: v.by, dy: v.dy, tree: v.tree, member: v.member };
+    if (v.nick) persons[k].nick = true;
+    if (v.named) persons[k].named = v.named;
+  }
+  return { memories: R.sortMemories(out), persons };
 }
+/** The memories alone, newest first (see buildAll). */
+function buildMemories(input) { return buildAll(input).memories; }
 
 // ---------------------------------------------------------------
 // The tapes on disk, read again only when a file changes
@@ -295,7 +483,132 @@ function tapeStore(dataDir, log, thisYear) {
       return segs.length === t.segments.length ? t : Object.assign({}, t, { segments: segs });
     });
   }
-  return { all, dir };
+  const histRoot = path.join(dataDir, '_recuerdos', 'history');
+  /** A tape's file as it is on disk (parsed), or null. */
+  function raw(id) { return TAPE_ID.test(id || '') ? readJson(path.join(dir, id + '.json')) : null; }
+  /**
+   * Write a tape's file: the file it replaces first copied to history/<tape>/<time>.json (the
+   * last LIMITS.history kept), then the new one written beside it and renamed over it. Throws
+   * when either fails (nothing is changed then).
+   */
+  function write(id, data) {
+    if (!TAPE_ID.test(id || '')) throw new Error('bad tape id');
+    const f = path.join(dir, id + '.json');
+    fs.statSync(f);   // a tape is only ever rewritten, never made here
+    writeWithHistory(f, path.join(histRoot, id), data);
+    cache.delete(id + '.json');
+  }
+  return { all, dir, raw, write, say, histRoot };
+}
+function stamp() { return new Date().toISOString().replace(/[:.]/g, '-') + '-' + crypto.randomBytes(2).toString('hex'); }
+
+/**
+ * Write a JSON file whole: the file it replaces first copied to histDir/<time>.json (the last
+ * LIMITS.history kept), then the new one written beside it and renamed over it, its permissions
+ * kept (a new file: 0600). Throws when either fails (nothing is changed then).
+ */
+function writeWithHistory(f, histDir, data) {
+  let st = null;
+  try { st = fs.statSync(f); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  if (st) {
+    fs.mkdirSync(histDir, { recursive: true, mode: 0o700 });
+    fs.copyFileSync(f, path.join(histDir, stamp() + '.json'));
+    const old = fs.readdirSync(histDir).filter(x => x.endsWith('.json')).sort();
+    for (const x of old.slice(0, Math.max(0, old.length - LIMITS.history))) { try { fs.unlinkSync(path.join(histDir, x)); } catch {} }
+  } else fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 });
+  const tmp = f + '.' + process.pid + '.' + crypto.randomBytes(3).toString('hex') + '.part';
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { mode: st ? st.mode & 0o777 : 0o600 });
+    fs.renameSync(tmp, f);
+  } catch (e) { try { fs.unlinkSync(tmp); } catch {} throw e; }
+}
+
+// ---------------------------------------------------------------
+// Display names: DATA_DIR/_recuerdos/people.json
+// ---------------------------------------------------------------
+/** A display name for a person, checked: the cleaned name, or null (empty, too long). */
+function checkDisplayName(v) {
+  if (!str(v)) return null;
+  const t = cleanText(v, 1000);
+  return t && t.length <= LIMITS.person ? t : null;
+}
+/** people.json, checked: { names: Map(id -> name), problems: [text] }. */
+function checkNames(d) {
+  const names = new Map(), problems = [];
+  if (!isPlainObject(d)) return { names, problems: ['not a JSON object'] };
+  if (d.v !== undefined && d.v !== 1) return { names, problems: ['format v' + d.v + ' is not read (v 1 is)'] };
+  if (!isPlainObject(d.names)) return { names, problems: ['no names object'] };
+  for (const [k, v] of Object.entries(d.names)) {
+    if (!TREE_REF.test(k) && !MEMBER_ID.test(k)) { problems.push('"' + cleanText(k, 20) + '" is not a tree id (I<digits>) or a roster id (p<12 hex>); ignored'); continue; }
+    const n = checkDisplayName(v);
+    if (!n) { problems.push(k + ': the name is empty, not text or longer than ' + LIMITS.person + ' characters; ignored'); continue; }
+    if (names.size >= LIMITS.names) { problems.push('more than ' + LIMITS.names + ' names; the rest ignored'); break; }
+    names.set(k, n);
+  }
+  return { names, problems };
+}
+function namesStore(dataDir, say) {
+  const file = path.join(dataDir, '_recuerdos', 'people.json');
+  const histDir = path.join(dataDir, '_recuerdos', 'history', '_people');
+  let cache = null;   // { mtimeMs, size, names }
+  /** The names (a Map), read again when the file changes; none when there is no file. */
+  function get() {
+    let st;
+    try { st = fs.statSync(file); } catch { cache = null; return new Map(); }
+    if (!cache || cache.mtimeMs !== st.mtimeMs || cache.size !== st.size) {
+      const d = readJson(file);
+      const r = d === null ? { names: new Map(), problems: ['not readable JSON'] } : checkNames(d);
+      for (const p of r.problems) say('people.json: ' + p);
+      cache = { mtimeMs: st.mtimeMs, size: st.size, names: r.names };
+    }
+    return cache.names;
+  }
+  /**
+   * Set (or with '' remove) one person's display name; `drop`: other keys of the same person
+   * (a member tied to that tree person) taken away. Throws when the file cannot be written.
+   */
+  function set(id, name, drop) {
+    const d = readJson(file);
+    const cur = isPlainObject(d) && isPlainObject(d.names) ? d.names : {};
+    const out = {};
+    // what was there (checked or not) stays as it was; only this one changes
+    for (const [k, v] of Object.entries(cur)) if (k !== id && !(drop || []).includes(k)) out[k] = v;
+    if (name) out[id] = name;
+    writeWithHistory(file, histDir, Object.assign({}, isPlainObject(d) ? d : {}, { v: 1, names: out }));
+    cache = null;
+  }
+  return { get, set, file, histDir };
+}
+
+// ---------------------------------------------------------------
+// Suggestions: one small file each, open or archived
+// ---------------------------------------------------------------
+/** A suggestion file, checked: { v, id, memory, kind, payload, by, at, status, doneBy?, doneAt? } or null. */
+function cleanSuggestion(d) {
+  if (!isPlainObject(d) || !str(d.id) || !SUGGESTION_ID.test(d.id) || !str(d.memory) || !R.MEMORY_ID.test(d.memory)) return null;
+  if (!SUGGESTION_KINDS.includes(d.kind) || !isPlainObject(d.payload) || !str(d.by) || !MEMBER_ID.test(d.by) || !str(d.at)) return null;
+  return d;
+}
+function suggestionStore(dataDir) {
+  const dir = path.join(dataDir, '_recuerdos', 'suggestions');
+  const arch = path.join(dir, 'archive');
+  const FILE = /^([a-f0-9]{16})\.json$/;
+  function list(d) {
+    let names = [];
+    try { names = fs.readdirSync(d); } catch { return []; }
+    return names.map(f => FILE.exec(f)).filter(Boolean).map(m => cleanSuggestion(readJson(path.join(d, m[0])))).filter(Boolean);
+  }
+  function put(d, rec) {
+    fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+    const f = path.join(d, rec.id + '.json'), tmp = f + '.' + process.pid + '.' + crypto.randomBytes(3).toString('hex') + '.part';
+    fs.writeFileSync(tmp, JSON.stringify(rec, null, 1), { mode: 0o600 });
+    fs.renameSync(tmp, f);
+  }
+  function get(id) { return SUGGESTION_ID.test(id || '') ? cleanSuggestion(readJson(path.join(dir, id + '.json'))) : null; }
+  function exists(id) { return fs.existsSync(path.join(dir, id + '.json')) || fs.existsSync(path.join(arch, id + '.json')); }
+  /** Approved or dismissed: into the archive, out of the queue. */
+  function close(rec) { put(arch, rec); try { fs.unlinkSync(path.join(dir, rec.id + '.json')); } catch {} }
+  return { open: () => list(dir), archived: () => list(arch), get, exists, add: (rec) => put(dir, rec), update: (rec) => put(dir, rec), close };
 }
 
 // ---------------------------------------------------------------
@@ -356,19 +669,27 @@ function serveFile(req, res, file, type, send) {
 // The handler
 // ---------------------------------------------------------------
 /**
- * deps: { dataDir, send, log, now?, roster: () => [{ id, name, nick? }], enabled: (appId) => bool }
+ * deps: { dataDir, send, readJsonBody, log, now?, roster: () => [{ id, name, nick?, treeId? }],
+ *         enabled: (appId) => bool, person?: (treeId) => the tree's { name, short, by, dy } | null,
+ *         searchTree?: (text, limit) => [{ id, name, by, dy }],
+ *         addAlbumMember?: (albumId, memberId, byId) => { ok } | { status, error },
+ *         onSuggest?: (req, me, memoryId) => void (for Actividad) }
  */
 function create(deps) {
   const send = deps.send, log = deps.log || (() => {});
+  const readJsonBody = deps.readJsonBody;
   const now = deps.now || (() => new Date());
   const dataDir = deps.dataDir;
   const thisYear = () => Number(N.localDay(TZ, now()).slice(0, 4));
   const tapes = tapeStore(dataDir, log, thisYear);
+  const suggestions = suggestionStore(dataDir);
+  const names = namesStore(dataDir, tapes.say);
   const clipsDir = path.join(dataDir, '_recuerdos', 'clips');
   const postersDir = path.join(dataDir, '_recuerdos', 'posters');
   const albumsDir = path.join(dataDir, '_albumes', 'albums');
   const coversDir = path.join(dataDir, '_albumes', 'covers');
   const songsDir = path.join(dataDir, '_cancionero', 'songs');
+  const person = deps.person || (() => null);
 
   function isFile(p) { try { return fs.statSync(p).isFile(); } catch { return false; } }
   function readDir(dir, re, norm) {
@@ -383,18 +704,21 @@ function create(deps) {
     const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[a.cover.type];
     return ext && isFile(path.join(coversDir, a.cover.id + '.' + ext)) ? '/api/family/albumes/covers/' + a.cover.id : null;
   }
+  function context() { return peopleContext(deps.roster(), person, tapes.say, names.get()); }
   // all: every store whether its app is on or not (for Actividad's titles)
-  function memories(all) {
+  function build(all) {
     const on = (id) => all || deps.enabled(id);
-    return buildMemories({
+    return buildAll({
       tapes: tapes.all(),
       albums: on('albumes') ? albums() : [],
       songs: on('cancionero') ? songs() : [],
       roster: deps.roster(),
+      person, say: tapes.say, names: names.get(),
       hasPoster: (name) => isFile(path.join(postersDir, name)),
       hasCover: coverOf
     });
   }
+  function memories(all) { return build(all).memories; }
 
   function today() {
     const list = memories(false);
@@ -415,20 +739,334 @@ function create(deps) {
       return map.get(id) || null;
     };
   }
+  /** A person's name from their key ('t:I1', 'm:p…'), for Actividad's person pages; null if not there. */
+  function personName(key) {
+    const m = /^([tm]):(.+)$/.exec(String(key || ''));
+    if (!m || !R.PERSON_KEY.test(key)) return null;
+    const info = context().resolve(m[1] === 't' ? { tree: m[2] } : { member: m[2] });
+    return info && info.key === key ? info.full || info.name : null;
+  }
+
+  // ---- the tree and the roster, searched by name (for "¿Sabes quién es?" and the editor) ----
+  // The tree is searched while Árbol is on (it is the family's to browse then), or by an admin.
+  function find(q, me) {
+    const fq = R.fold(q);
+    if (!fq) return [];
+    const ctx = context(), out = [], seen = new Set();
+    const add = (info) => { if (info && !seen.has(info.key) && out.length < LIMITS.find) { seen.add(info.key); out.push({ key: info.key, name: info.name, full: info.full, by: info.by, dy: info.dy }); } };
+    if (deps.searchTree && (deps.enabled('arbol') || me.isAdmin)) {
+      for (const t of deps.searchTree(q, LIMITS.find) || []) if (t && TREE_REF.test(String(t.id))) add(ctx.ofTree(t.id));
+    }
+    // a nickname, or a member who is not in the tree, by their roster name
+    for (const r of ctx.byId.values()) {
+      if (out.length >= LIMITS.find) break;
+      const words = fq.split(' ');
+      const hay = R.fold((r.nick || '') + ' ' + (r.name || ''));
+      if (words.every(w => hay.indexOf(w) >= 0)) add(ctx.ofMember(r.id));
+    }
+    return out;
+  }
+
+  // ---- suggestions ----
+  const recent = { map: null };   // who -> times of their suggestions in the last day (from the files, then kept here)
+  function recentOf(id) {
+    const day = now().getTime() - 864e5;
+    if (!recent.map) {
+      recent.map = new Map();
+      for (const s of suggestions.open().concat(suggestions.archived())) {
+        const t = Date.parse(s.at);
+        if (t > day) { if (!recent.map.has(s.by)) recent.map.set(s.by, []); recent.map.get(s.by).push(t); }
+      }
+    }
+    const list = (recent.map.get(id) || []).filter(t => t > day);
+    recent.map.set(id, list);
+    return list;
+  }
+  /** who: { tree } | { member } (| { text } when allowed), checked; returns { ref } or { error }. */
+  function checkWho(v, ctx, me, text) {
+    if (!isPlainObject(v)) return { error: 'say who: { tree }, { member }' + (text ? ' or { text }' : '') };
+    const keys = ['tree', 'member', 'text'].filter(k => v[k] !== undefined && v[k] !== null && v[k] !== '');
+    if (keys.length !== 1) return { error: 'say who in one way: a tree person, a member' + (text ? ' or a name' : '') };
+    if (keys[0] === 'text') {
+      if (!text) return { error: 'here only a person of the tree or the roster' };
+      if (!str(v.text) || v.text.length > LIMITS.person * 2) return { error: 'a name is at most ' + LIMITS.person + ' characters' };
+      const t = R.parseName(cleanText(v.text, LIMITS.person + 1)).name;
+      if (!t || t.length > LIMITS.person) return { error: 'a name is at most ' + LIMITS.person + ' characters' };
+      return { ref: { text: t } };
+    }
+    if (keys[0] === 'tree') {
+      if (!str(v.tree) || !TREE_REF.test(v.tree)) return { error: 'a bad tree person' };
+      if (!(deps.enabled('arbol') || me.isAdmin)) return { error: 'the family tree is not open' };
+      const info = ctx.resolve({ tree: v.tree });
+      return info ? { ref: { tree: v.tree }, info } : { error: 'that person is not in the tree' };
+    }
+    if (!str(v.member) || !MEMBER_ID.test(v.member)) return { error: 'a bad member' };
+    const info = ctx.resolve({ member: v.member });
+    return info ? { ref: { member: v.member }, info } : { error: 'that person is not on the roster' };
+  }
+  /** A new suggestion from anyone signed in: { status, body }. */
+  function suggest(body, me, req) {
+    if (!isPlainObject(body)) return { status: 400, body: { error: 'send { memory, kind, … }' } };
+    if (!str(body.memory) || !R.MEMORY_ID.test(body.memory)) return { status: 400, body: { error: 'a bad memory' } };
+    if (!SUGGESTION_KINDS.includes(body.kind)) return { status: 400, body: { error: 'kind is person, album or note' } };
+    const m = memories(false).find(x => x.id === body.memory);
+    if (!m) return { status: 404, body: { error: 'no such memory' } };
+    const ctx = context();
+    let payload;
+    if (body.kind === 'note') {
+      if (!str(body.text) || body.text.length > LIMITS.note * 2) return { status: 400, body: { error: 'a note is at most ' + LIMITS.note + ' characters' } };
+      const t = cleanText(body.text, LIMITS.note + 1);
+      if (!t) return { status: 400, body: { error: 'write the note' } };
+      if (t.length > LIMITS.note) return { status: 400, body: { error: 'a note is at most ' + LIMITS.note + ' characters' } };
+      payload = { text: t };
+    } else if (body.kind === 'person') {
+      if (m.kind !== 'video') return { status: 400, body: { error: 'names are suggested on the videos\' moments' } };
+      const key = str(body.key) && R.PERSON_KEY.test(body.key) ? body.key : null;
+      const name = str(body.name) ? cleanText(body.name, LIMITS.person) : '';
+      const target = m.people.find(p => key ? p.key === key && p.unsure : !p.key && name && R.fold(p.name) === R.fold(name));
+      if (!target) return { status: 400, body: { error: 'that name is not one to confirm on this moment' } };
+      const w = checkWho(body.who, ctx, me, true);
+      if (w.error) return { status: 400, body: { error: w.error } };
+      // the same person as an unsure link says: a confirmation (approving it takes "por confirmar" away)
+      payload = key ? { name: target.name, key, who: w.ref } : { name: target.name, who: w.ref };
+    } else {
+      if (m.kind !== 'album') return { status: 400, body: { error: 'who was there is suggested on albums' } };
+      const w = checkWho(body.who, ctx, me, false);
+      if (w.error) return { status: 400, body: { error: w.error } };
+      if (m.people.some(p => p.key === w.info.key)) return { status: 409, body: { error: 'they are on that album already', code: 'there' } };
+      payload = { who: w.ref };
+    }
+    if (recentOf(me.id).length >= LIMITS.perDay) return { status: 429, body: { error: 'at most ' + LIMITS.perDay + ' suggestions in a day', code: 'limit' } };
+    if (suggestions.open().length >= LIMITS.open) return { status: 429, body: { error: 'too many suggestions wait for an admin', code: 'full' } };
+    let id;
+    do { id = crypto.randomBytes(8).toString('hex'); } while (suggestions.exists(id));
+    const at = now().toISOString();
+    suggestions.add({ v: 1, id, memory: m.id, kind: body.kind, payload, by: me.id, at, status: 'open' });
+    recentOf(me.id).push(now().getTime());
+    log('[family] recuerdos: a suggestion from ' + me.id);
+    if (deps.onSuggest) { try { deps.onSuggest(req, me, m.id); } catch {} }
+    return { status: 200, body: { ok: true, id } };
+  }
+
+  // Where a tape's moment is: { tape, data (the file), index (in its segments) } or null.
+  function locate(segId) {
+    if (!SEG_ID.test(segId || '')) return null;
+    const t = tapes.all().find(x => x.segments.some(s => s.id === segId));
+    if (!t) return null;
+    const data = tapes.raw(t.id);
+    if (!isPlainObject(data) || !Array.isArray(data.segments)) return null;
+    const index = data.segments.findIndex(s => isPlainObject(s) && s.id === segId);
+    return index < 0 ? null : { tape: t.id, data, index };
+  }
+  // The index, in a moment's people as the file has them, of the name a suggestion is about.
+  function findTarget(list, payload, ctx) {
+    for (let i = 0; i < list.length; i++) {
+      const c = checkPerson(list[i]).person;
+      if (!c) continue;
+      const info = c.tree || c.member ? ctx.resolve(c) : null;
+      if (payload.key ? info && info.key === payload.key : !info && R.fold(c.name) === R.fold(payload.name)) return i;
+    }
+    return -1;
+  }
+  /** How a suggestion would apply now: 'ok', 'tree-only' (an album, someone not on the roster), 'gone', 'changed', 'note'. */
+  function applyState(s, list, ctx) {
+    if (s.kind === 'note') return 'note';
+    const m = list.find(x => x.id === s.memory);
+    if (!m) return 'gone';
+    if (s.kind === 'album') {
+      const info = ctx.resolve(s.payload.who);
+      if (!info) return 'gone';
+      if (m.people.some(p => p.key === info.key)) return 'changed';
+      return info.member ? 'ok' : 'tree-only';
+    }
+    const w = s.payload.who || {};
+    if (!w.text && !ctx.resolve(w)) return 'gone';
+    const loc = locate(s.memory.slice(2));
+    if (!loc) return 'gone';
+    const seg = loc.data.segments[loc.index];
+    return findTarget(Array.isArray(seg.people) ? seg.people : [], s.payload, ctx) < 0 ? 'changed' : 'ok';
+  }
+  function whoView(ref, ctx) {
+    if (!ref) return null;
+    if (ref.text) return { text: ref.text };
+    const info = ctx.resolve(ref);
+    return info ? { key: info.key, name: info.name, full: info.full, by: info.by, dy: info.dy, member: !!info.member } : { gone: true };
+  }
+  /** The admin's queue: the open suggestions, oldest first, with what each would do. */
+  function queue() {
+    const built = build(false), ctx = context();
+    const byMemory = new Map(built.memories.map(m => [m.id, m]));
+    return suggestions.open().sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).map(s => {
+      const m = byMemory.get(s.memory);
+      const by = ctx.byId.get(s.by);
+      const o = {
+        id: s.id, memory: s.memory, kind: s.kind, at: s.at,
+        by: { id: s.by, name: by ? cleanText(by.nick || by.name, 60) : '?' },
+        title: m ? m.title : null, mkind: m ? m.kind : null, date: m ? m.date : null,
+        state: applyState(s, built.memories, ctx)
+      };
+      if (s.kind === 'note') o.text = cleanText(s.payload.text, LIMITS.note);
+      if (s.kind === 'person') o.target = { name: cleanText(s.payload.name, LIMITS.person), key: s.payload.key || null };
+      if (s.kind !== 'note') o.who = whoView(s.payload.who, ctx);
+      if (s.payload.was) o.was = whoView(s.payload.was.who, ctx);
+      return o;
+    });
+  }
+  /** An admin approves: the change made (a person linked in the moment, a member added to the album; a note: done). */
+  function approve(s, me) {
+    const ctx = context();
+    if (s.kind === 'person') {
+      const loc = locate(s.memory.slice(2));
+      if (!loc) return { status: 409, body: { error: 'that moment is not there any more', code: 'gone' } };
+      const seg = loc.data.segments[loc.index];
+      const list = Array.isArray(seg.people) ? seg.people.slice() : [];
+      const i = findTarget(list, s.payload, ctx);
+      if (i < 0) return { status: 409, body: { error: 'that name has changed on the moment meanwhile', code: 'changed' } };
+      const w = s.payload.who || {};
+      const old = checkPerson(list[i]).person;
+      if (w.text) list[i] = w.text;
+      else {
+        const info = ctx.resolve(w);
+        if (!info) return { status: 409, body: { error: 'that person is not in the tree or on the roster any more', code: 'gone' } };
+        list[i] = info.tree ? { name: old.name, tree: info.tree } : { name: old.name, member: info.member };
+      }
+      seg.people = list;
+      tapes.write(loc.tape, loc.data);
+    } else if (s.kind === 'album') {
+      const info = ctx.resolve(s.payload.who);
+      if (!info) return { status: 409, body: { error: 'that person is not in the tree or on the roster any more', code: 'gone' } };
+      if (!info.member) return { status: 409, body: { error: 'only people on the roster can be on an album: add them to the roster, or keep it as a note', code: 'tree-only' } };
+      if (!deps.addAlbumMember || !deps.enabled('albumes')) return { status: 409, body: { error: 'Álbumes is off', code: 'gone' } };
+      const r = deps.addAlbumMember(s.memory.slice(2), info.member, me.id);
+      if (!r || r.error) return { status: (r && r.status) || 409, body: { error: (r && r.error) || 'the album could not be changed', code: 'gone' } };
+    }
+    suggestions.close(Object.assign({}, s, { status: 'approved', doneBy: me.id, doneAt: now().toISOString() }));
+    log('[family] recuerdos: a suggestion approved by ' + me.id);
+    return { status: 200, body: { ok: true } };
+  }
+
+  // ---- the admin's moment editor ----
+  /** A moment as the editor shows it: its own fields as the file has them (checked), people with their links. */
+  function momentView(segId) {
+    const t = tapes.all().find(x => x.segments.some(s => s.id === segId));
+    if (!t) return null;
+    const s = t.segments.find(x => x.id === segId);
+    const ctx = context();
+    return {
+      id: s.id, memory: 'v-' + s.id, tape: t.id, tapeTitle: t.title,
+      title: s.title, date: Object.assign({}, s.date), place: s.place, summary: s.summary, tags: s.tags.slice(),
+      people: s.people.map(p => {
+        const info = p.tree || p.member ? ctx.resolve(p) : null;
+        const o = { name: p.name, unsure: !!p.unsure };
+        if (p.tree) o.tree = p.tree;
+        if (p.member) o.member = p.member;
+        if (info) { o.key = info.key; o.shown = info.name; o.full = info.full; }
+        else if (p.tree || p.member) o.broken = true;
+        return o;
+      })
+    };
+  }
+  /** An admin's edit of a moment, checked; returns { segment (the file's new one) } or { error }. */
+  function checkEdit(body, cur, ctx) {
+    const seg = JSON.parse(JSON.stringify(cur));
+    const text = (k, max) => {
+      if (body[k] === undefined) return null;
+      if (body[k] !== null && !str(body[k])) return k + ' is text';
+      const t = cleanText(body[k], max + 1);
+      if (t.length > max) return k + ' is at most ' + max + ' characters';
+      if (t) seg[k] = t; else delete seg[k];
+      return null;
+    };
+    const e = text('title', LIMITS.title) || text('place', LIMITS.place) || text('summary', LIMITS.summary);
+    if (e) return { error: e };
+    if (body.date !== undefined) {
+      if (body.date === null) delete seg.date;
+      else {
+        if (!isPlainObject(body.date)) return { error: 'the date is { y, m, d, approx, label }' };
+        if (body.date.label !== undefined && body.date.label !== null && (!str(body.date.label) || cleanText(body.date.label, LIMITS.label + 1).length > LIMITS.label)) return { error: 'the date\'s words are at most ' + LIMITS.label + ' characters' };
+        const dt = checkDate(body.date, thisYear());
+        if (dt.error) return { error: dt.error };
+        const d = dt.value, out = {};
+        if (d.y !== null) out.y = d.y;
+        if (d.m !== null) out.m = d.m;
+        if (d.d !== null) out.d = d.d;
+        if (d.approx) out.approx = true;
+        if (d.label) out.label = d.label;
+        if (Object.keys(out).length) seg.date = out; else delete seg.date;
+      }
+    }
+    if (body.tags !== undefined) {
+      if (!Array.isArray(body.tags) || body.tags.length > LIMITS.tags) return { error: 'at most ' + LIMITS.tags + ' tags' };
+      const tags = [], seen = new Set();
+      for (const t of body.tags) {
+        const c = str(t) ? cleanTag(t) : null;
+        if (!c) return { error: 'a tag is a word or two (at most ' + LIMITS.tag + ' letters, digits, spaces or -)' };
+        if (!seen.has(R.fold(c))) { seen.add(R.fold(c)); tags.push(c); }
+      }
+      seg.tags = tags;
+    }
+    if (body.people !== undefined) {
+      if (!Array.isArray(body.people) || body.people.length > LIMITS.people) return { error: 'at most ' + LIMITS.people + ' people' };
+      const out = [], seen = new Set();
+      for (const p of body.people) {
+        if ((str(p) && p.length > LIMITS.person + 20) || (isPlainObject(p) && str(p.name) && p.name.length > LIMITS.person + 20)) return { error: 'a name is at most ' + LIMITS.person + ' characters' };
+        const c = checkPerson(p);
+        if (c.problem) return { error: c.problem };
+        if (!c.person) continue;
+        if ((c.person.tree || c.person.member) && !ctx.resolve(c.person)) return { error: (c.person.tree ? 'tree person ' + c.person.tree : 'member ' + c.person.member) + ' is not there' };
+        if (seen.has(slotOf(c.person))) continue;
+        seen.add(slotOf(c.person));
+        if (!c.person.name) { const info = ctx.resolve(c.person); c.person.name = info ? info.name : ''; }
+        out.push(rawPerson(c.person));
+      }
+      seg.people = out;
+    }
+    return { segment: seg };
+  }
+  function editMoment(segId, body, me) {
+    if (!isPlainObject(body)) return { status: 400, body: { error: 'send { title, date, place, summary, tags, people }' } };
+    const loc = locate(segId);
+    if (!loc) return { status: 404, body: { error: 'no such moment' } };
+    const ctx = context();
+    const chk = checkEdit(body, loc.data.segments[loc.index], ctx);
+    if (chk.error) return { status: 400, body: { error: chk.error } };
+    const data = Object.assign({}, loc.data, { segments: loc.data.segments.slice() });
+    data.segments[loc.index] = chk.segment;
+    // read back exactly as the reader reads the file: the moment must still be there
+    const r = checkTape(data, loc.tape, thisYear());
+    if (!r.tape || !r.tape.segments.some(s => s.id === segId)) {
+      const why = r.problems.find(p => p.indexOf('(' + segId + ')') >= 0) || r.problems[0] || 'the moment would not be read';
+      return { status: 400, body: { error: why } };
+    }
+    tapes.write(loc.tape, data);
+    log('[family] recuerdos: moment ' + segId + ' changed by ' + me.id);
+    const memory = memories(false).find(m => m.id === 'v-' + segId) || null;
+    return { status: 200, body: { moment: momentView(segId), memory, persons: build(false).persons } };
+  }
 
   // ---- routes: segs after /api/family/recuerdos ----
-  function handle(req, res, segs) {
+  async function body(req) {
+    if (!readJsonBody) { req.resume(); return { error: 400 }; }
+    return readJsonBody(req);
+  }
+  async function handle(req, res, segs, me) {
     const method = req.method;
     const n = segs.length;
-    const [a, name] = segs;
-    if (method !== 'GET' && method !== 'HEAD') req.resume();
+    const [a, name, act] = segs;
+    me = me || {};
+    const reads = method === 'GET' || method === 'HEAD';
+    // only these read a body (and only when the person may): anything else's is drained here
+    const writes = (n === 1 && a === 'suggestions' && method === 'POST') || (n === 2 && (a === 'moments' || a === 'names') && method === 'PUT' && me.isAdmin);
+    if (!reads && !writes) req.resume();
     if (n === 0) {
       if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
-      const list = memories(false);
-      return send(res, 200, {
-        memories: list,
-        sources: { tapes: tapes.all().length, albumes: !!deps.enabled('albumes'), cancionero: !!deps.enabled('cancionero') }
-      });
+      const b = build(false);
+      const out = {
+        memories: b.memories, persons: b.persons,
+        sources: { tapes: tapes.all().length, albumes: !!deps.enabled('albumes'), cancionero: !!deps.enabled('cancionero'), arbol: !!deps.enabled('arbol') }
+      };
+      if (me.isAdmin) out.suggestions = suggestions.open().length;
+      return send(res, 200, out);
     }
     if (n === 1 && a === 'today') {
       if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
@@ -442,10 +1080,101 @@ function create(deps) {
       if (!POSTER.test(name || '')) return send(res, 404, { error: 'not found' });
       return serveFile(req, res, path.join(postersDir, name), TYPES.jpg, send);
     }
+    // how many memories each tree person has (Árbol's "Recuerdos (N)")
+    if (n === 1 && a === 'counts') {
+      if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
+      const counts = {};
+      for (const m of memories(false)) for (const p of m.people) if (p.key && p.key.startsWith('t:')) counts[p.key.slice(2)] = (counts[p.key.slice(2)] || 0) + 1;
+      return send(res, 200, { tree: counts });
+    }
+    // people by name, for "¿Sabes quién es?" and the editor
+    if (n === 1 && a === 'find') {
+      if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
+      const q = cleanText(new URL(req.url || '/', 'http://family.invalid').searchParams.get('q'), 80);
+      return send(res, 200, { tree: !!(deps.enabled('arbol') || me.isAdmin), results: find(q, me) });
+    }
+    if (a === 'suggestions') {
+      if (n === 1 && method === 'POST') {
+        const r = await body(req);
+        if (r.error) return send(res, r.error, { error: 'bad request' });
+        const out = suggest(r.body, me, req);
+        return send(res, out.status, out.body);
+      }
+      // the review is for admins only: for anyone else it is not there at all
+      if (!me.isAdmin) return send(res, 404, { error: 'not found' });
+      if (n === 1) {
+        if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
+        return send(res, 200, { suggestions: queue() });
+      }
+      if (n === 3) {
+        if (method !== 'POST') return send(res, 405, { error: 'method not allowed' });
+        const s = suggestions.get(name);
+        if (!s) return send(res, 404, { error: 'no such suggestion' });
+        let out;
+        if (act === 'approve') out = approve(s, me);
+        else if (act === 'dismiss') {
+          suggestions.close(Object.assign({}, s, { status: 'dismissed', doneBy: me.id, doneAt: now().toISOString() }));
+          log('[family] recuerdos: a suggestion dismissed by ' + me.id);
+          out = { status: 200, body: { ok: true } };
+        } else if (act === 'note' && s.kind === 'album') {
+          // someone in the tree but not on the roster cannot be on an album: kept as a note instead
+          const w = whoView(s.payload.who, context());
+          const who = w && !w.gone ? (w.full || w.name) + (w.by ? ' (' + w.by + ')' : '') : '?';
+          suggestions.update(Object.assign({}, s, { kind: 'note', payload: { text: cleanText('Estaba en el álbum: ' + who, LIMITS.note), was: s.payload } }));
+          out = { status: 200, body: { ok: true } };
+        } else return send(res, 404, { error: 'not found' });
+        if (out.status === 200) out.body.suggestions = queue();
+        return send(res, out.status, out.body);
+      }
+      return send(res, 404, { error: 'not found' });
+    }
+    // the admin's moment editor
+    if (a === 'moments' && n === 2) {
+      if (!me.isAdmin) return send(res, 404, { error: 'not found' });
+      if (method === 'GET') {
+        const v = SEG_ID.test(name || '') ? momentView(name) : null;
+        return v ? send(res, 200, { moment: v }) : send(res, 404, { error: 'no such moment' });
+      }
+      if (method !== 'PUT') return send(res, 405, { error: 'method not allowed' });
+      const r = await body(req);
+      if (r.error) return send(res, r.error, { error: 'bad request' });
+      const out = editMoment(name, r.body, me);
+      return send(res, out.status, out.body);
+    }
+    // an admin's display name for a person (people.json)
+    if (a === 'names' && n === 2) {
+      if (!me.isAdmin) return send(res, 404, { error: 'not found' });
+      if (method !== 'PUT') return send(res, 405, { error: 'method not allowed' });
+      const r = await body(req);
+      if (r.error) return send(res, r.error, { error: 'bad request' });
+      const out = rename(name, r.body, me);
+      return send(res, out.status, out.body);
+    }
     return send(res, 404, { error: 'not found' });
   }
 
-  return { handle, today, memories, titles };
+  /** PUT names/<tree id | roster id> { name }: '' takes the display name away. */
+  function rename(id, b, me) {
+    id = String(id || '');
+    if (!TREE_REF.test(id) && !MEMBER_ID.test(id)) return { status: 404, body: { error: 'not found' } };
+    const ctx = context();
+    const info = TREE_REF.test(id) ? ctx.ofTree(id) : ctx.byId.has(id) ? ctx.ofMember(id) : null;
+    if (!info) return { status: 404, body: { error: 'no such person' } };
+    if (!isPlainObject(b) || !str(b.name)) return { status: 400, body: { error: 'name: text expected' } };
+    const raw = cleanText(b.name, 1000);
+    const n = raw ? checkDisplayName(raw) : '';
+    if (n === null) return { status: 400, body: { error: 'name: at most ' + LIMITS.person + ' characters' } };
+    // one name a person: on a tree person, the one of the member tied to them goes
+    try { names.set(id, n, info.tree === id && info.member ? [info.member] : []); } catch (e) {
+      log('[family] recuerdos: people.json could not be written: ' + (e && e.code || e));
+      return { status: 500, body: { error: 'the names file could not be written' } };
+    }
+    log('[family] recuerdos: display name of ' + id + (n ? ' set' : ' removed') + ' by ' + me.id);
+    const now2 = TREE_REF.test(id) ? context().ofTree(id) : context().ofMember(id);
+    return { status: 200, body: { ok: true, key: now2.key, name: now2.name, named: now2.named || null, nick: !!now2.nick } };
+  }
+
+  return { handle, today, memories, titles, personName };
 }
 
-module.exports = { create, buildMemories, checkTape, checkDate, googleLink, titleLead, serveFile, TZ, LIMITS, CLIP, POSTER };
+module.exports = { create, buildMemories, buildAll, checkTape, checkDate, checkPerson, checkNames, checkDisplayName, peopleContext, googleLink, titleLead, serveFile, TZ, LIMITS, CLIP, POSTER };

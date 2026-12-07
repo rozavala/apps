@@ -5,11 +5,16 @@
 
    A memory: { id, kind: 'video'|'album'|'recording',
                date: { y, m, d, approx, label }, title, lead, summary,
-               place, people: [names], tags: [..], cover, open: {..} }
+               place, people: [{ key?, name, unsure }], tags: [..], cover, open: {..} }
    Ids say their kind: 'v-<segment id>', 'a-<album id>', 'r-<recording id>'.
+   A person linked to someone real has a key: 't:<tree id>' (a person in
+   the family tree) or 'm:<roster id>' (a member of the roster who is not
+   in the tree); a name nobody has linked yet has none (free text).
 
      fold(s)              lower case without accents ("Ñipas" -> "nipas")
      parseName(s)         "Diego (revisar)" -> { name: 'Diego', unsure: true }
+     personOf(p)          a people entry (an object, or an older plain name)
+                          -> { key?, name, unsure }
      dateKey(date)        a number to sort by: a missing month or day sorts
                           as the start of its period; no year: null
      sortMemories(list)   newest first; undated last (by tape and time)
@@ -17,7 +22,8 @@
      timeline(list)       [{ decade, years: [{ y, items }] }] and undated
      matches(m, f, skip)  does a memory pass the filters (q, kind, person,
                           place, tag), one facet left out if asked
-     facets(list, f)      the person / place / tag / kind lists with counts
+     facets(list, f, persons)  the person / place / tag / kind lists with
+                          counts (people: the linked ones only)
      readQuery / writeQuery   the filters in the address (?q=&tipo=…)
      pickToday(list, day) the hub's "Un día como hoy": the same day and
                           month in a past year, else the same month, else
@@ -31,6 +37,7 @@
   var KINDS = ['video', 'album', 'recording'];
   var MEMORY_ID = /^(?:v-[a-z0-9-]{1,40}|a-[a-z0-9][a-z0-9_-]{0,39}|r-[a-f0-9]{32})$/;
   var UNSURE = /\s*\((?:revisar|por confirmar|\?)\)\s*$/i;
+  var PERSON_KEY = /^(?:t:I\d{1,7}|m:p[a-f0-9]{12})$/;
 
   function fold(s) {
     return String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -42,6 +49,15 @@
     return { name: unsure ? raw.replace(UNSURE, '').trim() : raw, unsure: unsure };
   }
   function personKey(s) { return fold(parseName(s).name); }
+  /** A memory's people entry: { key, name, unsure } (linked) or { name, unsure } (free text). */
+  function personOf(p) {
+    if (p && typeof p === 'object') {
+      var o = { name: String(p.name == null ? '' : p.name), unsure: p.unsure === true };
+      if (typeof p.key === 'string' && PERSON_KEY.test(p.key)) o.key = p.key;
+      return o;
+    }
+    return parseName(p);
+  }
 
   // ---------------------------------------------------------------
   // Dates
@@ -122,15 +138,20 @@
     if (m._hay) return m._hay;
     var o = m.open || {};
     var bits = [m.title, m.lead, m.summary, m.place, (m.tags || []).join(' '), m.date && m.date.label, o.tapeTitle, o.collection, o.songTitle]
-      .concat((m.people || []).map(function (p) { return parseName(p).name; }));
+      .concat((m.people || []).map(function (p) { return personOf(p).name; }));
     var h = fold(bits.filter(Boolean).join(' | '));
     try { Object.defineProperty(m, '_hay', { value: h, enumerable: false }); } catch (e) {}
     return h;
   }
-  /** f: { q, kind, person, place, tag } (person, place and tag folded); skip: a facet to leave out. */
+  /** Is this person in the memory? key: a person's key, or (an older address) a folded name. */
+  function hasPerson(m, key) {
+    var linked = PERSON_KEY.test(key);
+    return (m.people || []).some(function (p) { var o = personOf(p); return linked ? o.key === key : fold(o.name) === key; });
+  }
+  /** f: { q, kind, person, place, tag } (place and tag folded, person a key or a folded name); skip: a facet to leave out. */
   function matches(m, f, skip) {
     if (f.kind && skip !== 'kind' && m.kind !== f.kind) return false;
-    if (f.person && skip !== 'person' && !(m.people || []).some(function (p) { return personKey(p) === f.person; })) return false;
+    if (f.person && skip !== 'person' && !hasPerson(m, f.person)) return false;
     if (f.place && skip !== 'place' && fold(m.place) !== f.place) return false;
     if (f.tag && skip !== 'tag' && !(m.tags || []).some(function (t) { return fold(t) === f.tag; })) return false;
     var q = fold(f.q);
@@ -142,14 +163,18 @@
   }
   function normFilters(f) {
     f = f || {};
-    return { q: String(f.q || ''), kind: KINDS.indexOf(f.kind) >= 0 ? f.kind : '', person: fold(f.person), place: fold(f.place), tag: fold(f.tag) };
+    var person = String(f.person || '').trim();
+    return { q: String(f.q || ''), kind: KINDS.indexOf(f.kind) >= 0 ? f.kind : '', person: PERSON_KEY.test(person) ? person : fold(person), place: fold(f.place), tag: fold(f.tag) };
   }
   /**
    * What each filter offers, counted among the memories that pass the other filters:
    *   { kind: { video: n, … }, person: [{ key, name, n }], place: [...], tag: [...] }
-   * A person's shown name is the spelling used most (without "(revisar)").
+   * People: only the ones linked to someone real (free-text names are still on the
+   * cards and found by the search), most memories first. Two different people with
+   * the same shown name get their birth year after it, from persons
+   * ({ <key>: { name, by } }, the server's list), when it is known.
    */
-  function facets(list, filters) {
+  function facets(list, filters, persons) {
     var f = normFilters(filters);
     var out = { kind: { video: 0, album: 0, recording: 0 }, person: [], place: [], tag: [] };
     var acc = { person: {}, place: {}, tag: {} };
@@ -162,7 +187,7 @@
       if (matches(m, f, 'kind')) out.kind[m.kind] = (out.kind[m.kind] || 0) + 1;
       if (matches(m, f, 'person')) {
         var seen = {};
-        (m.people || []).forEach(function (p) { var n = parseName(p).name, k = fold(n); if (k && !seen[k]) { seen[k] = 1; add(acc.person, k, n); } });
+        (m.people || []).forEach(function (p) { var o = personOf(p); if (o.key && !seen[o.key]) { seen[o.key] = 1; add(acc.person, o.key, o.name); } });
       }
       if (matches(m, f, 'place') && m.place) add(acc.place, fold(m.place), m.place);
       if (matches(m, f, 'tag')) {
@@ -176,6 +201,12 @@
         var name = Object.keys(e.names).sort(function (a, b) { return e.names[b] - e.names[a] || a.localeCompare(b, 'es'); })[0];
         return { key: key, name: name, n: e.n };
       }).sort(function (a, b) { return b.n - a.n || a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }); });
+    });
+    var byName = {};
+    out.person.forEach(function (p) { var k = fold(p.name); byName[k] = (byName[k] || 0) + 1; });
+    out.person.forEach(function (p) {
+      var info = persons && persons[p.key];
+      if (byName[fold(p.name)] > 1 && info && typeof info.by === 'number') p.name += ' (' + info.by + ')';
     });
     return out;
   }
@@ -250,7 +281,7 @@
   function minutes(sec) { return Math.max(1, Math.round((Number(sec) || 0) / 60)); }
 
   var api = {
-    KINDS: KINDS, MEMORY_ID: MEMORY_ID, fold: fold, parseName: parseName, personKey: personKey,
+    KINDS: KINDS, MEMORY_ID: MEMORY_ID, PERSON_KEY: PERSON_KEY, fold: fold, parseName: parseName, personKey: personKey, personOf: personOf, hasPerson: hasPerson,
     dateKey: dateKey, dateLabel: dateLabel, fromIso: fromIso, sortMemories: sortMemories, timeline: timeline,
     matches: matches, normFilters: normFilters, facets: facets, readQuery: readQuery, writeQuery: writeQuery,
     pickToday: pickToday, ofTheDay: ofTheDay, clock: clock, minutes: minutes

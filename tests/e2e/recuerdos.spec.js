@@ -38,7 +38,7 @@ const ALBUM_LINK = 'https://photos.google.com/share/AF1QipFakeNavidad_0123456789
 
 const TREE = {
   v: 1, imp: null, cfg: { map: {} },
-  P: { T1: { g: 'Ana', s: 'Prueba', e: [] }, T2: { g: 'Tomás', s: 'Ejemplo', e: [] } },
+  P: { I1: { g: 'Ana', s: 'Prueba', e: [] }, I2: { g: 'Tomás', s: 'Ejemplo', e: [] } },
   F: {}
 };
 
@@ -47,11 +47,11 @@ const TAPES = {
     v: 1, id: 'cinta-01', title: 'Cinta 1', collection: 'Videos de la familia (prueba)', google: TAPE_LINK, duration: 5400,
     segments: [
       { id: 'cinta-01-01', start: 0, end: 245, date: { y: 1994, m: 12, d: 7, approx: false, label: '7 de diciembre de 1994' }, place: 'Ñipas',
-        summary: 'Asado de verano en el campo. Los primos juegan a la pelota junto al estero.', people: ['Ana', 'Diego (revisar)', 'Luis'], tags: ['verano', 'asado'], clip: 'cinta-01-01.mp4', poster: 'cinta-01-01.jpg' },
+        summary: 'Asado de verano en el campo. Los primos juegan a la pelota junto al estero.', people: [{ name: 'Ana', tree: 'I1' }, 'Diego (revisar)', 'Luis'], tags: ['verano', 'asado'], clip: 'cinta-01-01.mp4', poster: 'cinta-01-01.jpg' },
       { id: 'cinta-01-02', start: 245, end: 610, date: { y: 1994, m: 12, d: 24, label: 'Nochebuena de 1994' }, place: 'Santiago',
-        summary: 'La Nochebuena en casa de los abuelos. Llega el Viejito Pascuero con los regalos.', people: ['Abuela Rosa', 'Tomás'], tags: ['navidad'], clip: 'cinta-01-02.mp4', poster: 'cinta-01-02.jpg' },
+        summary: 'La Nochebuena en casa de los abuelos. Llega el Viejito Pascuero con los regalos.', people: ['Abuela Rosa', { name: 'Tomás', tree: 'I2' }], tags: ['navidad'], clip: 'cinta-01-02.mp4', poster: 'cinta-01-02.jpg' },
       { id: 'cinta-01-03', start: 4780, end: 5300, date: { y: 1995, m: 1, label: 'Enero de 1995' }, place: 'Lago Azul',
-        summary: 'Paseo en bote por el lago. Diego aprende a remar.', people: ['Diego (revisar)', 'Ana'], tags: ['verano', 'paseo'], clip: 'cinta-01-03.mp4', poster: 'cinta-01-03.jpg' }
+        summary: 'Paseo en bote por el lago. Diego aprende a remar.', people: ['Diego (revisar)', { name: 'Anita', tree: 'I1' }], tags: ['verano', 'paseo'], clip: 'cinta-01-03.mp4', poster: 'cinta-01-03.jpg' }
     ]
   },
   'cinta-02': {
@@ -60,8 +60,8 @@ const TAPES = {
       { id: 'cinta-02-01', start: 0, end: 300, date: { y: 1987, approx: true, label: 'Hacia 1987' }, place: 'Ñipas',
         summary: 'El bautizo en la capilla del pueblo.', people: ['Abuela Rosa'], tags: ['bautizo'], clip: 'cinta-02-01.mp4', poster: 'no-hay.jpg' },
       { id: 'cinta-02-02', start: 300, end: 420, date: { y: 2001, m: 9, d: 18, label: '18 de septiembre de 2001' }, place: 'Santiago',
-        summary: 'Fiestas Patrias: cueca en el patio.', people: ['Luis', 'Ana'], tags: ['fiestas patrias'], clip: 'cinta-02-02.mp4', poster: 'cinta-02-02.jpg' },
-      { id: 'cinta-02-03', start: 420, end: 500, summary: 'Un cumpleaños que todavía no sabemos de qué año es.', people: ['Tomás'], tags: ['cumpleaños'], clip: 'cinta-02-03.mp4' }
+        summary: 'Fiestas Patrias: cueca en el patio.', people: ['Luis', { name: 'Ana', tree: 'I1' }], tags: ['fiestas patrias'], clip: 'cinta-02-02.mp4', poster: 'cinta-02-02.jpg' },
+      { id: 'cinta-02-03', start: 420, end: 500, summary: 'Un cumpleaños que todavía no sabemos de qué año es.', people: [{ name: 'Tomás', tree: 'I2' }], tags: ['cumpleaños'], clip: 'cinta-02-03.mp4' }
     ]
   }
 };
@@ -126,8 +126,8 @@ async function site(o = {}) {
   await call('GET', '/api/me', ADMIN);
   await call('PUT', '/api/family/config', ADMIN, { apps: { recuerdos: o.recuerdos !== false, albumes: true, cancionero: true } });
   const ids = {};
-  ids.ana = (await call('POST', '/api/family/members', ADMIN, { treeId: 'T1', email: ANA })).body.id;
-  ids.tomas = (await call('POST', '/api/family/members', ADMIN, { treeId: 'T2', nick: 'Tomás' })).body.id;
+  ids.ana = (await call('POST', '/api/family/members', ADMIN, { treeId: 'I1', email: ANA })).body.id;
+  ids.tomas = (await call('POST', '/api/family/members', ADMIN, { treeId: 'I2', nick: 'Tomás' })).body.id;
   await call('GET', '/api/me', ANA);
   // an album, written by hand, with a cover
   const cover = poster(4);
@@ -221,23 +221,25 @@ test.describe('Recuerdos', () => {
     await expect(page.locator('.rc-card .rc-title')).toHaveText(['La abuela la canta']);
     await expect(page).toHaveURL(/\?tipo=grabaciones$/);
     await page.getByRole('button', { name: /^Todo/ }).click();
-    // a person (counts from the data, "(revisar)" left out), then a tag
+    // a person: the people linked to someone in the tree (free-text names are on the cards and found by the search), then a tag
     const person = page.getByLabel('Persona');
-    // (an album lists people by their roster name or nickname: "Ana Prueba" is another entry than the tapes' "Ana")
-    await expect(person.locator('option')).toHaveText(['Todas las personas', 'Ana (3)', 'Tomás (3)', 'Abuela Rosa (2)', 'Diego (2)', 'Luis (2)', 'Ana Prueba (1)']);
-    await person.selectOption('Diego');
+    await expect(person.locator('option')).toHaveText(['Todas las personas', 'Ana Prueba (4)', 'Tomás (3)']);
+    await page.getByLabel('Buscar').fill('diego');
     await expect(page.locator('.rc-card .rc-title')).toHaveText(['Paseo en bote por el lago', 'Asado de verano en el campo']);
-    // the tag list now counts within Diego's
-    await expect(page.getByLabel('Tema').locator('option')).toHaveText(['Todos los temas', 'verano (2)', 'asado (1)', 'paseo (1)']);
+    await page.getByLabel('Buscar').fill('');
+    await person.selectOption({ label: 'Ana Prueba (4)' });
+    await expect(page.locator('.rc-card .rc-title')).toHaveText(['Navidad 2022', 'Fiestas Patrias: cueca en el patio', 'Paseo en bote por el lago', 'Asado de verano en el campo']);
+    // the tag list now counts within hers
+    await expect(page.getByLabel('Tema').locator('option')).toHaveText(['Todos los temas', 'verano (2)', 'asado (1)', 'fiestas patrias (1)', 'navidad (1)', 'paseo (1)']);
     await page.getByLabel('Tema').selectOption('asado');
     await expect(page.locator('.rc-card .rc-title')).toHaveText(['Asado de verano en el campo']);
-    await expect(page).toHaveURL(/\?persona=Diego&tema=asado$/);
+    await expect(page).toHaveURL(/\?persona=t%3AI1&tema=asado$/);
     // the address opens the same view (a link someone shared)
     const shared = page.url();
     await page.goto('about:blank');
     await page.goto(shared);
     await expect(page.locator('.rc-card .rc-title')).toHaveText(['Asado de verano en el campo']);
-    await expect(page.getByLabel('Persona')).toHaveValue('Diego');
+    await expect(page.getByLabel('Persona')).toHaveValue('t:I1');
     await expect(page.getByLabel('Tema')).toHaveValue('asado');
     await page.getByRole('button', { name: 'Quitar filtros' }).first().click();
     await expect(page.locator('.rc-card')).toHaveCount(8);
@@ -252,7 +254,7 @@ test.describe('Recuerdos', () => {
     await page.setViewportSize({ width: 1000, height: 900 });
     await S.open(page, ANA);
     const chips = page.locator('.rc-card', { hasText: 'Asado' }).locator('.rc-chip');
-    await expect(chips).toHaveText(['Ana', 'Diego por confirmar', 'Luis']);
+    await expect(chips).toHaveText(['Ana Prueba', 'Diego por confirmar', 'Luis']);
     await expect(chips.nth(1)).toHaveClass(/unsure/);
     await expect(chips.nth(1).locator('.rc-unsure')).toHaveText('por confirmar');
     expect(await page.locator('#rc-root').innerText()).not.toContain('revisar');
@@ -264,7 +266,7 @@ test.describe('Recuerdos', () => {
     await S.open(page, ANA);
     const seen = [];
     page.on('request', r => { if (r.url().endsWith('/api/family/seen')) seen.push(r.postDataJSON()); });
-    await page.locator('.rc-card', { hasText: 'Nochebuena' }).click();
+    await page.locator('.rc-card', { hasText: 'Nochebuena' }).locator('.rc-open').click();
     const sheet = page.locator('dialog.rc-sheet');
     await expect(sheet).toBeVisible();
     await expect(page).toHaveURL(/#v-cinta-01-02$/);
@@ -309,9 +311,9 @@ test.describe('Recuerdos', () => {
     await page.goBack();
     await expect(sheet).toBeHidden();
     await expect(page).toHaveURL(/\/recuerdos\.html$/);
-    await expect(page.locator('.rc-card', { hasText: 'Nochebuena' })).toBeFocused();
+    await expect(page.locator('.rc-card', { hasText: 'Nochebuena' }).locator('.rc-open')).toBeFocused();
     // Escape closes too
-    await page.locator('.rc-card', { hasText: 'Fiestas' }).click();
+    await page.locator('.rc-card', { hasText: 'Fiestas' }).locator('.rc-open').click();
     await expect(sheet).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();
@@ -361,7 +363,7 @@ test.describe('Recuerdos', () => {
     expect(await page.locator('.rc-card .rc-title').first().evaluate(e => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(18);
     await page.locator('#rc-count').evaluate(e => e.scrollIntoView());
     await shot(page, 'recuerdos-phone.png', false);
-    await page.locator('.rc-card', { hasText: 'Asado' }).click();
+    await page.locator('.rc-card', { hasText: 'Asado' }).locator('.rc-open').click();
     const sheet = page.locator('dialog.rc-sheet');
     await expect(sheet).toBeVisible();
     const box = await sheet.boundingBox();

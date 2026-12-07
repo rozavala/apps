@@ -33,7 +33,7 @@ const SHARE = 'https://photos.google.com/share/AF1QipFakeCintas_0123456789abcdef
 
 const TREE = {
   v: 1, imp: null, cfg: { map: {} },
-  P: { T1: { g: 'Ana', s: 'Prueba', e: [] }, T2: { g: 'Luis', s: 'Ejemplo', e: [] }, T3: { g: 'Tomás', s: 'Ejemplo', e: [] } },
+  P: { I1: { g: 'Ana', s: 'Prueba', e: [] }, I2: { g: 'Luis', s: 'Ejemplo', e: [] }, I3: { g: 'Tomás', s: 'Ejemplo', e: [] } },
   F: {}
 };
 function writeTree(dataDir) {
@@ -124,9 +124,9 @@ test.describe('Recuerdos on the family site', () => {
     S = await start();
     await S.json('GET', '/api/me', { as: ADMIN });
     const add = async (body) => (await S.json('POST', '/api/family/members', { as: ADMIN, body })).body.id;
-    ids.ana = await add({ treeId: 'T1', email: ANA });
-    ids.luis = await add({ treeId: 'T2', email: LUIS });
-    ids.tomas = await add({ treeId: 'T3', nick: 'Tomi' });
+    ids.ana = await add({ treeId: 'I1', email: ANA });
+    ids.luis = await add({ treeId: 'I2', email: LUIS });
+    ids.tomas = await add({ treeId: 'I3', nick: 'Tomi' });
     for (const e of [ANA, LUIS]) await S.json('GET', '/api/me', { as: e });
     S.put('_recuerdos/videos/cinta-01.json', TAPE1);
     S.put('_recuerdos/videos/cinta-02.json', TAPE2);
@@ -161,13 +161,13 @@ test.describe('Recuerdos on the family site', () => {
     const r = await S.json('GET', R, { as: ANA });
     expect(r.status).toBe(200);
     // Álbumes and Canciones y poemas are off: only the tapes
-    expect(r.body.sources).toEqual({ tapes: 2, albumes: false, cancionero: false });
+    expect(r.body.sources).toEqual({ tapes: 2, albumes: false, cancionero: false, arbol: true });
     expect(r.body.memories.map(m => m.id)).toEqual(['v-cinta-01-01', 'v-cinta-01-02', 'v-cinta-01-07', 'v-cinta-02-01', 'v-cinta-02-02']);
     const [a, b, c, u1] = r.body.memories;
     expect(a).toEqual({
       id: 'v-cinta-01-01', kind: 'video', date: { y: 1994, m: 12, d: 7, approx: false, label: '7 de diciembre de 1994' },
       title: 'Asado en el campo', lead: 'Los primos juegan a la pelota.', summary: 'Asado en el campo. Los primos juegan a la pelota.', place: 'Ñipas',
-      people: ['Ana', 'Diego (revisar)'], tags: ['verano'], cover: R + '/poster/cinta-01-01.jpg',
+      people: [{ name: 'Ana', unsure: false }, { name: 'Diego', unsure: true }], tags: ['verano'], cover: R + '/poster/cinta-01-01.jpg',
       open: { clip: R + '/clip/cinta-01-01.mp4', tape: 'cinta-01', tapeTitle: 'Cinta 1', collection: 'Videos de prueba',
         google: SHARE + '/photo/AF1QipFakeItem_0123456789?key=' + KEY, start: 0, end: 560, length: 560, prev: null, next: 'v-cinta-01-02', index: 1, count: 3 }
     });
@@ -248,16 +248,16 @@ test.describe('Recuerdos on the family site', () => {
   test('albums and dated recordings join the timeline while their apps are on', async () => {
     await S.json('PUT', '/api/family/config', { as: ADMIN, body: { apps: { albumes: true } } });
     const r = (await S.json('GET', R, { as: ANA })).body;
-    expect(r.sources).toEqual({ tapes: 2, albumes: true, cancionero: true });
+    expect(r.sources).toEqual({ tapes: 2, albumes: true, cancionero: true, arbol: true });
     expect(r.memories.map(m => m.id)).toEqual(['a-navidad-2022', 'r-' + ids.rec, 'v-cinta-01-01', 'v-cinta-01-02', 'v-cinta-01-07', 'v-cinta-02-01', 'v-cinta-02-02']);
     expect(r.memories[0]).toEqual({
       id: 'a-navidad-2022', kind: 'album', date: { y: 2022, m: 12, d: 24, approx: false, label: '24 de diciembre de 2022', auto: true },
-      title: 'Navidad 2022', lead: 'Fotos de los primos.', summary: 'Fotos de los primos.', place: 'Lago Azul', people: ['Ana Prueba', 'Tomi'], tags: ['navidad'], cover: null,
+      title: 'Navidad 2022', lead: 'Fotos de los primos.', summary: 'Fotos de los primos.', place: 'Lago Azul', people: [{ key: 't:I1', name: 'Ana Prueba', unsure: false }, { key: 't:I3', name: 'Tomi', unsure: false }], tags: ['navidad'], cover: null,
       open: { url: 'https://photos.google.com/share/AF1QipFakeNavidad_0123456789abcdef?key=' + KEY, album: 'navidad-2022' }
     });
     expect(r.memories[1]).toEqual({
       id: 'r-' + ids.rec, kind: 'recording', date: { y: 2003, m: 5, d: 11, approx: false, label: '11 de mayo de 2003', auto: true },
-      title: 'La abuela la canta', lead: '«La ronda del patio» · Popular', summary: '', place: 'La casa del lago', people: ['Ana Prueba'], tags: ['cumpleaños'], cover: null,
+      title: 'La abuela la canta', lead: '«La ronda del patio» · Popular', summary: '', place: 'La casa del lago', people: [{ key: 't:I1', name: 'Ana Prueba', unsure: false }], tags: ['cumpleaños'], cover: null,
       open: { href: 'cancionero.html#/s/' + ids.song + '/g/' + ids.rec, song: ids.song, rec: ids.rec, songTitle: 'La ronda del patio', songKind: 'cancion', media: 'video' }
     });
     // an album's cover, once it has one
@@ -417,7 +417,7 @@ test('the checks on their own: a tape file, a date, a link', () => {
   expect(RC.checkTape({ segments: 'no' }, 'x', 2026).tape).toBeNull();
   const ok = RC.checkTape({ id: 'otra', title: '  Cinta\u0000 9 ', segments: [{ id: 'a', start: 5, people: ['Ana', 'ana', '  ', 'Luis (revisar)'], tags: ['Verano', 'verano', '!!', 'x'.repeat(31)] }, { id: 'b', start: 1 }] }, 'cinta-09', 2026);
   expect(ok.problems).toEqual(['its id "otra" is not its file name; the file name counts']);
-  expect(ok.tape).toMatchObject({ id: 'cinta-09', title: 'Cinta 9', google: null, segments: [{ id: 'b', start: 1 }, { id: 'a', start: 5, people: ['Ana', 'Luis (revisar)'], tags: ['verano'], clip: null, poster: null }] });
+  expect(ok.tape).toMatchObject({ id: 'cinta-09', title: 'Cinta 9', google: null, segments: [{ id: 'b', start: 1 }, { id: 'a', start: 5, people: [{ name: 'Ana', unsure: false }, { name: 'Luis', unsure: true }], tags: ['verano'], clip: null, poster: null }] });
   expect(RC.checkDate({ y: 2027 }, 2026).error).toBeTruthy();
   expect(RC.checkDate({ y: 1849 }, 2026).error).toBeTruthy();
   expect(RC.checkDate({ m: 3 }, 2026).error).toBeTruthy();

@@ -214,8 +214,13 @@ before (port 3333, `../data`, tailnet only).
   _albumes/albums/<id>.json      one photo album each (see "Álbumes")
   _albumes/covers/<id>.<ext>     their cover pictures (jpg, png, webp)
   _recuerdos/videos/<tape id>.json   one home-video tape each: its moments (see "Recuerdos"); written by hand
+                                     (and by an admin's edit or approval on the page)
   _recuerdos/clips/<name>.mp4        the moments' video clips
   _recuerdos/posters/<name>.jpg      their still pictures
+  _recuerdos/suggestions/<id>.json   the family's suggestions waiting for review; archive/: the reviewed ones
+  _recuerdos/history/<tape id>/      the tape file before each edit or approval (the last 30)
+  _recuerdos/people.json             display names for people whose tree name is wrong or too long (optional)
+  _recuerdos/history/_people/        people.json before each admin's change (the last 30)
   _activity/<YYYY-MM-DD>.jsonl   what was opened that Pacific day, one event a line (see "Actividad"); kept ~400 days
   _household/           the shared tree (family_tree*.json) and files/ (photos, recordings)
   p<id>/                each person's own app data
@@ -744,9 +749,30 @@ summary, place, people, tags, cover, open }`:
   before and after on the same tape); an album's `{ url, album }`; a
   recording's `{ href, song, rec, songTitle, songKind, media }`.
 
-A name with `(revisar)` (or `(por confirmar)`, `(?)`) is shown as the name
-with a "por confirmar" mark; search and the person filter use the name
-without it.
+- `people`: `[{ key, name, unsure }]`. `key` is `t:<tree id>` for a
+  person of the family tree, `m:<roster id>` for a member of the roster who
+  is not in the tree (a member tied to a tree person is `t:`), and absent
+  for a name nobody has linked yet (free text). `name` is what the page
+  shows: for a linked person the member's nickname (set by an admin on the
+  roster) if they have one, else a display name from `people.json` (see
+  "Display names" below), else the tree's given names and first surname
+  ("Fernando José Ejemplo" for Fernando José / Ejemplo Prueba: short enough
+  for a phone's chips, and the given names are what tell three Fernandos
+  apart; a surname that starts with "de", "del", "de la"… keeps it), else
+  the member's roster name; never the tape's own spelling. Free text shows
+  as written. `unsure`: the "por confirmar" mark.
+- An album's people are its "quiénes estaban" (roster ids) and a
+  recording's its song's members, linked the same way.
+- The list also gives `persons`: `{ <key>: { name, full, by, dy, tree,
+  member } }` for everyone linked (the person pages' headers), and, for
+  admins only, `suggestions`: how many wait for review.
+
+A name with `(revisar)` (or `(por confirmar)`, `(?)`), or `"unsure": true`,
+is shown as the name with a "por confirmar" mark; the search uses the name
+without it. The person filter lists only the linked people (with their
+counts, most memories first; two people with the same name get their birth
+year after it); free-text names stay on the cards and are found by the
+search.
 
 **The tapes' files.** One JSON file a tape,
 `DATA_DIR/_recuerdos/videos/<tape id>.json` (`<tape id>`: 1–40 of a–z,
@@ -767,7 +793,8 @@ without it.
       "title": "Asado en el campo",
       "place": "El campo",
       "summary": "Asado en el campo. Los primos juegan a la pelota.",
-      "people": ["Ana", "Diego (revisar)"],
+      "people": ["Ana", "Diego (revisar)", { "name": "el Tata", "tree": "I1" },
+                 { "name": "Hugo", "member": "p0123456789ab", "unsure": true }],
       "tags": ["verano", "asado"],
       "clip": "cinta-04-03.mp4",
       "poster": "cinta-04-03.jpg"
@@ -788,6 +815,17 @@ without it.
   (optional), `place`, `summary`, `people`, `tags`, `clip` (a file in
   `_recuerdos/clips/`: 1–40 of a–z, 0–9, `-`, then `.mp4`) and `poster` (in
   `_recuerdos/posters/`, the same with `.jpg`).
+- `people`: each a name as written (`"Ana"`; `" (revisar)"` at the end:
+  not sure) or a person linked to someone real: `{ "name": "Rodrigo",
+  "tree": "I1" }` (a person in the family tree: `I` and 1–7 digits, as
+  Árbol's GEDCOM ids) or `{ "name": "Hugo", "member": "p<12 hex>" }` (on the
+  roster), with `"unsure": true` optional. `name` is the tape's own
+  spelling, kept for when the link breaks (it is not what the page shows).
+  A bad id (`"T1"`, `"I12345678"`) keeps the name as free text, logged
+  once; both `tree` and `member`: the tree id counts. A tree person or
+  member that is not there (any more) is checked on every request: the
+  name shows as written and it is logged once. The same person (link or
+  name) twice in a moment: once.
 - Limits: 500 tapes, 1000 segments a tape; title and collection 100
   characters, place 80, summary 3000, label 60, 40 people (60 characters
   each), 12 tags (30 each), times up to 100 hours.
@@ -820,6 +858,115 @@ count), else of this month in a past year ("Un mes como este"), else one
 picked for the day (the same all day for everyone). 29 February counts on
 the 28th in other years. It links to `recuerdos.html#<id>`.
 
+**Display names.** The tree comes from a GEDCOM export, and some of its
+names are wrong or too long for the page (a grandfather recorded with a
+first given name nobody ever called him by). An optional file says how
+someone is shown in Recuerdos:
+
+```json
+{ "v": 1, "names": { "I6": "Fernando Ejemplo", "p0123456789ab": "Tía Ana" } }
+```
+
+`DATA_DIR/_recuerdos/people.json`: keys a tree id (`I` and 1–7 digits) or
+a roster id (`p` + 12 hex); values text of at most 60 characters. A bad
+key, an empty or longer name, or a bad file is ignored and logged once;
+read again when the file changes (no restart). A name under a member's id
+also counts for the tree person they are tied to (the tree id's wins).
+What shows: the roster nickname > this name > the tree's short name (or
+the roster name). With a name here, the person's page does not repeat the
+tree's whole name under it. Admins change it from the person's page
+("Cambiar nombre": the name, the tree's as a hint, "Volver al nombre del
+árbol" to take it away; a note when a nickname shows first) — `PUT
+/api/family/recuerdos/names/<tree id | roster id>` `{ "name": "…" }` (`""`
+removes it; a 404 for anyone but an admin, or for someone not there; a
+400 over 60 characters). The file is written as a tape is (below): the
+old one first copied to `DATA_DIR/_recuerdos/history/_people/<time>.json`
+(the last 30), the new one renamed over it, its permissions kept (a new
+file: 0600); the other entries are kept as they were.
+
+**Person pages.** `recuerdos.html?persona=t:I1` (or `m:p…`): a header
+(the name, the tree's whole name when it differs, birth–death years when
+the tree has them, how many memories, "Ver en el Árbol" while Árbol is on,
+which opens `arbol-familiar.html?person=I1`) over that person's memories on
+the same timeline, the other filters still there. Every linked name on a
+card or a sheet leads there (on a sheet, in place of the sheet: Back goes
+to where it was opened from). In Árbol, a person's page gets "Recuerdos
+(N)" linking there while Recuerdos is on and N > 0
+(`GET /api/family/recuerdos/counts`: `{ tree: { <tree id>: n } }`, one
+request when Árbol loads; a 404 while Recuerdos is off, so no link).
+
+**"¿Sabes quién es?" — the family's suggestions.** On a memory's sheet,
+"¿Nos ayudas?" lets anyone signed in:
+
+- for a name nobody has linked, or one "por confirmar": say who it is,
+  searching the tree and the family (`GET /api/family/recuerdos/find?q=`:
+  the tree while Árbol is on, or for an admin; the roster by name or
+  nickname always), or typing a name;
+- for an album: say who else was there (a tree or roster person);
+- for any memory: leave a note (at most 300 characters) about the date,
+  the place or anything else.
+
+`POST /api/family/recuerdos/suggestions` with `{ memory, kind: "person",
+name, key?, who: { tree } | { member } | { text } }`, `{ memory, kind:
+"album", who: { tree } | { member } }` or `{ memory, kind: "note", text }`;
+checked against the memory as it is now (a person suggestion only for a
+free-text or unsure name that is on that moment; an album one not for
+someone already there). Each is one file,
+`DATA_DIR/_recuerdos/suggestions/<16 hex>.json`:
+
+```json
+{ "v": 1, "id": "3f2a…", "memory": "v-cinta-04-03", "kind": "person",
+  "payload": { "name": "Diego", "who": { "tree": "I9" } },
+  "by": "p0123456789ab", "at": "2026-12-07T20:00:00.000Z", "status": "open" }
+```
+
+At most 30 a person in a day (a rolling 24 hours; then a 429), and at most
+2000 waiting for the whole site. The person sees "Gracias, un
+administrador lo revisará".
+
+**The admins' review.** Admins see "Sugerencias (N)" on the page, which
+opens the queue (`recuerdos.html?sugerencias=1`; `GET
+/api/family/recuerdos/suggestions`, oldest first, each with what it would
+do now). For anyone else the queue and its routes are a 404.
+
+- **Aprobar** (`POST …/suggestions/<id>/approve`) makes the change: a
+  person suggestion links that name in the moment's `people` (`{ name:
+  <the tape's spelling>, tree | member }`; a typed name replaces it as
+  free text; "por confirmar" goes), written to the tape file as the editor
+  writes it (below); an album suggestion adds the member to the album's
+  "quiénes estaban" through Álbumes' own store (its history copy and
+  `rev`, as an edit there). Only roster people can be on an album: for
+  someone who is only in the tree the queue says so and offers **Guardar
+  como nota** (`…/note`: it stays in the queue as a note) — or add them to
+  the roster first (Inicio → Ajustes → Miembros) and approve. If the
+  moment changed meanwhile (the name is not there any more) it is refused
+  (409) and the queue says so.
+- A note is "approved" by making the change by hand (a moment's editor
+  below; an album in Álbumes), then **Hecho**.
+- **Descartar** (`…/dismiss`).
+
+Approved, done and dismissed suggestions move to
+`DATA_DIR/_recuerdos/suggestions/archive/` with their `status`
+(`approved`, `dismissed`), `doneBy` and `doneAt`.
+
+**The admins' moment editor.** On a video's sheet an admin has "Editar
+este momento": title, date (its words, year, month, day, approximate),
+place, summary, tags and people (link or unlink each to a tree or roster
+person, mark "por confirmar", add or remove). `GET` / `PUT
+/api/family/recuerdos/moments/<segment id>` (admins; a 404 for anyone
+else). Checked exactly as the reader checks a file, and the moment must
+still read after the change (else a 400 with the reason): limits are
+refused, not cut; a tree or roster link must exist. The tape file is then
+written whole: the file it replaces is first copied to
+`DATA_DIR/_recuerdos/history/<tape id>/<time>.json` (the last 30 a tape
+kept), and the new file is written next to it and renamed over it (never
+half written; its permissions kept). If the copy cannot be made nothing is
+written (a 500). Clips, posters, times and the other moments are never
+changed. To undo an edit, copy the history file back over the tape file.
+The `_recuerdos` folder and the tape files must belong to the service user
+(as above) for the page to write them; if not, a save or an approval is a
+500 and nothing changes.
+
 **The page:** the timeline by decade and year (a quick jump to a decade or
 a year); each memory a card with its picture (lazy), date, place, two
 lines of its summary, people and its kind. A tap opens a sheet (Back or
@@ -829,7 +976,8 @@ Escape closes it): a video plays there, with "Momento anterior" /
 where); an album opens in Google Photos; a recording opens its song in
 Canciones y poemas at that recording. `recuerdos.html#<id>` opens a
 memory; the filters are in the query string (`q`, `tipo` = videos /
-albumes / grabaciones, `persona`, `lugar`, `tema`).
+albumes / grabaciones, `persona` = a person's key, `lugar`, `tema`; an
+older `persona=<name>` still finds that name).
 
 ## Actividad
 
@@ -857,11 +1005,14 @@ journalctl -u zavala-family.service -n 5    # "... Actividad for 1 viewer(s)"
   serves its HTML;
 - a song or poem they open (`song`, its id), when the page asks the server
   for it;
+- a suggestion they send in Recuerdos (`suggest`, the memory's id), when
+  the server stores it;
 - from the pages' small beacon (`js/family-seen.js`, a same-origin POST to
   `/api/family/seen`): an album opened in Google Photos (from Álbumes,
   Recuerdos or the hub's card; it counts for Álbumes), a memory opened in
   Recuerdos or from the hub's "Un día como hoy" (`memory`, its id), a
-  Recuerdos video played (`play`, its id), a Navidad tab, a person's page in the tree; "alive"
+  Recuerdos video played (`play`, its id), a person's page in Recuerdos
+  (`persona`, the person's key `t:I12` / `m:p…`), a Navidad tab, a person's page in the tree; "alive"
   when someone uses a page again after 5 minutes or more (a tap, a key, a
   scroll), so a long visit counts its time; "end" when the page is hidden or
   left. At most 120 beacons in 10 minutes a person; an app that is off
@@ -905,7 +1056,7 @@ per day (bars and a line on one axis, a tooltip by pointer or arrow keys,
 "Ver como tabla"); the people (name and nickname, last seen, visits, time,
 apps, device), with whoever is on the roster with an email and never came
 listed as "Todavía no ha entrado" (and those with no email apart); each
-app's visits; the most opened songs, albums, memories, videos played (Recuerdos),
+app's visits; the most opened songs, albums, memories, videos played, people's pages and suggestions sent (Recuerdos),
 people in the tree and Navidad tabs, titled from their own stores ("(ya no está)" when deleted). A tap on
 a person: their recent visits (60 at most), each with when, how long, the
 device, the country and what they opened. iPads that ask for the desktop
@@ -927,13 +1078,14 @@ site count as desktop.
   (links, dates, order, the hub's "Recuerdos", shared with the page) and `js/albumes-art.js`
   (the drawn covers and icons; its logo is also on the hub's card);
   `vps/family-recuerdos.js` (Recuerdos: the tapes' files, the memories built from tapes, albums and
-  recordings, clip and poster serving, the hub's pick) with `js/recuerdos-engine.js` (order, timeline,
+  recordings, the people linked to the tree and the roster, suggestions and their review, the
+  admins' moment editor and its history, clip and poster serving, the hub's pick) with `js/recuerdos-engine.js` (order, timeline,
   filters, the address, "Un día como hoy", shared with the page and the hub) and `js/recuerdos-art.js`
   (the drawn pictures and icons; the hub loads both);
   the page reuses the household's guitar and piano synths (`js/guitar-jam-audio.js`, `js/oido-audio.js`)
   and chord boxes (`js/guitar-jam-art.js`),
   `vps/family-kin.js` (who may act for whom: oneself and one's own kids; Tenis and Navidad),
-  `vps/family-tree.js` (the shared tree read on the server: names, birthdays, parents),
+  `vps/family-tree.js` (the shared tree read on the server: names and short names, birthdays, parents),
   `vps/cf-access.js` (JWT), `vps/kids-store.js` (sync storage, shared with
   the household server).
 - The catalog of apps the site can offer is `CATALOG` in
@@ -957,7 +1109,9 @@ site count as desktop.
   127.0.0.1), `tests/unit/family-albums-server.spec.js`, `tests/e2e/albumes.spec.js`
   (`ALBUMES_SHOTS=<folder>`), `tests/unit/recuerdos-engine.spec.js`,
   `tests/unit/family-recuerdos-server.spec.js`, `tests/e2e/recuerdos.spec.js` (`RECUERDOS_SHOTS=<folder>`;
-  it makes its clip and posters with ffmpeg at run time), `tests/unit/family-activity.spec.js`, `tests/e2e/actividad.spec.js`
+  it makes its clip and posters with ffmpeg at run time), `tests/unit/family-recuerdos-people.spec.js`
+  and `tests/e2e/recuerdos-people.spec.js` (linked people, person pages, suggestions, the review, the
+  moment editor; `RECUERDOS_SHOTS` too), `tests/unit/family-activity.spec.js`, `tests/e2e/actividad.spec.js`
   (`ACT_SHOTS=<folder>`). The albums' tests never reach Google: the handler takes
   `albumsFetch` (a fake) and the fetcher takes a `transport`.
   `tests/helpers/fake-access.js` stands in for Cloudflare Access.

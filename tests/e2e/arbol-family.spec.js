@@ -23,7 +23,7 @@ const SCHOOL_NIGHT = '2026-10-20T23:00:00-07:00';
 
 /**
  * @param {import('@playwright/test').Page} page
- * @param {{ admin?: boolean, linked?: boolean, otherFile?: boolean, manual?: boolean, name?: string, named?: boolean, treeId?: string, links?: {email: string, treeId: string}[] }} [o]
+ * @param {{ admin?: boolean, linked?: boolean, otherFile?: boolean, manual?: boolean, name?: string, named?: boolean, treeId?: string, links?: {email: string, treeId: string}[], recuerdos?: Record<string, number> }} [o]
  */
 async function open(page, o = {}) {
   await page.route(/tail57521e\.ts\.net/, r => r.abort());
@@ -60,6 +60,8 @@ async function open(page, o = {}) {
     if (m && req.method() === 'PUT') { server.puts.push(m[1] + '/' + m[2]); server.items[m[1] + '/' + m[2]] = JSON.parse(req.postData() || 'null'); return json(200, { status: 'saved' }); }
     if (m) return json(200, server.items[m[1] + '/' + m[2]] || null);
     if (/^\/api\/kids\/[^/]+$/.test(u.pathname)) return json(200, {});
+    // Recuerdos' count per tree person: there only while Recuerdos is on
+    if (u.pathname === '/api/family/recuerdos/counts' && o.recuerdos) return json(200, { tree: o.recuerdos });
     return json(404, { error: 'not found' });
   });
   await page.addInitScript(() => {
@@ -242,6 +244,25 @@ test.describe('Árbol familiar on the family site', () => {
     await page.waitForFunction(() => document.readyState === 'complete');
     expect(server.puts).not.toContain('_household/family_tree');
     expect(errors).toEqual([]);
+  });
+
+  test('a person with memories in Recuerdos gets "Recuerdos (N)", a link to their page there; none while Recuerdos is off', async ({ page }) => {
+    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    await open(page, { linked: true, recuerdos: { [DEAD]: 3, I999: 2 } });
+    await person(page, DEAD);
+    const link = page.getByRole('link', { name: 'Recuerdos (3)' });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute('href', 'recuerdos.html?persona=t%3A' + DEAD);
+    await person(page, GRANDMA);
+    await expect(page.locator('.ar-recu')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('Recuerdos off: no memories link on a person', async ({ page }) => {
+    await open(page, { linked: true });
+    await person(page, DEAD);
+    await expect(page.locator('.ar-actions')).toBeVisible();
+    await expect(page.locator('.ar-recu')).toHaveCount(0);
   });
 
   test('an email link to someone no longer in the tree asks the question instead', async ({ page }) => {
