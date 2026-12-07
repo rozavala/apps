@@ -1,0 +1,260 @@
+/* ================================================================
+   RECUERDOS — the rules shared by the page and the server
+   (js/recuerdos-engine.js; the family site's one timeline of memories,
+   see vps/family-recuerdos.js)
+
+   A memory: { id, kind: 'video'|'album'|'recording',
+               date: { y, m, d, approx, label }, title, lead, summary,
+               place, people: [names], tags: [..], cover, open: {..} }
+   Ids say their kind: 'v-<segment id>', 'a-<album id>', 'r-<recording id>'.
+
+     fold(s)              lower case without accents ("Ñipas" -> "nipas")
+     parseName(s)         "Diego (revisar)" -> { name: 'Diego', unsure: true }
+     dateKey(date)        a number to sort by: a missing month or day sorts
+                          as the start of its period; no year: null
+     sortMemories(list)   newest first; undated last (by tape and time)
+     dateLabel(date, lang) "4 de enero de 1994" / "enero de 1994" / "1994"
+     timeline(list)       [{ decade, years: [{ y, items }] }] and undated
+     matches(m, f, skip)  does a memory pass the filters (q, kind, person,
+                          place, tag), one facet left out if asked
+     facets(list, f)      the person / place / tag / kind lists with counts
+     readQuery / writeQuery   the filters in the address (?q=&tipo=…)
+     pickToday(list, day) the hub's "Un día como hoy": the same day and
+                          month in a past year, else the same month, else
+                          one of the day (the same all day)
+     clock(seconds)       "1:19:40" / "4:05"
+   Nothing here touches the network.
+   ================================================================ */
+(function (root) {
+  'use strict';
+
+  var KINDS = ['video', 'album', 'recording'];
+  var MEMORY_ID = /^(?:v-[a-z0-9-]{1,40}|a-[a-z0-9][a-z0-9_-]{0,39}|r-[a-f0-9]{32})$/;
+  var UNSURE = /\s*\((?:revisar|por confirmar|\?)\)\s*$/i;
+
+  function fold(s) {
+    return String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  }
+  /** A name as written in the data: an uncertain one ends in " (revisar)". */
+  function parseName(s) {
+    var raw = String(s == null ? '' : s).trim();
+    var unsure = UNSURE.test(raw);
+    return { name: unsure ? raw.replace(UNSURE, '').trim() : raw, unsure: unsure };
+  }
+  function personKey(s) { return fold(parseName(s).name); }
+
+  // ---------------------------------------------------------------
+  // Dates
+  // ---------------------------------------------------------------
+  function dateKey(dt) {
+    if (!dt || typeof dt.y !== 'number') return null;
+    return dt.y * 10000 + (dt.m || 1) * 100 + (dt.d || 1);
+  }
+  var MONTHS = {
+    es: ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'],
+    en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+  };
+  /** A date's words (for dates that came without a label of their own). */
+  function dateLabel(dt, lang) {
+    var en = lang === 'en';
+    if (!dt || typeof dt.y !== 'number') return en ? 'No date' : 'Sin fecha';
+    var s;
+    if (dt.d) s = en ? MONTHS.en[dt.m - 1] + ' ' + dt.d + ', ' + dt.y : dt.d + ' de ' + MONTHS.es[dt.m - 1] + ' de ' + dt.y;
+    else if (dt.m) s = en ? MONTHS.en[dt.m - 1] + ' ' + dt.y : MONTHS.es[dt.m - 1] + ' de ' + dt.y;
+    else s = String(dt.y);
+    if (dt.approx) s = (en ? 'About ' : 'Hacia ') + s;
+    return en || dt.d ? s : s.charAt(0).toUpperCase() + s.slice(1);
+  }
+  /** 'YYYY', 'YYYY-MM' or 'YYYY-MM-DD' -> { y, m, d, approx: false } (or null). */
+  function fromIso(s) {
+    var m = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(String(s || ''));
+    return m ? { y: +m[1], m: m[2] ? +m[2] : null, d: m[3] ? +m[3] : null, approx: false } : null;
+  }
+
+  // ---------------------------------------------------------------
+  // Order and grouping
+  // ---------------------------------------------------------------
+  var KIND_ORDER = { video: 0, album: 1, recording: 2 };
+  function precision(dt) { return !dt || typeof dt.y !== 'number' ? 0 : dt.d ? 3 : dt.m ? 2 : 1; }
+  function cmp(a, b) {
+    var x = dateKey(a.date), y = dateKey(b.date);
+    if (x !== y) {
+      if (x === null) return 1;
+      if (y === null) return -1;
+      return y - x;
+    }
+    // the same start: the more exact date first ("January 1994" before "1994"), then a
+    // tape's moments in their order, then albums, then recordings
+    var pa = precision(a.date), pb = precision(b.date);
+    if (pa !== pb) return pb - pa;
+    var ka = KIND_ORDER[a.kind] || 0, kb = KIND_ORDER[b.kind] || 0;
+    if (a.kind === 'video' && b.kind === 'video') {
+      var ta = (a.open && a.open.tape) || '', tb = (b.open && b.open.tape) || '';
+      if (ta !== tb) return ta < tb ? -1 : 1;
+      return ((a.open && a.open.start) || 0) - ((b.open && b.open.start) || 0);
+    }
+    if (ka !== kb) return ka - kb;
+    var p = fold(a.title), q = fold(b.title);
+    return p === q ? (a.id < b.id ? -1 : 1) : (p < q ? -1 : 1);
+  }
+  function sortMemories(list) { return list.slice().sort(cmp); }
+
+  /**
+   * Newest first, by decade and year:
+   *   { decades: [{ decade: 1990, years: [{ y: 1994, items }] }], undated: [items] }
+   */
+  function timeline(list) {
+    var out = { decades: [], undated: [] }, dec = null, yr = null;
+    sortMemories(list).forEach(function (m) {
+      if (!m.date || typeof m.date.y !== 'number') { out.undated.push(m); return; }
+      var d = Math.floor(m.date.y / 10) * 10;
+      if (!dec || dec.decade !== d) { dec = { decade: d, years: [] }; out.decades.push(dec); yr = null; }
+      if (!yr || yr.y !== m.date.y) { yr = { y: m.date.y, items: [] }; dec.years.push(yr); }
+      yr.items.push(m);
+    });
+    return out;
+  }
+
+  // ---------------------------------------------------------------
+  // Filters
+  // ---------------------------------------------------------------
+  function haystack(m) {
+    if (m._hay) return m._hay;
+    var o = m.open || {};
+    var bits = [m.title, m.lead, m.summary, m.place, (m.tags || []).join(' '), m.date && m.date.label, o.tapeTitle, o.collection, o.songTitle]
+      .concat((m.people || []).map(function (p) { return parseName(p).name; }));
+    var h = fold(bits.filter(Boolean).join(' | '));
+    try { Object.defineProperty(m, '_hay', { value: h, enumerable: false }); } catch (e) {}
+    return h;
+  }
+  /** f: { q, kind, person, place, tag } (person, place and tag folded); skip: a facet to leave out. */
+  function matches(m, f, skip) {
+    if (f.kind && skip !== 'kind' && m.kind !== f.kind) return false;
+    if (f.person && skip !== 'person' && !(m.people || []).some(function (p) { return personKey(p) === f.person; })) return false;
+    if (f.place && skip !== 'place' && fold(m.place) !== f.place) return false;
+    if (f.tag && skip !== 'tag' && !(m.tags || []).some(function (t) { return fold(t) === f.tag; })) return false;
+    var q = fold(f.q);
+    if (q) {
+      var h = haystack(m), words = q.split(' ');
+      for (var i = 0; i < words.length; i++) if (h.indexOf(words[i]) < 0) return false;
+    }
+    return true;
+  }
+  function normFilters(f) {
+    f = f || {};
+    return { q: String(f.q || ''), kind: KINDS.indexOf(f.kind) >= 0 ? f.kind : '', person: fold(f.person), place: fold(f.place), tag: fold(f.tag) };
+  }
+  /**
+   * What each filter offers, counted among the memories that pass the other filters:
+   *   { kind: { video: n, … }, person: [{ key, name, n }], place: [...], tag: [...] }
+   * A person's shown name is the spelling used most (without "(revisar)").
+   */
+  function facets(list, filters) {
+    var f = normFilters(filters);
+    var out = { kind: { video: 0, album: 0, recording: 0 }, person: [], place: [], tag: [] };
+    var acc = { person: {}, place: {}, tag: {} };
+    function add(bag, key, name) {
+      if (!key) return;
+      var e = bag[key] || (bag[key] = { key: key, n: 0, names: {} });
+      e.n++; e.names[name] = (e.names[name] || 0) + 1;
+    }
+    list.forEach(function (m) {
+      if (matches(m, f, 'kind')) out.kind[m.kind] = (out.kind[m.kind] || 0) + 1;
+      if (matches(m, f, 'person')) {
+        var seen = {};
+        (m.people || []).forEach(function (p) { var n = parseName(p).name, k = fold(n); if (k && !seen[k]) { seen[k] = 1; add(acc.person, k, n); } });
+      }
+      if (matches(m, f, 'place') && m.place) add(acc.place, fold(m.place), m.place);
+      if (matches(m, f, 'tag')) {
+        var st = {};
+        (m.tags || []).forEach(function (t) { var k = fold(t); if (k && !st[k]) { st[k] = 1; add(acc.tag, k, t); } });
+      }
+    });
+    ['person', 'place', 'tag'].forEach(function (k) {
+      out[k] = Object.keys(acc[k]).map(function (key) {
+        var e = acc[k][key];
+        var name = Object.keys(e.names).sort(function (a, b) { return e.names[b] - e.names[a] || a.localeCompare(b, 'es'); })[0];
+        return { key: key, name: name, n: e.n };
+      }).sort(function (a, b) { return b.n - a.n || a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }); });
+    });
+    return out;
+  }
+
+  // The filters in the address, so a filtered view can be shared or bookmarked
+  var QKEYS = { q: 'q', kind: 'tipo', person: 'persona', place: 'lugar', tag: 'tema' };
+  var KIND_WORD = { video: 'videos', album: 'albumes', recording: 'grabaciones' };
+  function readQuery(search) {
+    var p = new URLSearchParams(String(search || '').replace(/^\?/, ''));
+    var kw = p.get(QKEYS.kind) || '', kind = '';
+    Object.keys(KIND_WORD).forEach(function (k) { if (KIND_WORD[k] === kw || k === kw) kind = k; });
+    return { q: (p.get(QKEYS.q) || '').slice(0, 100), kind: kind, person: (p.get(QKEYS.person) || '').slice(0, 80), place: (p.get(QKEYS.place) || '').slice(0, 80), tag: (p.get(QKEYS.tag) || '').slice(0, 40) };
+  }
+  function writeQuery(f) {
+    var p = new URLSearchParams();
+    if (f.q && String(f.q).trim()) p.set(QKEYS.q, String(f.q).trim());
+    if (f.kind) p.set(QKEYS.kind, KIND_WORD[f.kind] || f.kind);
+    if (f.person) p.set(QKEYS.person, f.person);
+    if (f.place) p.set(QKEYS.place, f.place);
+    if (f.tag) p.set(QKEYS.tag, f.tag);
+    var s = p.toString();
+    return s ? '?' + s : '';
+  }
+
+  // ---------------------------------------------------------------
+  // The hub's "Un día como hoy"
+  // ---------------------------------------------------------------
+  function dayNum(y, m, d) { return Math.round(Date.UTC(y, m - 1, d) / 864e5); }
+  function ofTheDay(ids, n) {
+    if (!ids.length) return null;
+    var list = ids.slice().sort();
+    return list[((n % list.length) + list.length) % list.length];
+  }
+  /**
+   * list: memories; today: 'YYYY-MM-DD' (the family's day).
+   * 1. a memory of a past year with this day and month (not an approximate date);
+   * 2. else one of a past year with this month;
+   * 3. else one of the day, from all of them.
+   * Among several, one per day (the same all day). Gives { id, mode: 'day'|'month'|'any', years } or null.
+   */
+  function pickToday(list, today) {
+    var t = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(today || ''));
+    if (!t || !list || !list.length) return null;
+    var ty = +t[1], tm = +t[2], td = +t[3], n = dayNum(ty, tm, td);
+    var leap = (ty % 4 === 0 && ty % 100 !== 0) || ty % 400 === 0;
+    var day = [], month = [];
+    list.forEach(function (m) {
+      var dt = m.date;
+      if (!dt || typeof dt.y !== 'number' || dt.y >= ty || !dt.m) return;
+      if (dt.m !== tm) return;
+      // 29 February: remembered on the 28th in other years
+      if (dt.d && !dt.approx && (dt.d === td || (dt.m === 2 && dt.d === 29 && td === 28 && !leap))) day.push(m);
+      else month.push(m);
+    });
+    var pool = day.length ? day : month.length ? month : list, mode = day.length ? 'day' : month.length ? 'month' : 'any';
+    var id = ofTheDay(pool.map(function (m) { return m.id; }), n);
+    var pick = pool.filter(function (m) { return m.id === id; })[0];
+    var y = pick.date && typeof pick.date.y === 'number' ? pick.date.y : null;
+    return { id: id, mode: mode, years: y !== null && y < ty ? ty - y : 0 };
+  }
+
+  // ---------------------------------------------------------------
+  // Times
+  // ---------------------------------------------------------------
+  function clock(sec) {
+    sec = Math.max(0, Math.floor(Number(sec) || 0));
+    var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    var two = function (x) { return (x < 10 ? '0' : '') + x; };
+    return h ? h + ':' + two(m) + ':' + two(s) : m + ':' + two(s);
+  }
+  /** Minutes of a moment, rounded, at least 1 ("4 min"). */
+  function minutes(sec) { return Math.max(1, Math.round((Number(sec) || 0) / 60)); }
+
+  var api = {
+    KINDS: KINDS, MEMORY_ID: MEMORY_ID, fold: fold, parseName: parseName, personKey: personKey,
+    dateKey: dateKey, dateLabel: dateLabel, fromIso: fromIso, sortMemories: sortMemories, timeline: timeline,
+    matches: matches, normFilters: normFilters, facets: facets, readQuery: readQuery, writeQuery: writeQuery,
+    pickToday: pickToday, ofTheDay: ofTheDay, clock: clock, minutes: minutes
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.RecuerdosEngine = api;
+})(typeof window !== 'undefined' ? window : this);

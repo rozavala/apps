@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Recuerdos · Familia</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/zs-theme.css">
+  <link rel="stylesheet" href="css/familia.css?v=9">
+  <link rel="stylesheet" href="css/recuerdos.css?v=1">
+  <meta name="theme-color" content="#7A3B26">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="apple-touch-icon" href="icons/icon.svg">
+</head>
+<!-- One timeline of the family's memories (apps.rozavala.com/recuerdos.html, a
+     catalog app of the family site): the home-video tapes' moments, the albums
+     and the dated recordings. See vps/family-recuerdos.js. js/recuerdos.js draws
+     it; elsewhere it only says where it belongs. -->
+<body class="fam">
+  <main class="fam-wrap rc-wrap" id="rc-root" aria-live="polite">
+    <p class="fam-loading">Cargando…</p>
+  </main>
+  <noscript><p class="fam-loading">Esta página necesita JavaScript. · This page needs JavaScript.</p></noscript>
+
+  <script src="js/auth.js?v=31"></script>
+  <script src="js/family-seen.js?v=1" data-app="recuerdos"></script>
+  <script src="js/recuerdos-engine.js?v=1"></script>
+  <script src="js/albumes-art.js?v=1"></script>
+  <script src="js/recuerdos-art.js?v=1"></script>
+  <script src="js/recuerdos.js?v=1"></script>
+</body>
+</html>

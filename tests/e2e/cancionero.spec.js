@@ -427,6 +427,60 @@ test.describe('Cancionero', () => {
     await expect(page.locator('.cn-rec')).toHaveCount(0);
   });
 
+  test('a recording\'s date and place: given when it is uploaded, changed later; a link opens the song at it', async ({ page }) => {
+    S = await site();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await S.open(page, LUIS, '/cancionero.html#/s/' + S.S.poema);
+    await page.getByLabel('Audio o video (hasta 95 MB)').setInputFiles({ name: 'abuela.wav', mimeType: 'audio/wav', buffer: wav(1) });
+    await page.getByLabel('Qué es (opcional)').fill('La abuela lo recita');
+    // a day without a month: said, nothing sent
+    await page.locator('#cn-up-y').fill('2003');
+    await page.locator('#cn-up-d').selectOption('11');
+    await page.getByRole('button', { name: 'Subir' }).click();
+    await expect(page.locator('.cn-msg')).toHaveText('Con el día, elige también el mes.');
+    await expect(page.locator('.cn-rec')).toHaveCount(0);
+    await page.locator('#cn-up-d').selectOption('');
+    await page.locator('#cn-up-m').selectOption('5');
+    await page.locator('#cn-upplace').fill('Santiago');
+    await page.getByRole('button', { name: 'Subir' }).click();
+    await expect(page.locator('.cn-msg')).toHaveText('Grabación agregada.');
+    const rec = page.locator('.cn-rec');
+    await expect(rec.locator('.cn-rmade')).toHaveText('Grabada: mayo de 2003 · Santiago');
+    // changed later by who added it: a day that does not exist is refused, then a real one
+    await rec.getByRole('button', { name: 'Editar grabación' }).click();
+    await expect(page.locator('#cn-re-title')).toBeFocused();
+    await expect(page.locator('#cn-re-y')).toHaveValue('2003');
+    await expect(page.locator('#cn-re-m')).toHaveValue('5');
+    await page.locator('#cn-re-m').selectOption('2');
+    await page.locator('#cn-re-d').selectOption('30');
+    await page.getByRole('button', { name: 'Guardar' }).click();
+    await expect(page.locator('.cn-msg')).toHaveText('Ese día no existe en ese mes.');
+    await page.locator('#cn-re-m').selectOption('5');
+    await page.locator('#cn-re-d').selectOption('11');
+    await page.locator('#cn-re-place').fill('La casa del lago');
+    await page.getByRole('button', { name: 'Guardar' }).click();
+    await expect(page.locator('.cn-msg')).toHaveText('Grabación guardada.');
+    await expect(rec.locator('.cn-rmade')).toHaveText('Grabada: 11 may 2003 · La casa del lago');
+    const recId = await rec.getAttribute('data-rec');
+    // someone else: no pencil
+    const other = await page.context().newPage();
+    await S.open(other, ANA, '/cancionero.html#/s/' + S.S.poema + '/g/' + recId);
+    // the link from Recuerdos: the song, at that recording, marked
+    await expect(other.locator('.cn-rec[data-rec="' + recId + '"]')).toHaveClass(/flash/);
+    await expect(other.locator('.cn-rec[data-rec="' + recId + '"]')).toBeInViewport();
+    await expect(other.getByRole('button', { name: 'Editar grabación' })).toHaveCount(0);
+    await other.close();
+    // the date taken away: the line goes
+    await rec.getByRole('button', { name: 'Editar grabación' }).click();
+    await page.locator('#cn-re-y').fill('');
+    await page.locator('#cn-re-m').selectOption('');
+    await page.locator('#cn-re-d').selectOption('');
+    await page.locator('#cn-re-place').fill('');
+    await page.getByRole('button', { name: 'Guardar' }).click();
+    await expect(page.locator('.cn-msg')).toHaveText('Grabación guardada.');
+    await expect(rec.locator('.cn-rmade')).toHaveCount(0);
+  });
+
   test('delete: the person who added it, or an admin, who sees the history and brings it back', async ({ page }) => {
     S = await site();
     await S.call('PUT', '/api/family/cancionero/songs/' + S.S.tango, ANA, { title: 'Farol de la esquina (versión de Ana)' });

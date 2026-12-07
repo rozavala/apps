@@ -316,3 +316,16 @@ html.cn-atril-on, html.cn-atril-on body { overflow: hidden; }
 /* ---------- a song's photo album (Google Photos, a new tab) ---------- */
 .cn-album { margin: 12px 0 0; }
 .cn-album .fam-btn { color: var(--cn-brown-dk); }
+
+/* ---------- a recording's date and place (shown, and its edit form) ---------- */
+.cn-rmade { flex-basis: 100%; order: 2; color: #7A4A25; font-weight: 800; font-size: .92rem; }
+.cn-date { display: grid; grid-template-columns: 1fr 1.6fr 1fr; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.cn-date legend { grid-column: 1 / -1; padding: 0; }
+.cn-date label { display: grid; gap: 4px; min-width: 0; }
+.cn-date label span { font-size: .82rem; font-weight: 700; color: var(--text-muted); }
+.cn-date select.fam-input { padding: 0 8px; }
+.cn-recedit { margin-bottom: 10px; }
+.cn-recedit .fam-row { margin-top: 10px; }
+.cn-rec.flash { animation: cn-flash 2s ease-out 1; }
+@keyframes cn-flash { 0% { box-shadow: 0 0 0 5px rgba(242,184,75,.9); } 100% { box-shadow: none; } }
+@media (prefers-reduced-motion: reduce) { .cn-rec.flash { animation: none; outline: 3px solid #F2B84B; } }
