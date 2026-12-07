@@ -18,7 +18,8 @@
        /api/family/tenis/…, in vps/family-tennis.js; the Christmas play's,
        /api/family/navidad/…, in vps/family-navidad.js; the songbook's,
        /api/family/cancionero/…, in vps/family-songs.js; the photo albums',
-       /api/family/albumes/…, in vps/family-albums.js). Nothing else of the household server
+       /api/family/albumes/…, in vps/family-albums.js; the timeline of memories,
+       /api/family/recuerdos/…, in vps/family-recuerdos.js). Nothing else of the household server
        (media, photo reading, diag, calendars, scores, market, /private,
        profiles) exists in this mode.
      - Writes: a person writes only their own bucket (their id), plus the
@@ -62,6 +63,7 @@ const familyNavidad = require('./family-navidad');
 const familySongs = require('./family-songs');
 const familyAlbums = require('./family-albums');
 const familyActivity = require('./family-activity');
+const familyRecuerdos = require('./family-recuerdos');
 
 const ROOT = path.join(__dirname, '..');
 const HOUSEHOLD_DATA = path.join(__dirname, '..', 'data');
@@ -118,6 +120,16 @@ const CATALOG = [
     page: 'albumes.html',
     title: { es: 'Álbumes de fotos', en: 'Photo albums' },
     about: { es: 'Los álbumes de Google Fotos de cuando estuvimos todos juntos: Navidades, veranos, bautizos y matrimonios.', en: 'The Google Photos albums of the days we were all together: Christmases, summers, christenings and weddings.' },
+    shared: [],
+    on: false
+  },
+  {
+    // one timeline of the family's memories: the home-video tapes' moments, the albums and
+    // the dated recordings, read-only (vps/family-recuerdos.js)
+    id: 'recuerdos',
+    page: 'recuerdos.html',
+    title: { es: 'Recuerdos', en: 'Memories' },
+    about: { es: 'Los videos de la familia, los álbumes y las grabaciones en una sola línea del tiempo, con búsqueda.', en: 'The family\'s home videos, albums and recordings on one timeline you can search.' },
     shared: [],
     on: false
   }
@@ -500,6 +512,9 @@ function createHandler(opts) {
   // the photo albums: the roster for "quiénes estaban"; covers fetched from Google by
   // vps/album-cover.js (tests give their own fetchAlbum, so they never reach Google)
   const albums = familyAlbums.create({ dataDir, send, readJsonBody, log, now: opts.now, roster: () => roster(false), fetchAlbum: opts.albumsFetch, gap: opts.albumsGap });
+  // the timeline of memories: the tapes' moments, and the albums and dated recordings of the
+  // apps that are on (see vps/family-recuerdos.js); it only reads
+  const recuerdos = familyRecuerdos.create({ dataDir, send, log, now: opts.now, roster: () => roster(false), enabled: (id) => config.enabled(id) });
   const history = { dir: path.join(dataDir, '.history'), keep: 10 };
   const catalogById = Object.fromEntries(CATALOG.map(a => [a.id, a]));
   // Actividad: what each signed-in person opens, kept in DATA_DIR/_activity (vps/family-activity.js)
@@ -522,7 +537,12 @@ function createHandler(opts) {
     if (!b || t - b.from > 600000) { b = { from: t, n: 0 }; beacons.set(id, b); if (beacons.size > 2000) beacons.clear(); }
     return ++b.n <= 120;
   }
-  // The title of something opened, for the dashboard (only its viewers see it)
+  // The title of something opened, for the dashboard (only its viewers see it).
+  // titleFn(): one for each dashboard request (the memories are read once for it).
+  function titleFn() {
+    const memory = recuerdos.titles();
+    return (a, k, i) => (k === 'memory' || k === 'play') ? memory(i) : titleOf(a, k, i);
+  }
   function titleOf(a, k, i) {
     if (k === 'song' && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(i)) { const d = readJson(path.join(dataDir, '_cancionero', 'songs', i + '.json'), null); return d && typeof d.title === 'string' ? cleanText(d.title, 120) : null; }
     if (k === 'album' && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(i)) { const d = readJson(path.join(dataDir, '_albumes', 'albums', i + '.json'), null); return d && typeof d.title === 'string' ? cleanText(d.title, 120) : null; }
@@ -913,6 +933,11 @@ function createHandler(opts) {
       if (!config.enabled('albumes')) { if (method !== 'GET' && method !== 'HEAD') req.resume(); return send(res, 404, { error: 'not found' }); }
       return albums.handle(req, res, segs.slice(3), me);
     }
+    // the timeline of memories and its clips, likewise
+    if (a === 'family' && b === 'recuerdos') {
+      if (!config.enabled('recuerdos')) { if (method !== 'GET' && method !== 'HEAD') req.resume(); return send(res, 404, { error: 'not found' }); }
+      return recuerdos.handle(req, res, segs.slice(3), me);
+    }
 
     // Actividad, the owner-only dashboard: for anyone else it is not there at all (404, never 403)
     if (a === 'family' && b === 'activity') {
@@ -922,11 +947,11 @@ function createHandler(opts) {
       const range = new URL(req.url || '/', 'http://family.invalid').searchParams.get('range') || '30';
       if (!familyActivity.RANGES.hasOwnProperty(range)) return send(res, 400, { error: 'range is 7, 30, 90 or all' });
       await activity.flush();
-      if (n === 3) return send(res, 200, familyActivity.summary({ store: activity, range, now: clock(), roster: activityRoster(), title: titleOf }));
+      if (n === 3) return send(res, 200, familyActivity.summary({ store: activity, range, now: clock(), roster: activityRoster(), title: titleFn() }));
       if (n === 5 && c === 'people') {
         if (!MEMBER_ID.test(d || '')) return send(res, 404, { error: 'no such person' });
         const who = activityRoster().find(p => p.id === d) || null;
-        const out = familyActivity.personVisits({ store: activity, range, now: clock(), id: d, title: titleOf });
+        const out = familyActivity.personVisits({ store: activity, range, now: clock(), id: d, title: titleFn() });
         if (!who && !out.visits.length) return send(res, 404, { error: 'no such person' });
         out.person = who ? { id: who.id, name: who.name, nick: who.nick, signsIn: who.signsIn, canSignIn: who.canSignIn } : { id: d, name: '?', gone: true };
         return send(res, 200, out);
@@ -935,17 +960,18 @@ function createHandler(opts) {
     }
 
     // the pages' small beacon for Actividad: an album opened, a Navidad tab, a person in
-    // the tree, the page used again or left. Only fixed values and checked ids are kept.
+    // the tree, a memory opened or its clip played, the page used again or left. Only
+    // fixed values and checked ids are kept.
     if (a === 'family' && b === 'seen' && n === 3) {
       if (method !== 'POST') { if (method !== 'GET' && method !== 'HEAD') req.resume(); return send(res, 405, { error: 'method not allowed' }); }
       if (Number(req.headers['content-length'] || 0) > 1024) { req.resume(); return send(res, 413, { error: 'too large' }); }
       const r = await readJsonBody(req);
       if (r.error) return send(res, r.error, { error: 'bad request' });
       const v = r.body;
-      const BEACON = { album: ['albumes', 'hub'], tab: ['navidad'], person: ['arbol'], alive: familyActivity.APPS, end: familyActivity.APPS };
+      const BEACON = { album: ['albumes', 'hub', 'recuerdos'], tab: ['navidad'], person: ['arbol'], memory: ['recuerdos', 'hub'], play: ['recuerdos'], alive: familyActivity.APPS, end: familyActivity.APPS };
       if (!isPlainObject(v) || !BEACON.hasOwnProperty(v.k) || !BEACON[v.k].includes(v.a)) return send(res, 400, { error: 'bad beacon' });
-      // an album opened from the hub's "Recuerdos" counts for Álbumes
-      const app = v.k === 'album' ? 'albumes' : v.a;
+      // an album opened from the hub's "Recuerdos" (or from Recuerdos) counts for Álbumes; a memory from the hub's "Un día como hoy", for Recuerdos
+      const app = v.k === 'album' ? 'albumes' : v.k === 'memory' ? 'recuerdos' : v.a;
       const ev = familyActivity.cleanEvent({ t: clock(), m: me.id, a: app, k: v.k, i: v.i, d: 'desktop' });
       if (!ev) return send(res, 400, { error: 'bad beacon' });
       if ((app === 'hub' || config.enabled(app)) && beaconOk(me.id)) seen(req, me, app, v.k, ev.i);

@@ -26,7 +26,12 @@
      - the songbook's small card, while Cancionero is on and it has a
        song: the song of the day (the same all day), or on someone's
        birthday a song tagged "cumpleaños" (GET /api/family/cancionero/today);
-     - "Recuerdos", while Álbumes is on and it has an album: one from
+     - "Un día como hoy", while Recuerdos is on and it has a memory: one
+       (a home-video moment, an album, a recording) from this very day and
+       month in a past year, else from this month, else one of the day,
+       with its picture; it opens that memory in Recuerdos
+       (recuerdos.html#<id>; GET /api/family/recuerdos/today);
+     - else "Recuerdos", while Álbumes is on and it has an album: one from
        around this date in a past year ("Hace 3 años"), else the album of
        the day, with its cover (served by the family site); it opens the
        album in Google Photos in a new tab (GET /api/family/albumes/today);
@@ -56,7 +61,7 @@
     err: null,
     adminOpen: false, draft: null, msg: null, saving: false,
     mf: null, mdel: null, mmsg: null, msaving: false,
-    tenis: null, navidad: null, canc: null, recu: null
+    tenis: null, navidad: null, canc: null, recu: null, dia: null
   };
   var BDAY_DAYS = 30;
   var MON_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -156,7 +161,8 @@
     arbol: ART.tree, tenis: ART.racket,
     navidad: function(px) { return window.NavidadArt ? window.NavidadArt.icon.stable(px) : ART.sign(px); },
     cancionero: function(px) { return window.CancioneroArt ? window.CancioneroArt.logo(px) : ART.sign(px); },
-    albumes: function(px) { return window.AlbumesArt ? window.AlbumesArt.logo(px) : ART.sign(px); }
+    albumes: function(px) { return window.AlbumesArt ? window.AlbumesArt.logo(px) : ART.sign(px); },
+    recuerdos: function(px) { return window.RecuerdosArt ? window.RecuerdosArt.logo(px) : ART.sign(px); }
   };
   function linkArt(url) { return /^https:\/\/casas\./i.test(url) ? ART.house(64) : ART.sign(64); }
 
@@ -353,7 +359,34 @@
     if (m[2]) return en ? MON_EN[mo] + ' ' + m[1] : MON_ES[mo] + ' de ' + m[1];
     return m[1];
   }
+  // Recuerdos: "Un día como hoy", a memory from this day (or month) in a past year
+  function unDia() {
+    var c = S.dia;
+    if (!c || !c.show || !c.memory || !/^(?:v-[a-z0-9-]{1,40}|a-[a-z0-9][a-z0-9_-]{0,39}|r-[a-f0-9]{32})$/.test(c.memory.id || '')) return '';
+    var m = c.memory;
+    var ago = c.years > 0 ? (c.years === 1 ? T('hace 1 año', 'a year ago') : T('hace ' + c.years + ' años', c.years + ' years ago')) : '';
+    var head = c.mode === 'day' ? T('Un día como hoy', 'On this day') + (ago ? ' · ' + ago : '')
+      : c.mode === 'month' ? T('Un mes como este', 'This month, years ago') + (ago ? ' · ' + ago : '')
+      : T('Un recuerdo de la familia', 'A family memory');
+    var pic = m.cover && /^\/api\/family\/[a-z]+\/[A-Za-z0-9_\/.-]+$/.test(m.cover) ? '<img src="' + esc(m.cover) + '" alt="" loading="lazy" decoding="async">'
+      : (window.RecuerdosArt ? window.RecuerdosArt.placeholder(m.kind, m.id, '') : APP_ART.recuerdos(56));
+    var label = m.date ? (lang() === 'en' && m.date.auto && window.RecuerdosEngine ? window.RecuerdosEngine.dateLabel(m.date, 'en') : m.date.label) : '';
+    var meta = [label, m.place].filter(Boolean).join(' · ');
+    var open = m.kind === 'video' ? T('Ver el video', 'Watch the video') + (m.length ? ' · ' + Math.max(1, Math.round(m.length / 60)) + ' min' : '')
+      : m.kind === 'album' ? T('Ver el álbum', 'See the album') : T('Escuchar la grabación', 'Listen to the recording');
+    return '<section class="fam-sec" aria-labelledby="fam-recu-h"><a class="fam-recu fam-dia" href="recuerdos.html#' + esc(m.id) + '" data-seen="hub:memory:' + esc(m.id) + '">' +
+      '<div class="fam-recu-pic">' + pic + '</div><div><p class="fam-tmeta">' + esc(head) + '</p>' +
+      '<h2 id="fam-recu-h">' + esc(m.title) + '</h2>' + (meta ? '<p class="fam-rmeta">' + esc(meta) + '</p>' : '') +
+      '<p class="fam-ropen">' + esc(open) + '</p></div></a></section>';
+  }
+  function loadRecuerdos() {
+    var on = S.cfg && S.cfg.apps.some(function(a) { return a.id === 'recuerdos' && a.enabled; });
+    if (!on) { S.dia = null; return false; }
+    api('GET', '/api/family/recuerdos/today').then(function(d) { S.dia = d && typeof d === 'object' ? d : null; render(); }, function() {});
+    return true;
+  }
   function recuerdos() {
+    if (S.dia && S.dia.show) return unDia();
     var c = S.recu;
     if (!c || !c.show || !c.album) return '';
     var a = c.album;
@@ -368,7 +401,9 @@
       '<h2 id="fam-recu-h">' + esc(a.title) + '</h2>' + (meta ? '<p class="fam-rmeta">' + esc(meta) + '</p>' : '') +
       '<p class="fam-ropen">' + esc(T('Abrir en Google Fotos', 'Open in Google Photos')) + '</p></div></a></section>';
   }
+  // with Recuerdos on, its "Un día como hoy" takes this card's place (albums included)
   function loadAlbumes() {
+    if (loadRecuerdos()) { S.recu = null; return; }
     var on = S.cfg && S.cfg.apps.some(function(a) { return a.id === 'albumes' && a.enabled; });
     if (!on) { S.recu = null; return; }
     api('GET', '/api/family/albumes/today').then(function(d) { S.recu = d && typeof d === 'object' ? d : null; render(); }, function() {});

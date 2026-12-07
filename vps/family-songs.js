@@ -19,7 +19,10 @@
                                   (https://photos.google.com/share/<id>?key=<key>,
                                   https://photos.app.goo.gl/<code> or https://photos.google.com/album/<id>;
                                   every query parameter but key dropped). A file without it reads as ''.
-         recordings: [{ id, type, title, size, by, at }],
+         recordings: [{ id, type, title, size, by, at,
+                       date?,     when it was recorded: 'YYYY', 'YYYY-MM' or 'YYYY-MM-DD' (optional);
+                                  a dated recording is also a memory in Recuerdos (vps/family-recuerdos.js)
+                       place? }], where (optional, at most 80 characters)
          addedBy, addedAt, updatedBy, updatedAt, rev }
      DATA_DIR/_cancionero/files/<recording id>.<ext>   the recordings themselves
      DATA_DIR/.history/_cancionero/<song id>/<time>-<rand>.json
@@ -46,7 +49,8 @@
        last editor and the time are kept; a copy of what it replaced goes
        to the history), and attaches a recording;
      - the person who added a song, or an admin, deletes it; the person
-       who added a recording, or an admin, deletes that;
+       who added a recording, or an admin, changes its title, date and
+       place (PUT …/recordings/<id>) or deletes it;
      - admins (FAMILY_ADMINS) see a song's history and put back an
        earlier version, or a deleted song.
    Every field is checked here; the file is re-read and checked on every
@@ -69,7 +73,7 @@ const VER_ID = /^[0-9TZ-]{20,30}-[a-f0-9]{4}$/;
 const KINDS = ['cancion', 'poema'];
 const LIMITS = {
   songs: 1000, title: 100, credit: 120, family: 300, notes: 2000, body: 20000, bodyLines: 1500, abc: 6000,
-  tags: 10, tag: 30, members: 30, recordings: 12, recTitle: 80, text: 3000
+  tags: 10, tag: 30, members: 30, recordings: 12, recTitle: 80, recPlace: 80, text: 3000
 };
 const MAX_FILE = 95 * 1024 * 1024;
 const MAX_TOTAL = 5 * 1024 * 1024 * 1024;
@@ -209,6 +213,40 @@ function checkSong(body, cur, members, thisYear) {
   }
   return { value: s };
 }
+/**
+ * A recording's own fields from a person: { title?, date?, place? }, each optional.
+ * date: 'YYYY', 'YYYY-MM' or 'YYYY-MM-DD' (a real day, 1850..this year); '' or null clears it.
+ * Gives { value: { title?, date?, place? } } (only the fields given; date/place null = clear) or { error }.
+ */
+function checkRecording(body, thisYear) {
+  if (!isPlainObject(body)) return { error: 'send { title?, date?, place? }' };
+  const out = {};
+  if (body.title !== undefined) {
+    if (!str(body.title) || body.title.length > LIMITS.recTitle * 2) return { error: 'the title is text (at most ' + LIMITS.recTitle + ' characters)' };
+    out.title = cleanText(body.title, LIMITS.recTitle);
+  }
+  if (body.date !== undefined) {
+    if (body.date === null || body.date === '') out.date = null;
+    else {
+      const d = str(body.date) ? AL.checkDate(body.date.trim(), thisYear) : null;
+      if (!d) return { error: 'the date is a year (' + AL.MIN_YEAR + '-' + thisYear + '), a month (1994-01) or a day (1994-01-04)', code: 'date' };
+      out.date = d;
+    }
+  }
+  if (body.place !== undefined) {
+    if (body.place !== null && !str(body.place)) return { error: 'the place is text' };
+    const p = cleanText(body.place, LIMITS.recPlace + 1);
+    if (p.length > LIMITS.recPlace) return { error: 'the place is at most ' + LIMITS.recPlace + ' characters', code: 'place' };
+    out.place = p || null;
+  }
+  return { value: out };
+}
+function applyRecording(rec, v) {
+  if (v.title !== undefined) rec.title = v.title;
+  if (v.date !== undefined) { if (v.date) rec.date = v.date; else delete rec.date; }
+  if (v.place !== undefined) { if (v.place) rec.place = v.place; else delete rec.place; }
+}
+
 // A stored album link, read defensively: cleaned again, '' when it is not one.
 function albumOf(v) {
   if (!str(v) || !v.trim() || v.length > 2000) return '';
@@ -231,11 +269,17 @@ function normalize(d, id) {
     if (recs.length >= LIMITS.recordings) break;
     if (!isPlainObject(r) || !str(r.id) || !FILE_ID.test(r.id) || rids.has(r.id) || !TYPES[r.type]) continue;
     rids.add(r.id);
-    recs.push({
+    const rec = {
       id: r.id, type: r.type, title: cleanText(r.title, LIMITS.recTitle),
       size: Number.isInteger(r.size) && r.size > 0 ? r.size : 0,
       by: str(r.by) && MEMBER_ID.test(r.by) ? r.by : null, at: str(r.at) ? r.at : ''
-    });
+    };
+    // when and where it was recorded (optional): a bad date reads as none
+    const date = str(r.date) ? AL.checkDate(r.date, 2999) : null;
+    if (date) rec.date = date;
+    const place = cleanText(r.place, LIMITS.recPlace);
+    if (place) rec.place = place;
+    recs.push(rec);
   }
   return {
     v: 1, id, kind: KINDS.includes(d.kind) ? d.kind : 'cancion', title,
@@ -458,7 +502,10 @@ function create(deps) {
     if (declared > maxFile) { req.resume(); return send(res, 413, { error: 'a recording is at most ' + Math.round(maxFile / 1048576) + ' MB' }); }
     if (db.filesTotal() + declared > MAX_TOTAL) { req.resume(); return send(res, 507, { error: 'no space left for recordings' }); }
     const u = new URL(req.url || '/', 'http://family.invalid');
-    const title = cleanText(u.searchParams.get('title'), LIMITS.recTitle);
+    const q = (k) => u.searchParams.has(k) ? u.searchParams.get(k) : undefined;
+    // the title, and (optional) when and where: ?title=…&date=1994-01&place=…
+    const chk = checkRecording({ title: cleanText(q('title'), LIMITS.recTitle), date: q('date'), place: q('place') }, thisYear());
+    if (chk.error) { req.resume(); return send(res, 400, { error: chk.error, code: chk.code }); }
     fs.mkdirSync(db.filesDir, { recursive: true });
     const id = crypto.randomBytes(16).toString('hex');
     const dest = path.join(db.filesDir, id + '.' + TYPES[type].ext);
@@ -474,7 +521,9 @@ function create(deps) {
     if (!cur) { drop(); return send(res, 404, { error: 'no such song' }); }
     if (cur.recordings.length >= LIMITS.recordings) { drop(); return send(res, 400, { error: 'at most ' + LIMITS.recordings + ' recordings a song' }); }
     fs.renameSync(tmp, dest);
-    cur.recordings.push({ id, type, title, size: got.size, by: me.id, at: now().toISOString() });
+    const rec = { id, type, title: chk.value.title, size: got.size, by: me.id, at: now().toISOString() };
+    applyRecording(rec, chk.value);
+    cur.recordings.push(rec);
     cur.rev += 1;
     db.write(cur);
     log('[family] cancionero: a recording added by ' + me.id);
@@ -605,8 +654,10 @@ function create(deps) {
       if (!me.isAdmin && rec.by !== me.id) return send(res, 403, { error: 'only an admin or who added it can change it' });
       const r = await readJsonBody(req);
       if (r.error) return send(res, r.error, { error: 'bad request' });
-      if (!isPlainObject(r.body) || !str(r.body.title)) return send(res, 400, { error: 'send { title }' });
-      rec.title = cleanText(r.body.title, LIMITS.recTitle);
+      if (!isPlainObject(r.body) || (r.body.title === undefined && r.body.date === undefined && r.body.place === undefined)) return send(res, 400, { error: 'send { title?, date?, place? }' });
+      const chk = checkRecording(r.body, thisYear());
+      if (chk.error) return send(res, 400, { error: chk.error, code: chk.code });
+      applyRecording(rec, chk.value);
       song.rev += 1;
       db.write(song);
       return send(res, 200, view(song, me));
@@ -617,4 +668,4 @@ function create(deps) {
   return { handle, today };
 }
 
-module.exports = { create, checkSong, normalize, mediaType, sniff, LIMITS, MAX_FILE, MAX_TOTAL, TYPES };
+module.exports = { create, checkSong, checkRecording, normalize, mediaType, sniff, LIMITS, MAX_FILE, MAX_TOTAL, TYPES };

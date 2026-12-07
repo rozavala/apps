@@ -28,7 +28,13 @@
                      scrolls by hand ("Seguir la letra" brings it back). An
                      iPhone in silent mode still plays (audioSession
                      "playback", or a silent <audio> on older iOS).
+     #/s/<id>/g/<recording id>   a song at one of its recordings (Recuerdos
+                     links a dated recording here: scrolled to and lit)
      #/s/<id>/editar, #/nueva   the editor, with a live preview
+   A recording may say when and where it was recorded (a year, a month or
+   a day, and a place): set when it is uploaded, or with "Editar" on it
+   (who added it, or an admin). A dated recording is also a memory in
+   Recuerdos (vps/family-recuerdos.js).
    A song may link to its Google Photos album ("Ver fotos en Google Fotos",
    a new tab); the link is checked and cleaned as in Álbumes
    (js/albumes-engine.js normalizeUrl, the same on the server).
@@ -62,7 +68,7 @@
     route: { page: 'list' }, q: '', kind: 'all', tag: '',
     song: null, parsed: null, abc: null, msg: null, busy: false, confirm: null,
     form: null, hist: null, deleted: null,
-    play: null, mel: null, atril: null, up: null
+    play: null, mel: null, atril: null, up: null, recEdit: null
   };
 
   // ---------------------------------------------------------------
@@ -88,6 +94,38 @@
   function kindName(k) { return k === 'poema' ? T('Poema', 'Poem') : T('Canción', 'Song'); }
   function personName(p) { return p ? p.name + (p.nick ? ' «' + p.nick + '»' : '') : ''; }
   function mb(n) { return (Math.round(n / 104857.6) / 10) + ' MB'; }
+  var MONTHS = [['enero', 'January'], ['febrero', 'February'], ['marzo', 'March'], ['abril', 'April'], ['mayo', 'May'], ['junio', 'June'], ['julio', 'July'], ['agosto', 'August'], ['septiembre', 'September'], ['octubre', 'October'], ['noviembre', 'November'], ['diciembre', 'December']];
+  // a recording's date: 'YYYY', 'YYYY-MM' or 'YYYY-MM-DD' -> "4 ene 1994" / "enero de 1994" / "1994"
+  function recDate(s) {
+    var m = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(String(s || ''));
+    if (!m) return '';
+    if (m[3]) { var k = MON[+m[2] - 1]; return T(+m[3] + ' ' + k[0] + ' ' + m[1], k[1] + ' ' + (+m[3]) + ', ' + m[1]); }
+    if (m[2]) { var n = MONTHS[+m[2] - 1]; return T(n[0] + ' de ' + m[1], n[1] + ' ' + m[1]); }
+    return m[1];
+  }
+  // the year, month and day fields of a recording's date (pre: an id prefix; v: the date now)
+  function dateFields(pre, v) {
+    var m = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(String(v || '')) || [];
+    var mo = m[2] ? +m[2] : 0, dd = m[3] ? +m[3] : 0, i, h;
+    h = '<fieldset class="cn-date"><legend class="cn-lbl">' + esc(T('Cuándo se grabó (opcional)', 'When it was recorded (optional)')) + '</legend>' +
+      '<label><span>' + esc(T('Año', 'Year')) + '</span><input id="' + pre + '-y" class="fam-input" type="text" inputmode="numeric" maxlength="4" autocomplete="off" value="' + esc(m[1] || '') + '" placeholder="1994"></label>' +
+      '<label><span>' + esc(T('Mes', 'Month')) + '</span><select id="' + pre + '-m" class="fam-input"><option value="">—</option>';
+    for (i = 1; i <= 12; i++) h += '<option value="' + i + '"' + (i === mo ? ' selected' : '') + '>' + esc(T(MONTHS[i - 1][0], MONTHS[i - 1][1])) + '</option>';
+    h += '</select></label><label><span>' + esc(T('Día', 'Day')) + '</span><select id="' + pre + '-d" class="fam-input"><option value="">—</option>';
+    for (i = 1; i <= 31; i++) h += '<option value="' + i + '"' + (i === dd ? ' selected' : '') + '>' + i + '</option>';
+    return h + '</select></label></fieldset>';
+  }
+  // what the date fields say: { date } ('' for none) or { error }
+  function readDate(pre) {
+    var y = document.getElementById(pre + '-y'), mo = document.getElementById(pre + '-m'), d = document.getElementById(pre + '-d');
+    var yv = y ? String(y.value).trim() : '', mv = mo ? mo.value : '', dv = d ? d.value : '';
+    if (!yv) return (mv || dv) ? { error: T('Falta el año de la grabación.', 'The recording\'s year is missing.') } : { date: '' };
+    if (!/^\d{4}$/.test(yv)) return { error: T('El año va con cuatro cifras, por ejemplo 1994.', 'The year has four digits, for example 1994.') };
+    if (dv && !mv) return { error: T('Con el día, elige también el mes.', 'With a day, pick the month too.') };
+    var out = yv + (mv ? '-' + (mv.length < 2 ? '0' : '') + mv : '') + (dv ? '-' + (dv.length < 2 ? '0' : '') + dv : '');
+    if (dv) { var t = new Date(Date.UTC(+yv, +mv - 1, +dv)); if (t.getUTCDate() !== +dv) return { error: T('Ese día no existe en ese mes.', 'That day is not in that month.') }; }
+    return { date: out };
+  }
 
   function api(method, url, body) {
     var o = { method: method, credentials: 'same-origin', headers: {} };
@@ -801,13 +839,25 @@
           ? '<video controls playsinline preload="metadata" src="' + src + '" aria-label="' + esc(r.title || T('Video', 'Video')) + '"></video>'
           : '<audio controls preload="metadata" src="' + src + '" aria-label="' + esc(r.title || T('Grabación', 'Recording')) + '"></audio>';
         var who = [r.by ? personName(r.by) : '', when(r.at), r.size ? mb(r.size) : ''].filter(Boolean).join(' · ');
+        var made = [r.date ? T('Grabada: ', 'Recorded: ') + recDate(r.date) : '', r.place || ''].filter(Boolean).join(' · ');
         var del = '';
+        if (r.canDelete && S.recEdit === r.id) {
+          return '<li class="cn-rec" data-rec="' + esc(r.id) + '"><form class="cn-recedit" data-act="recsave" data-id="' + esc(r.id) + '">' +
+            '<label class="cn-lbl" for="cn-re-title">' + esc(T('Qué es', 'What it is')) + '</label>' +
+            '<input id="cn-re-title" class="fam-input" type="text" maxlength="80" value="' + esc(r.title || '') + '">' +
+            dateFields('cn-re', r.date) +
+            '<label class="cn-lbl" for="cn-re-place">' + esc(T('Dónde (opcional)', 'Where (optional)')) + '</label>' +
+            '<input id="cn-re-place" class="fam-input" type="text" maxlength="80" value="' + esc(r.place || '') + '">' +
+            '<div class="fam-row"><button class="fam-btn small" type="submit">' + esc(T('Guardar', 'Save')) + '</button> <button class="fam-btn small ghost" type="button" data-act="recedit-no">' + esc(T('Cancelar', 'Cancel')) + '</button></div></form>' + media + '</li>';
+        }
+        if (r.canDelete) del += '<button class="cn-icon" type="button" data-act="recedit" data-id="' + esc(r.id) + '" aria-label="' + esc(T('Editar grabación', 'Edit recording')) + '">' + A.icon.edit + '</button>';
         if (r.canDelete) {
-          del = S.confirm === 'rec:' + r.id
+          del += S.confirm === 'rec:' + r.id
             ? '<span class="cn-confirm">' + esc(T('¿Borrar esta grabación?', 'Delete this recording?')) + ' <button class="fam-btn small danger" type="button" data-act="recdel" data-id="' + esc(r.id) + '">' + esc(T('Sí, borrar', 'Yes, delete')) + '</button> <button class="fam-btn small ghost" type="button" data-act="unconfirm">' + esc(T('No', 'No')) + '</button></span>'
             : '<button class="cn-icon" type="button" data-act="recconfirm" data-id="' + esc(r.id) + '" aria-label="' + esc(T('Borrar grabación', 'Delete recording')) + '">' + A.icon.trash + '</button>';
         }
-        return '<li class="cn-rec" data-rec="' + esc(r.id) + '"><div class="cn-rhead"><b>' + esc(r.title || (/^video/.test(r.type) ? T('Video', 'Video') : T('Grabación', 'Recording'))) + '</b><small>' + esc(who) + '</small>' + del + '</div>' + media + '</li>';
+        return '<li class="cn-rec" data-rec="' + esc(r.id) + '"><div class="cn-rhead"><b>' + esc(r.title || (/^video/.test(r.type) ? T('Video', 'Video') : T('Grabación', 'Recording'))) + '</b>' +
+          (made ? '<span class="cn-rmade">' + esc(made) + '</span>' : '') + '<small>' + esc(who) + '</small>' + del + '</div>' + media + '</li>';
       }).join('') + '</ul>';
     }
     if (s.recordings.length < 12) {
@@ -817,6 +867,10 @@
         '<input id="cn-upfile" class="fam-input" type="file" accept="audio/*,video/*,.m4a,.mp3,.mov,.mp4,.ogg,.webm,.wav">' +
         '<label class="cn-lbl" for="cn-uptitle">' + esc(T('Qué es (opcional)', 'What it is (optional)')) + '</label>' +
         '<input id="cn-uptitle" class="fam-input" type="text" maxlength="80" value="' + esc(U.title || '') + '" placeholder="' + esc(T('Por ejemplo: el tío en la fiesta de 2007', 'For example: an uncle at the 2007 party')) + '">' +
+        dateFields('cn-up', U.date) +
+        '<label class="cn-lbl" for="cn-upplace">' + esc(T('Dónde (opcional)', 'Where (optional)')) + '</label>' +
+        '<input id="cn-upplace" class="fam-input" type="text" maxlength="80" value="' + esc(U.place || '') + '">' +
+        '<p class="fam-note">' + esc(T('Con la fecha, la grabación aparece también en Recuerdos.', 'With a date, the recording also shows in Memories.')) + '</p>' +
         '<div class="fam-row"><button class="fam-btn small" type="button" data-act="upload"' + (U.busy ? ' disabled' : '') + '>' + A.icon.upload + '<span>' + esc(U.busy ? T('Subiendo… ', 'Uploading… ') + (U.pct || 0) + '%' : T('Subir', 'Upload')) + '</span></button></div>' +
         (U.busy ? '<div class="cn-upbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + (U.pct || 0) + '"><i style="width:' + (U.pct || 0) + '%"></i></div>' : '') + '</div>';
     }
@@ -1086,11 +1140,12 @@
     var m;
     if ((m = /^\/s\/([a-z0-9_-]{1,40})\/editar$/.exec(h))) return { page: 'edit', id: m[1] };
     if ((m = /^\/s\/([a-z0-9_-]{1,40})$/.exec(h))) return { page: 'song', id: m[1] };
+    if ((m = /^\/s\/([a-z0-9_-]{1,40})\/g\/([a-f0-9]{32})$/.exec(h))) return { page: 'song', id: m[1], rec: m[2] };
     if (h === '/nueva') return { page: 'edit', id: null };
     m = /^\/\?tag=(.*)$/.exec(h);
     return { page: 'list', tag: m ? decodeURIComponent(m[1]) : null };
   }
-  function leaveSong() { playStop(); readStop(); melStop(); atrilClose(); S.hist = null; S.confirm = null; S.up = null; }
+  function leaveSong() { playStop(); readStop(); melStop(); atrilClose(); S.hist = null; S.confirm = null; S.up = null; S.recEdit = null; }
   function route() {
     var r = parseRoute(), prev = S.route;
     if (prev.page === 'song' && (r.page !== 'song' || r.id !== prev.id)) leaveSong();
@@ -1121,7 +1176,10 @@
       setSong(d);
       if (r.page === 'edit') S.form = formFrom(S.song);
       renderAll();
-      if (prev.page !== r.page || prev.id !== r.id) window.scrollTo(0, 0);
+      // a link to one recording (from Recuerdos): to it, lit for a moment
+      var rec = r.rec ? root.querySelector('[data-rec="' + r.rec + '"]') : null;
+      if (rec) { rec.classList.add('flash'); if (rec.scrollIntoView) rec.scrollIntoView({ block: 'center' }); }
+      else if (prev.page !== r.page || prev.id !== r.id) window.scrollTo(0, 0);
     }, function (e) {
       S.loading = false;
       if (e && e.status === 404) { S.route = { page: 'missing' }; renderAll(); return; }
@@ -1181,9 +1239,11 @@
     });
   }
   function upload() {
-    var input = document.getElementById('cn-upfile'), title = document.getElementById('cn-uptitle');
+    var input = document.getElementById('cn-upfile'), title = document.getElementById('cn-uptitle'), place = document.getElementById('cn-upplace');
     var f = input && input.files && input.files[0];
-    S.up = { title: title ? title.value : '' };
+    var dt = readDate('cn-up');
+    S.up = { title: title ? title.value : '', place: place ? place.value : '', date: dt.date || '' };
+    if (dt.error) { S.msg = { err: 1, text: dt.error }; refreshMsg(); return; }
     if (!f) { S.msg = { err: 1, text: T('Elige un archivo de audio o video.', 'Choose an audio or video file.') }; refreshMsg(); return; }
     if (f.size > MAX_UPLOAD) { S.msg = { err: 1, text: errText({ status: 413 }) }; refreshMsg(); return; }
     var type = f.type;
@@ -1194,7 +1254,8 @@
     S.up.busy = true; S.up.pct = 0; S.msg = null;
     renderRecs(); refreshMsg();
     var x = new XMLHttpRequest();
-    x.open('POST', BASE + '/songs/' + encodeURIComponent(S.song.id) + '/recordings?title=' + encodeURIComponent(S.up.title || ''));
+    x.open('POST', BASE + '/songs/' + encodeURIComponent(S.song.id) + '/recordings?title=' + encodeURIComponent(S.up.title || '') +
+      (S.up.date ? '&date=' + encodeURIComponent(S.up.date) : '') + (String(S.up.place || '').trim() ? '&place=' + encodeURIComponent(String(S.up.place).trim()) : ''));
     x.setRequestHeader('Content-Type', type || 'application/octet-stream');
     x.upload.onprogress = function (ev) {
       if (!ev.lengthComputable || !S.up) return;
@@ -1274,6 +1335,8 @@
     if (a === 'print') { window.print(); return; }
     if (a === 'upload') return upload();
     if (a === 'recconfirm') { S.confirm = 'rec:' + id; renderRecs(); refocus('[data-act="recdel"]'); return; }
+    if (a === 'recedit') { S.recEdit = id; S.confirm = null; renderRecs(); refocus('#cn-re-title'); return; }
+    if (a === 'recedit-no') { var was = S.recEdit; S.recEdit = null; renderRecs(); refocus('[data-act="recedit"][data-id="' + was + '"]'); return; }
     if (a === 'recdel') {
       S.confirm = null;
       api('DELETE', BASE + '/songs/' + encodeURIComponent(S.song.id) + '/recordings/' + encodeURIComponent(id)).then(function (d) {
@@ -1366,6 +1429,19 @@
     if (a === 'pattern' && PATTERNS[t.value]) { var at = playingAt(); playStop(); P.pattern = t.value; setSp('pat', t.value); renderPlayer(); if (at >= 0) playStart(at); refocus('#cn-pattern'); return; }
     if (a === 'bars') { P.bars = Number(t.value) || 1; savePrefs(); refocus('#cn-bars'); return; }
     if (a === 'names') { P.names = !!t.checked; savePrefs(); var st = document.getElementById('cn-staves'); if (st) st.innerHTML = stavesHtml(); return; }
+  });
+  // a recording's title, date and place (who added it, or an admin)
+  root.addEventListener('submit', function (ev) {
+    var f = ev.target;
+    if (!f || !f.getAttribute || f.getAttribute('data-act') !== 'recsave') return;
+    ev.preventDefault();
+    var id = f.getAttribute('data-id'), dt = readDate('cn-re');
+    if (dt.error) { S.msg = { err: 1, text: dt.error }; refreshMsg(); return; }
+    var t = document.getElementById('cn-re-title'), pl = document.getElementById('cn-re-place');
+    api('PUT', BASE + '/songs/' + encodeURIComponent(S.song.id) + '/recordings/' + encodeURIComponent(id), { title: t ? t.value : '', date: dt.date || null, place: pl ? pl.value : '' }).then(function (d) {
+      S.song = d.song; S.recEdit = null; S.msg = { text: T('Grabación guardada.', 'Recording saved.') }; renderRecs(); refreshMsg();
+      refocus('[data-act="recedit"][data-id="' + id + '"]');
+    }, function (e) { S.msg = { err: 1, text: errText(e) }; refreshMsg(); });
   });
   root.addEventListener('keydown', function (ev) {
     var t = ev.target;

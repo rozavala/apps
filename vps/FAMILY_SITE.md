@@ -62,6 +62,17 @@ What the family gets:
   the site keeps the links. While it is on and has an album, the hub shows
   "Recuerdos" (an album from around this date in a past year, "Hace 3
   años", else the album of the day). See "Álbumes" below.
+- **Recuerdos** (`recuerdos.html`, internal id `recuerdos`, off until an
+  admin turns it on): one timeline of the family's memories, newest first,
+  by decade and year: the moments of the digitized home-video tapes (each
+  plays on the page, with the moment before and after on the same tape and
+  "Abrir la cinta en Google Fotos"), the photo albums of Álbumes and the
+  dated recordings of Canciones y poemas (while those apps are on). Search
+  (accents don't matter), filters by kind, person, place and occasion (in
+  the address, so a filtered view can be shared). While it is on, the
+  hub's memories card becomes "Un día como hoy" (a memory of this day in a
+  past year, else this month, else one of the day) and opens it in
+  Recuerdos. See "Recuerdos" below.
 - **An admin panel** on the hub (admins only): turn catalog apps on or off,
   edit the link cards, and the members: add one (search the tree by name;
   the name starts as the tree's), rename, give a nickname (what the family
@@ -98,7 +109,7 @@ before (port 3333, `../data`, tailnet only).
   tree's photos, documents and voice notes), `/api/ping`, `/api/me`,
   `/api/family/people`, `/api/family/config`, `/api/family/links`,
   `/api/family/members`, `/api/family/tree-search` and, while Tenis is
-  on, `/api/family/tenis/…` (while Navidad is on, `/api/family/navidad/…`; while Cancionero is on, `/api/family/cancionero/…`; while Álbumes is on, `/api/family/albumes/…`), `/api/family/seen` (the pages' beacon for Actividad) and, for
+  on, `/api/family/tenis/…` (while Navidad is on, `/api/family/navidad/…`; while Cancionero is on, `/api/family/cancionero/…`; while Álbumes is on, `/api/family/albumes/…`; while Recuerdos is on, `/api/family/recuerdos…`), `/api/family/seen` (the pages' beacon for Actividad) and, for
   Actividad's viewers only, `/api/family/activity…` (a 404 for everyone else). No media, photo reading,
   diag, calendars, scores, market, `/private` or profiles.
 - **Who may write what.**
@@ -202,6 +213,9 @@ before (port 3333, `../data`, tailnet only).
   _cancionero/files/<id>.<ext>  their recordings (audio and video)
   _albumes/albums/<id>.json      one photo album each (see "Álbumes")
   _albumes/covers/<id>.<ext>     their cover pictures (jpg, png, webp)
+  _recuerdos/videos/<tape id>.json   one home-video tape each: its moments (see "Recuerdos"); written by hand
+  _recuerdos/clips/<name>.mp4        the moments' video clips
+  _recuerdos/posters/<name>.jpg      their still pictures
   _activity/<YYYY-MM-DD>.jsonl   what was opened that Pacific day, one event a line (see "Actividad"); kept ~400 days
   _household/           the shared tree (family_tree*.json) and files/ (photos, recordings)
   p<id>/                each person's own app data
@@ -524,7 +538,11 @@ acordes para guitarra y piano, la melodía y grabaciones.*
 4. Recordings: on a song, "Agregar una grabación" (audio or video, up to
    95 MB; a phone's video is MP4 or MOV). Larger videos: shorten or
    compress them first (Cloudflare's free plan refuses a request over 100
-   MB).
+   MB). Optionally when it was recorded (a year, a month or a day) and
+   where; a recording with a date also shows in Recuerdos. Whoever added
+   it, or an admin, changes its title, date and place later (the pencil on
+   the recording). A link `cancionero.html#/s/<song id>/g/<recording id>`
+   opens the song at that recording.
 
 **Lyrics with chords** (a ChordPro dialect, `parseSong` in
 `js/cancionero-engine.js`): the chord in brackets right before the
@@ -601,7 +619,9 @@ recording by hand: copy the file to
 `DATA_DIR/_cancionero/files/<32 random hex digits>.<ext>` (`openssl rand
 -hex 16`; ext one of mp3 m4a aac ogg weba wav mp4 mov webm), owned by the
 service user, then add `{ "id": "<the hex>", "type": "video/mp4", "title":
-"…", "size": <bytes> }` to the song's `recordings`. "Today" for the hub
+"…", "size": <bytes> }` to the song's `recordings` (optionally `"date":
+"2003-05"` — `YYYY`, `YYYY-MM` or `YYYY-MM-DD` — and `"place": "…"`, up to
+80 characters; a bad date reads as none). "Today" for the hub
 card is America/Santiago.
 
 ## Álbumes de fotos (Álbumes)
@@ -687,6 +707,130 @@ times while they come). One that fails is tried again after 6 hours, or at
 once with "Buscar portadas que faltan". An album nobody added through the
 page is edited by admins only.
 
+## Recuerdos
+
+*Los videos de la familia, los álbumes de fotos y las grabaciones, en una
+sola línea del tiempo: de lo más nuevo a lo más antiguo.*
+
+**What the organizer does (an admin):**
+
+1. Put the tapes' files on the server (below). No restart: a tape added,
+   changed or removed shows on the next request.
+2. Hub → Ajustes → Apps: turn on "Recuerdos". Albums (from Álbumes) and
+   recordings with a date (from Canciones y poemas) join the timeline
+   while those apps are on; with them off, their memories are left out
+   (their covers and pages are not served then).
+3. The hub's memories card becomes "Un día como hoy". Turning Recuerdos off
+   brings back Álbumes' "Recuerdos" album card as before.
+
+**The memories** (`vps/family-recuerdos.js` builds them, read only; the
+page never sees the files): each is `{ id, kind, date, title, lead,
+summary, place, people, tags, cover, open }`:
+
+- `kind`: `video` (a moment of a tape: id `v-<segment id>`), `album` (an
+  album of Álbumes: `a-<album id>`, its date, place, occasions and who was
+  there, by roster nickname or name) or `recording` (a recording of
+  Canciones y poemas with a date: `r-<recording id>`; its song's people and
+  occasions).
+- `date`: `{ y, m, d, approx, label }`; any of `y`, `m`, `d` may be null.
+  Newest first; a missing month or day sorts as the start of its period
+  (`1994` as 1 January 1994, so after everything later that year); on the
+  same day the more precise date first, then a tape's moments in tape order, then videos, albums,
+  recordings. No year: "Sin fecha", last, in each tape's order.
+- `title`: a moment's own `title`, else its summary's first sentence (cut
+  at 72 characters when it is longer than 90); `lead` is the rest.
+- `open`: a video's `{ clip, tape, tapeTitle, collection, google, start,
+  end, length, prev, next, index, count }` (`prev`/`next`: the moments
+  before and after on the same tape); an album's `{ url, album }`; a
+  recording's `{ href, song, rec, songTitle, songKind, media }`.
+
+A name with `(revisar)` (or `(por confirmar)`, `(?)`) is shown as the name
+with a "por confirmar" mark; search and the person filter use the name
+without it.
+
+**The tapes' files.** One JSON file a tape,
+`DATA_DIR/_recuerdos/videos/<tape id>.json` (`<tape id>`: 1–40 of a–z,
+0–9, `-`; the file name is the tape's id), owned by the service user:
+
+```json
+{
+  "v": 1,
+  "title": "Cinta 4",
+  "collection": "Videos de la familia",
+  "google": "https://photos.google.com/share/<id>/photo/<id>?key=<key>",
+  "duration": 5400,
+  "segments": [
+    {
+      "id": "cinta-04-03",
+      "start": 4780, "end": 5300,
+      "date": { "y": 1994, "m": 12, "d": 7, "approx": false, "label": "7 de diciembre de 1994" },
+      "title": "Asado en el campo",
+      "place": "El campo",
+      "summary": "Asado en el campo. Los primos juegan a la pelota.",
+      "people": ["Ana", "Diego (revisar)"],
+      "tags": ["verano", "asado"],
+      "clip": "cinta-04-03.mp4",
+      "poster": "cinta-04-03.jpg"
+    }
+  ]
+}
+```
+
+- `v` must be 1. `title` (else the tape id), `collection` and `duration`
+  are optional; `google` is the tape in Google Photos (https,
+  photos.google.com or photos.app.goo.gl only; every query parameter but
+  `key` dropped; anything else reads as none).
+- A segment: `id` (1–40 of a–z, 0–9, `-`, unique across all tapes),
+  `start` and `end` in seconds (`end` after `start`, or null), `date`
+  (`y` 1850–this year, a month needs a year, a day needs a month and must
+  exist; `approx` shows "Hacia …"; `label` replaces the date's words, e.g.
+  "Nochebuena de 1994"; no `date` or `y: null`: undated), `title`
+  (optional), `place`, `summary`, `people`, `tags`, `clip` (a file in
+  `_recuerdos/clips/`: 1–40 of a–z, 0–9, `-`, then `.mp4`) and `poster` (in
+  `_recuerdos/posters/`, the same with `.jpg`).
+- Limits: 500 tapes, 1000 segments a tape; title and collection 100
+  characters, place 80, summary 3000, label 60, 40 people (60 characters
+  each), 12 tags (30 each), times up to 100 hours.
+- Checked on every read (cached by file size and time). A file that is
+  not JSON or not format 1 is skipped; a segment with a bad id, start, end
+  or date, or a bad clip name, is skipped; a bad poster name is dropped
+  (the moment shows a drawn picture); a segment id already used by another
+  tape is skipped in the later one. Each problem is logged once
+  (`[family] recuerdos: <file>: …`), and nothing crashes.
+- A clip or poster named but not there: the moment shows without it (no
+  player, or a drawn picture). The clip can be added later.
+
+**Clips and posters** (`/api/family/recuerdos/clip/<name>.mp4` and
+`/poster/<name>.jpg`): GET and HEAD only, only names of the pattern above
+(anything else, `..` or `%2e%2e` included, is a 404), only from their own
+folder. Streamed (never read whole), with byte ranges (`Accept-Ranges:
+bytes`; one range, `bytes=a-b`, `a-` or `-n`; 206, or 416 with `bytes
+*/size`; several ranges or another unit get the whole file), an ETag
+(size and time; `If-None-Match` → 304, `If-Range` honoured),
+`Cache-Control: private, max-age=86400`, `nosniff` and a sandbox CSP. The
+service worker never caches `/api/`. Make clips H.264/AAC MP4 with
+`-movflags +faststart` (phones need it to start playing before the end
+arrives); about 800 px wide is plenty.
+
+**The hub's "Un día como hoy"** (`/api/family/recuerdos/today`): a memory
+of today's day and month (America/Santiago, the same "today" as the other
+hub cards) in a past
+year ("hace N años"; an approximate date or one without a day does not
+count), else of this month in a past year ("Un mes como este"), else one
+picked for the day (the same all day for everyone). 29 February counts on
+the 28th in other years. It links to `recuerdos.html#<id>`.
+
+**The page:** the timeline by decade and year (a quick jump to a decade or
+a year); each memory a card with its picture (lazy), date, place, two
+lines of its summary, people and its kind. A tap opens a sheet (Back or
+Escape closes it): a video plays there, with "Momento anterior" /
+"Momento siguiente" on its tape and "Abrir la cinta en Google Fotos"
+"desde 1:19:40" (Google's link cannot jump to a time, so the page says
+where); an album opens in Google Photos; a recording opens its song in
+Canciones y poemas at that recording. `recuerdos.html#<id>` opens a
+memory; the filters are in the query string (`q`, `tipo` = videos /
+albumes / grabaciones, `persona`, `lugar`, `tema`).
+
 ## Actividad
 
 *Quién entra al sitio, cuánto rato y qué abre. Solo lo ve quien organiza el sitio.*
@@ -714,8 +858,10 @@ journalctl -u zavala-family.service -n 5    # "... Actividad for 1 viewer(s)"
 - a song or poem they open (`song`, its id), when the page asks the server
   for it;
 - from the pages' small beacon (`js/family-seen.js`, a same-origin POST to
-  `/api/family/seen`): an album opened in Google Photos (from Álbumes or
-  the hub's "Recuerdos"), a Navidad tab, a person's page in the tree; "alive"
+  `/api/family/seen`): an album opened in Google Photos (from Álbumes,
+  Recuerdos or the hub's card; it counts for Álbumes), a memory opened in
+  Recuerdos or from the hub's "Un día como hoy" (`memory`, its id), a
+  Recuerdos video played (`play`, its id), a Navidad tab, a person's page in the tree; "alive"
   when someone uses a page again after 5 minutes or more (a tap, a key, a
   scroll), so a long visit counts its time; "end" when the page is hidden or
   left. At most 120 beacons in 10 minutes a person; an app that is off
@@ -759,8 +905,8 @@ per day (bars and a line on one axis, a tooltip by pointer or arrow keys,
 "Ver como tabla"); the people (name and nickname, last seen, visits, time,
 apps, device), with whoever is on the roster with an email and never came
 listed as "Todavía no ha entrado" (and those with no email apart); each
-app's visits; the most opened songs, albums, people in the tree and Navidad
-tabs, titled from their own stores ("(ya no está)" when deleted). A tap on
+app's visits; the most opened songs, albums, memories, videos played (Recuerdos),
+people in the tree and Navidad tabs, titled from their own stores ("(ya no está)" when deleted). A tap on
 a person: their recent visits (60 at most), each with when, how long, the
 device, the country and what they opened. iPads that ask for the desktop
 site count as desktop.
@@ -780,6 +926,10 @@ site count as desktop.
   `vps/album-cover.js` (the one fetch from Google, its rules), `js/albumes-engine.js`
   (links, dates, order, the hub's "Recuerdos", shared with the page) and `js/albumes-art.js`
   (the drawn covers and icons; its logo is also on the hub's card);
+  `vps/family-recuerdos.js` (Recuerdos: the tapes' files, the memories built from tapes, albums and
+  recordings, clip and poster serving, the hub's pick) with `js/recuerdos-engine.js` (order, timeline,
+  filters, the address, "Un día como hoy", shared with the page and the hub) and `js/recuerdos-art.js`
+  (the drawn pictures and icons; the hub loads both);
   the page reuses the household's guitar and piano synths (`js/guitar-jam-audio.js`, `js/oido-audio.js`)
   and chord boxes (`js/guitar-jam-art.js`),
   `vps/family-kin.js` (who may act for whom: oneself and one's own kids; Tenis and Navidad),
@@ -805,7 +955,9 @@ site count as desktop.
   `tests/e2e/cancionero.spec.js` (`CANCIONERO_SHOTS=<folder>` also saves screenshots),
   `tests/unit/albumes-engine.spec.js`, `tests/unit/album-cover.spec.js` (the fetcher against a stub on
   127.0.0.1), `tests/unit/family-albums-server.spec.js`, `tests/e2e/albumes.spec.js`
-  (`ALBUMES_SHOTS=<folder>`), `tests/unit/family-activity.spec.js`, `tests/e2e/actividad.spec.js`
+  (`ALBUMES_SHOTS=<folder>`), `tests/unit/recuerdos-engine.spec.js`,
+  `tests/unit/family-recuerdos-server.spec.js`, `tests/e2e/recuerdos.spec.js` (`RECUERDOS_SHOTS=<folder>`;
+  it makes its clip and posters with ffmpeg at run time), `tests/unit/family-activity.spec.js`, `tests/e2e/actividad.spec.js`
   (`ACT_SHOTS=<folder>`). The albums' tests never reach Google: the handler takes
   `albumsFetch` (a fake) and the fetcher takes a `transport`.
   `tests/helpers/fake-access.js` stands in for Cloudflare Access.
