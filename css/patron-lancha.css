@@ -26,6 +26,8 @@
   color: var(--pl-navy); font-weight: 900; font-size: 1.2rem; text-decoration: none;
 }
 .pl-home:hover { border-color: var(--pl-sea); color: var(--pl-sea); }
+/* the family site (apps.rozavala.com): "‹ Familia" back to the family's hub */
+.pl-home.pl-home-fam { width: auto; gap: 2px; padding: 0 12px 0 6px; font-size: 1rem; font-weight: 800; }
 .pl-emblem-wrap { width: 52px; height: 52px; flex-shrink: 0; }
 .pl-emblem { width: 52px; height: 52px; display: block; filter: drop-shadow(0 4px 8px rgba(11,37,69,.25)); }
 .pl-brand { flex: 1; min-width: 0; }
@@ -404,6 +406,7 @@ i.m { background: var(--pl-ok); } i.s { background: #f0b35a; } i.u { background:
   .pl-brand h1 { font-size: 1.4rem; }
   .pl-brand p { font-size: .72rem; }
   .pl-emblem-wrap, .pl-emblem { width: 44px; height: 44px; }
+  .pl-family .pl-emblem-wrap { display: none; }
   .pl-tab { font-size: .7rem; min-height: 50px; }
   .pl-q { font-size: 1.08rem; }
   .pl-stat-grid { grid-template-columns: repeat(2, 1fr); }

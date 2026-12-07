@@ -20,7 +20,8 @@
        /api/family/cancionero/…, in vps/family-songs.js; the photo albums'
        (part of Recuerdos), /api/family/albumes/…, in vps/family-albums.js; the timeline of memories,
        its suggestions and an admin's edits, /api/family/recuerdos/…, in
-       vps/family-recuerdos.js). Nothing else of the household server
+       vps/family-recuerdos.js; the hub's family photo, /api/family/hub/photo, in
+       vps/family-hub.js). Nothing else of the household server
        (media, photo reading, diag, calendars, scores, market, /private,
        profiles) exists in this mode.
      - Writes: a person writes only their own bucket (their id), plus the
@@ -65,6 +66,7 @@ const familySongs = require('./family-songs');
 const familyAlbums = require('./family-albums');
 const familyActivity = require('./family-activity');
 const familyRecuerdos = require('./family-recuerdos');
+const familyHub = require('./family-hub');
 
 const ROOT = path.join(__dirname, '..');
 const HOUSEHOLD_DATA = path.join(__dirname, '..', 'data');
@@ -134,6 +136,16 @@ const CATALOG = [
     page: 'recuerdos.html',
     title: { es: 'Recuerdos', en: 'Memories' },
     about: { es: 'Los videos de la familia, los álbumes y las grabaciones en una sola línea del tiempo, con búsqueda.', en: 'The family\'s home videos, albums and recordings on one timeline you can search.' },
+    shared: [],
+    on: false
+  },
+  {
+    // the household's boating-licence study app (ZS Apps): each person's progress is their
+    // own synced item (zs_patron_<id> -> /api/kids/<id>/patron), like any app's data here
+    id: 'patron',
+    page: 'patron-lancha.html',
+    title: { es: 'Patrón de lancha', en: 'Boat licence' },
+    about: { es: 'Para el examen de patrón deportivo de bahía: aprender, practicar y un examen de prueba. Para la lancha en Panguipulli.', en: 'For Chile\'s recreational boat licence exam: learn, practise and a mock exam. For the boat at Panguipulli.' },
     shared: [],
     on: false
   }
@@ -264,8 +276,15 @@ function peopleStore(dataDir) {
 }
 
 // ---------------------------------------------------------------
-// Settings: which catalog apps are on, and the link cards
+// Settings: which catalog apps are on, the link cards, and the hub's
+// family photo's caption and focus (the picture: vps/family-hub.js)
 // ---------------------------------------------------------------
+const CAPTION_MAX = 80;
+const FOCUS = ['arriba', 'centro', 'abajo'];
+function cleanHub(h) {
+  const o = isPlainObject(h) ? h : {};
+  return { caption: typeof o.caption === 'string' ? cleanText(o.caption, CAPTION_MAX) : '', focus: FOCUS.includes(o.focus) ? o.focus : 'centro' };
+}
 function cleanLink(l) {
   if (!isPlainObject(l) || typeof l.url !== 'string' || l.url.length > 300) return null;
   let u;
@@ -288,7 +307,7 @@ function configStore(dataDir) {
     const apps = {};
     for (const app of CATALOG) apps[app.id] = isPlainObject(c) && isPlainObject(c.apps) && typeof c.apps[app.id] === 'boolean' ? c.apps[app.id] : app.on;
     const links = isPlainObject(c) && Array.isArray(c.links) ? c.links.map(cleanLink).filter(Boolean) : DEFAULT_LINKS.map(cleanLink);
-    return { apps, links };
+    return { apps, links, hub: cleanHub(isPlainObject(c) ? c.hub : null) };
   }
   // Returns { config } or { error }.
   function put(body) {
@@ -303,6 +322,18 @@ function configStore(dataDir) {
       const links = body.links.map(cleanLink);
       if (links.some(l => !l)) return { error: 'every link needs a title and an https:// address' };
       cur.links = links;
+    }
+    if (body.hub !== undefined) {
+      const h = body.hub;
+      if (!isPlainObject(h)) return { error: 'bad hub settings' };
+      if (h.caption !== undefined) {
+        if (typeof h.caption !== 'string' || cleanText(h.caption, 1000).length > CAPTION_MAX) return { error: 'a caption is at most ' + CAPTION_MAX + ' characters' };
+        cur.hub.caption = cleanText(h.caption, CAPTION_MAX);
+      }
+      if (h.focus !== undefined) {
+        if (!FOCUS.includes(h.focus)) return { error: 'focus is arriba, centro or abajo' };
+        cur.hub.focus = h.focus;
+      }
     }
     writeJson(file, cur);
     return { config: cur };
@@ -537,6 +568,8 @@ function createHandler(opts) {
     addAlbumMember: (id, memberId, byId) => albums.addMember(id, memberId, byId),
     onSuggest: (req, me, memoryId) => seen(req, me, 'recuerdos', 'suggest', memoryId)
   });
+  // the hub's family photo (see vps/family-hub.js)
+  const hubPhoto = familyHub.create({ dataDir, send, log });
   const history = { dir: path.join(dataDir, '.history'), keep: 10 };
   const catalogById = Object.fromEntries(CATALOG.map(a => [a.id, a]));
   // Actividad: what each signed-in person opens, kept in DATA_DIR/_activity (vps/family-activity.js)
@@ -900,7 +933,8 @@ function createHandler(opts) {
     if (a === 'family' && n === 3 && b === 'config') {
       const view = (cfg) => ({
         apps: config.listed(cfg).map(app => ({ id: app.id, page: app.page, title: app.title, about: app.about, enabled: !!cfg.apps[app.id] })),
-        links: cfg.links
+        links: cfg.links,
+        hub: { photo: hubPhoto.photoUrl(), caption: cfg.hub.caption, focus: cfg.hub.focus }
       });
       if (method === 'GET') return send(res, 200, view(config.get()));
       if (method === 'PUT') {
@@ -979,6 +1013,9 @@ function createHandler(opts) {
       if (!config.enabled('recuerdos')) { if (method !== 'GET' && method !== 'HEAD') req.resume(); return send(res, 404, { error: 'not found' }); }
       return recuerdos.handle(req, res, segs.slice(3), me);
     }
+
+    // the hub's family photo: everyone signed in sees it, admins change it
+    if (a === 'family' && b === 'hub') return hubPhoto.handle(req, res, segs.slice(3), me);
 
     // Actividad, the owner-only dashboard: for anyone else it is not there at all (404, never 403)
     if (a === 'family' && b === 'activity') {
