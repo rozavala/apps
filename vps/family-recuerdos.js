@@ -54,6 +54,18 @@
    'm:<member id>' (a member tied to a tree person is 't:'), none for free
    text. Albums' and songs' members (roster ids) are linked people too.
 
+   Display names (optional), for when the tree's name is wrong or too long
+   (it comes from a GEDCOM export): one file, read again when it changes,
+
+     DATA_DIR/_recuerdos/people.json
+       { "v": 1, "names": { "I6": "Fernando Ejemplo", "p0123456789ab": "Tía Ana" } }
+
+   keys a tree id or a roster id, values at most 60 characters (a longer
+   one, a bad key or a bad file is ignored, logged once). A linked person
+   shows by: the roster nickname > this name > the tree's short name (or
+   the roster name). Admins change one from the person's page; the file
+   is written as a tape is (the old one kept in history/_people/).
+
    Suggestions ("¿Sabes quién es?"): anyone signed in may say who a name
    is (a tree person, a member or a typed name), who else was in an album,
    or leave a short note; one JSON file each in
@@ -65,7 +77,8 @@
    checks it; the file it replaces is kept first in
    DATA_DIR/_recuerdos/history/<tape id>/<time>.json (the last 30), and the
    new file is written next to it and renamed over it (never half
-   written). Clips, posters and times are never changed here.
+   written). Clips, posters and times are never changed here. An admin's
+   display name for a person goes to people.json the same way.
 
    Albums come in while Álbumes is on, dated recordings while Canciones y
    poemas is on (their pages and covers are not there otherwise).
@@ -101,7 +114,7 @@ const SUGGESTION_KINDS = ['person', 'album', 'note'];
 const MIN_YEAR = 1850;
 const LIMITS = {
   tapes: 500, segments: 1000, title: 100, collection: 100, place: 80, summary: 3000, label: 60, people: 40, person: 60, tags: 12, tag: 30, seconds: 100 * 3600,
-  note: 300, perDay: 30, open: 2000, history: 30, find: 12
+  note: 300, perDay: 30, open: 2000, history: 30, find: 12, names: 5000
 };
 const TYPES = { mp4: 'video/mp4', jpg: 'image/jpeg' };
 
@@ -199,8 +212,9 @@ function rawPerson(p) {
  * resolve({ tree } | { member }) -> { key, name, full, by, dy, tree, member } or null;
  * persons: a Map key -> that, of everyone linked so far (for the page's headers).
  */
-function peopleContext(roster, person, say) {
+function peopleContext(roster, person, say, names) {
   const byId = new Map(), byTree = new Map();
+  const own = (id) => (id && names && names.get(id)) || '';
   for (const r of roster || []) {
     if (!r || !MEMBER_ID.test(String(r.id))) continue;
     byId.set(r.id, r);
@@ -212,13 +226,22 @@ function peopleContext(roster, person, say) {
     const t = TREE_REF.test(String(id)) ? tp(id) : null;
     if (!t) return null;
     const m = byTree.get(id);
-    return { key: 't:' + id, name: cleanText((m && m.nick) || t.short || t.name, LIMITS.person) || '?', full: cleanText(t.name, 120), by: t.by == null ? null : t.by, dy: t.dy == null ? null : t.dy, tree: id, member: m ? m.id : null };
+    // the roster nickname > an admin's display name (people.json) > the tree's short name
+    const nick = m && cleanText(m.nick, LIMITS.person), named = own(id) || own(m && m.id);
+    const info = { key: 't:' + id, name: cleanText(nick || named || t.short || t.name, LIMITS.person) || '?', full: cleanText(t.name, 120), by: t.by == null ? null : t.by, dy: t.dy == null ? null : t.dy, tree: id, member: m ? m.id : null };
+    if (nick) info.nick = true;
+    if (named) info.named = named;
+    return info;
   }
   function ofMember(id) {
     const m = byId.get(id);
     if (!m) return null;
     if (byTree.get(m.treeId) === m) { const t = ofTree(m.treeId); if (t) return t; }
-    return { key: 'm:' + id, name: cleanText(m.nick || m.name, LIMITS.person) || '?', full: cleanText(m.name, 120), by: null, dy: null, tree: null, member: id };
+    const nick = cleanText(m.nick, LIMITS.person), named = own(id);
+    const info = { key: 'm:' + id, name: cleanText(nick || named || m.name, LIMITS.person) || '?', full: cleanText(m.name, 120), by: null, dy: null, tree: null, member: id };
+    if (nick) info.nick = true;
+    if (named) info.named = named;
+    return info;
   }
   function resolve(ref) {
     if (!ref) return null;
@@ -350,7 +373,7 @@ function titleLead(seg, tape) {
  */
 function buildAll(input) {
   const out = [];
-  const ctx = peopleContext(input.roster, input.person, input.say);
+  const ctx = peopleContext(input.roster, input.person, input.say, input.names);
   const hasPoster = input.hasPoster || (() => false);
   for (const tape of input.tapes || []) {
     const segs = tape.segments;
@@ -400,7 +423,11 @@ function buildAll(input) {
     }
   }
   const persons = {};
-  for (const [k, v] of ctx.persons) persons[k] = { name: v.name, full: v.full, by: v.by, dy: v.dy, tree: v.tree, member: v.member };
+  for (const [k, v] of ctx.persons) {
+    persons[k] = { name: v.name, full: v.full, by: v.by, dy: v.dy, tree: v.tree, member: v.member };
+    if (v.nick) persons[k].nick = true;
+    if (v.named) persons[k].named = v.named;
+  }
   return { memories: R.sortMemories(out), persons };
 }
 /** The memories alone, newest first (see buildAll). */
@@ -467,22 +494,91 @@ function tapeStore(dataDir, log, thisYear) {
   function write(id, data) {
     if (!TAPE_ID.test(id || '')) throw new Error('bad tape id');
     const f = path.join(dir, id + '.json');
-    const st = fs.statSync(f);
-    const h = path.join(histRoot, id);
-    fs.mkdirSync(h, { recursive: true, mode: 0o700 });
-    fs.copyFileSync(f, path.join(h, stamp() + '.json'));
-    const old = fs.readdirSync(h).filter(x => x.endsWith('.json')).sort();
-    for (const x of old.slice(0, Math.max(0, old.length - LIMITS.history))) { try { fs.unlinkSync(path.join(h, x)); } catch {} }
-    const tmp = f + '.' + process.pid + '.' + crypto.randomBytes(3).toString('hex') + '.part';
-    try {
-      fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { mode: st.mode & 0o777 });
-      fs.renameSync(tmp, f);
-    } catch (e) { try { fs.unlinkSync(tmp); } catch {} throw e; }
+    fs.statSync(f);   // a tape is only ever rewritten, never made here
+    writeWithHistory(f, path.join(histRoot, id), data);
     cache.delete(id + '.json');
   }
   return { all, dir, raw, write, say, histRoot };
 }
 function stamp() { return new Date().toISOString().replace(/[:.]/g, '-') + '-' + crypto.randomBytes(2).toString('hex'); }
+
+/**
+ * Write a JSON file whole: the file it replaces first copied to histDir/<time>.json (the last
+ * LIMITS.history kept), then the new one written beside it and renamed over it, its permissions
+ * kept (a new file: 0600). Throws when either fails (nothing is changed then).
+ */
+function writeWithHistory(f, histDir, data) {
+  let st = null;
+  try { st = fs.statSync(f); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  if (st) {
+    fs.mkdirSync(histDir, { recursive: true, mode: 0o700 });
+    fs.copyFileSync(f, path.join(histDir, stamp() + '.json'));
+    const old = fs.readdirSync(histDir).filter(x => x.endsWith('.json')).sort();
+    for (const x of old.slice(0, Math.max(0, old.length - LIMITS.history))) { try { fs.unlinkSync(path.join(histDir, x)); } catch {} }
+  } else fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 });
+  const tmp = f + '.' + process.pid + '.' + crypto.randomBytes(3).toString('hex') + '.part';
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { mode: st ? st.mode & 0o777 : 0o600 });
+    fs.renameSync(tmp, f);
+  } catch (e) { try { fs.unlinkSync(tmp); } catch {} throw e; }
+}
+
+// ---------------------------------------------------------------
+// Display names: DATA_DIR/_recuerdos/people.json
+// ---------------------------------------------------------------
+/** A display name for a person, checked: the cleaned name, or null (empty, too long). */
+function checkDisplayName(v) {
+  if (!str(v)) return null;
+  const t = cleanText(v, 1000);
+  return t && t.length <= LIMITS.person ? t : null;
+}
+/** people.json, checked: { names: Map(id -> name), problems: [text] }. */
+function checkNames(d) {
+  const names = new Map(), problems = [];
+  if (!isPlainObject(d)) return { names, problems: ['not a JSON object'] };
+  if (d.v !== undefined && d.v !== 1) return { names, problems: ['format v' + d.v + ' is not read (v 1 is)'] };
+  if (!isPlainObject(d.names)) return { names, problems: ['no names object'] };
+  for (const [k, v] of Object.entries(d.names)) {
+    if (!TREE_REF.test(k) && !MEMBER_ID.test(k)) { problems.push('"' + cleanText(k, 20) + '" is not a tree id (I<digits>) or a roster id (p<12 hex>); ignored'); continue; }
+    const n = checkDisplayName(v);
+    if (!n) { problems.push(k + ': the name is empty, not text or longer than ' + LIMITS.person + ' characters; ignored'); continue; }
+    if (names.size >= LIMITS.names) { problems.push('more than ' + LIMITS.names + ' names; the rest ignored'); break; }
+    names.set(k, n);
+  }
+  return { names, problems };
+}
+function namesStore(dataDir, say) {
+  const file = path.join(dataDir, '_recuerdos', 'people.json');
+  const histDir = path.join(dataDir, '_recuerdos', 'history', '_people');
+  let cache = null;   // { mtimeMs, size, names }
+  /** The names (a Map), read again when the file changes; none when there is no file. */
+  function get() {
+    let st;
+    try { st = fs.statSync(file); } catch { cache = null; return new Map(); }
+    if (!cache || cache.mtimeMs !== st.mtimeMs || cache.size !== st.size) {
+      const d = readJson(file);
+      const r = d === null ? { names: new Map(), problems: ['not readable JSON'] } : checkNames(d);
+      for (const p of r.problems) say('people.json: ' + p);
+      cache = { mtimeMs: st.mtimeMs, size: st.size, names: r.names };
+    }
+    return cache.names;
+  }
+  /**
+   * Set (or with '' remove) one person's display name; `drop`: other keys of the same person
+   * (a member tied to that tree person) taken away. Throws when the file cannot be written.
+   */
+  function set(id, name, drop) {
+    const d = readJson(file);
+    const cur = isPlainObject(d) && isPlainObject(d.names) ? d.names : {};
+    const out = {};
+    // what was there (checked or not) stays as it was; only this one changes
+    for (const [k, v] of Object.entries(cur)) if (k !== id && !(drop || []).includes(k)) out[k] = v;
+    if (name) out[id] = name;
+    writeWithHistory(file, histDir, Object.assign({}, isPlainObject(d) ? d : {}, { v: 1, names: out }));
+    cache = null;
+  }
+  return { get, set, file, histDir };
+}
 
 // ---------------------------------------------------------------
 // Suggestions: one small file each, open or archived
@@ -587,6 +683,7 @@ function create(deps) {
   const thisYear = () => Number(N.localDay(TZ, now()).slice(0, 4));
   const tapes = tapeStore(dataDir, log, thisYear);
   const suggestions = suggestionStore(dataDir);
+  const names = namesStore(dataDir, tapes.say);
   const clipsDir = path.join(dataDir, '_recuerdos', 'clips');
   const postersDir = path.join(dataDir, '_recuerdos', 'posters');
   const albumsDir = path.join(dataDir, '_albumes', 'albums');
@@ -607,7 +704,7 @@ function create(deps) {
     const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[a.cover.type];
     return ext && isFile(path.join(coversDir, a.cover.id + '.' + ext)) ? '/api/family/albumes/covers/' + a.cover.id : null;
   }
-  function context() { return peopleContext(deps.roster(), person, tapes.say); }
+  function context() { return peopleContext(deps.roster(), person, tapes.say, names.get()); }
   // all: every store whether its app is on or not (for Actividad's titles)
   function build(all) {
     const on = (id) => all || deps.enabled(id);
@@ -616,7 +713,7 @@ function create(deps) {
       albums: on('albumes') ? albums() : [],
       songs: on('cancionero') ? songs() : [],
       roster: deps.roster(),
-      person, say: tapes.say,
+      person, say: tapes.say, names: names.get(),
       hasPoster: (name) => isFile(path.join(postersDir, name)),
       hasCover: coverOf
     });
@@ -959,7 +1056,7 @@ function create(deps) {
     me = me || {};
     const reads = method === 'GET' || method === 'HEAD';
     // only these read a body (and only when the person may): anything else's is drained here
-    const writes = (n === 1 && a === 'suggestions' && method === 'POST') || (n === 2 && a === 'moments' && method === 'PUT' && me.isAdmin);
+    const writes = (n === 1 && a === 'suggestions' && method === 'POST') || (n === 2 && (a === 'moments' || a === 'names') && method === 'PUT' && me.isAdmin);
     if (!reads && !writes) req.resume();
     if (n === 0) {
       if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
@@ -1044,10 +1141,40 @@ function create(deps) {
       const out = editMoment(name, r.body, me);
       return send(res, out.status, out.body);
     }
+    // an admin's display name for a person (people.json)
+    if (a === 'names' && n === 2) {
+      if (!me.isAdmin) return send(res, 404, { error: 'not found' });
+      if (method !== 'PUT') return send(res, 405, { error: 'method not allowed' });
+      const r = await body(req);
+      if (r.error) return send(res, r.error, { error: 'bad request' });
+      const out = rename(name, r.body, me);
+      return send(res, out.status, out.body);
+    }
     return send(res, 404, { error: 'not found' });
+  }
+
+  /** PUT names/<tree id | roster id> { name }: '' takes the display name away. */
+  function rename(id, b, me) {
+    id = String(id || '');
+    if (!TREE_REF.test(id) && !MEMBER_ID.test(id)) return { status: 404, body: { error: 'not found' } };
+    const ctx = context();
+    const info = TREE_REF.test(id) ? ctx.ofTree(id) : ctx.byId.has(id) ? ctx.ofMember(id) : null;
+    if (!info) return { status: 404, body: { error: 'no such person' } };
+    if (!isPlainObject(b) || !str(b.name)) return { status: 400, body: { error: 'name: text expected' } };
+    const raw = cleanText(b.name, 1000);
+    const n = raw ? checkDisplayName(raw) : '';
+    if (n === null) return { status: 400, body: { error: 'name: at most ' + LIMITS.person + ' characters' } };
+    // one name a person: on a tree person, the one of the member tied to them goes
+    try { names.set(id, n, info.tree === id && info.member ? [info.member] : []); } catch (e) {
+      log('[family] recuerdos: people.json could not be written: ' + (e && e.code || e));
+      return { status: 500, body: { error: 'the names file could not be written' } };
+    }
+    log('[family] recuerdos: display name of ' + id + (n ? ' set' : ' removed') + ' by ' + me.id);
+    const now2 = TREE_REF.test(id) ? context().ofTree(id) : context().ofMember(id);
+    return { status: 200, body: { ok: true, key: now2.key, name: now2.name, named: now2.named || null, nick: !!now2.nick } };
   }
 
   return { handle, today, memories, titles, personName };
 }
 
-module.exports = { create, buildMemories, buildAll, checkTape, checkDate, checkPerson, peopleContext, googleLink, titleLead, serveFile, TZ, LIMITS, CLIP, POSTER };
+module.exports = { create, buildMemories, buildAll, checkTape, checkDate, checkPerson, checkNames, checkDisplayName, peopleContext, googleLink, titleLead, serveFile, TZ, LIMITS, CLIP, POSTER };

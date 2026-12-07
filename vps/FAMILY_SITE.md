@@ -219,6 +219,8 @@ before (port 3333, `../data`, tailnet only).
   _recuerdos/posters/<name>.jpg      their still pictures
   _recuerdos/suggestions/<id>.json   the family's suggestions waiting for review; archive/: the reviewed ones
   _recuerdos/history/<tape id>/      the tape file before each edit or approval (the last 30)
+  _recuerdos/people.json             display names for people whose tree name is wrong or too long (optional)
+  _recuerdos/history/_people/        people.json before each admin's change (the last 30)
   _activity/<YYYY-MM-DD>.jsonl   what was opened that Pacific day, one event a line (see "Actividad"); kept ~400 days
   _household/           the shared tree (family_tree*.json) and files/ (photos, recordings)
   p<id>/                each person's own app data
@@ -752,7 +754,8 @@ summary, place, people, tags, cover, open }`:
   is not in the tree (a member tied to a tree person is `t:`), and absent
   for a name nobody has linked yet (free text). `name` is what the page
   shows: for a linked person the member's nickname (set by an admin on the
-  roster) if they have one, else the tree's given names and first surname
+  roster) if they have one, else a display name from `people.json` (see
+  "Display names" below), else the tree's given names and first surname
   ("Fernando José Ejemplo" for Fernando José / Ejemplo Prueba: short enough
   for a phone's chips, and the given names are what tell three Fernandos
   apart; a surname that starts with "de", "del", "de la"… keeps it), else
@@ -854,6 +857,32 @@ year ("hace N años"; an approximate date or one without a day does not
 count), else of this month in a past year ("Un mes como este"), else one
 picked for the day (the same all day for everyone). 29 February counts on
 the 28th in other years. It links to `recuerdos.html#<id>`.
+
+**Display names.** The tree comes from a GEDCOM export, and some of its
+names are wrong or too long for the page (a grandfather recorded with a
+first given name nobody ever called him by). An optional file says how
+someone is shown in Recuerdos:
+
+```json
+{ "v": 1, "names": { "I6": "Fernando Ejemplo", "p0123456789ab": "Tía Ana" } }
+```
+
+`DATA_DIR/_recuerdos/people.json`: keys a tree id (`I` and 1–7 digits) or
+a roster id (`p` + 12 hex); values text of at most 60 characters. A bad
+key, an empty or longer name, or a bad file is ignored and logged once;
+read again when the file changes (no restart). A name under a member's id
+also counts for the tree person they are tied to (the tree id's wins).
+What shows: the roster nickname > this name > the tree's short name (or
+the roster name). With a name here, the person's page does not repeat the
+tree's whole name under it. Admins change it from the person's page
+("Cambiar nombre": the name, the tree's as a hint, "Volver al nombre del
+árbol" to take it away; a note when a nickname shows first) — `PUT
+/api/family/recuerdos/names/<tree id | roster id>` `{ "name": "…" }` (`""`
+removes it; a 404 for anyone but an admin, or for someone not there; a
+400 over 60 characters). The file is written as a tape is (below): the
+old one first copied to `DATA_DIR/_recuerdos/history/_people/<time>.json`
+(the last 30), the new one renamed over it, its permissions kept (a new
+file: 0600); the other entries are kept as they were.
 
 **Person pages.** `recuerdos.html?persona=t:I1` (or `m:p…`): a header
 (the name, the tree's whole name when it differs, birth–death years when

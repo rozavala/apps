@@ -179,6 +179,53 @@ test.describe('Recuerdos: people, suggestions, the admins\' review', () => {
     await expect(page.locator('.rc-card')).toHaveCount(4);
   });
 
+  test('a display name: by hand in people.json, or an admin\'s "Cambiar nombre" on the person\'s page; a nickname still first', async ({ page }) => {
+    S = await site();
+    await page.setViewportSize({ width: 1000, height: 900 });
+    // the tree's name is wrong for Rosa: the family's file says how she is called
+    fs.writeFileSync(path.join(S.dataDir, '_recuerdos', 'people.json'), JSON.stringify({ v: 1, names: { I4: 'Abuela Rosa' } }));
+    await S.open(page, ANA, '/recuerdos.html?persona=t:I4');
+    await expect(page.locator('.rc-phero h1')).toHaveText('Abuela Rosa');
+    await expect(page.locator('.rc-phero .rc-full')).toHaveCount(0);   // the tree's name is not repeated under it
+    await expect(page.locator('.rc-card', { hasText: 'Asado' }).locator('a.rc-chip').nth(1)).toHaveText('Abuela Rosa');
+    await expect(page.getByRole('button', { name: 'Cambiar nombre' })).toHaveCount(0);   // admins only
+    // an admin changes another one from the page
+    const admin = await page.context().newPage();
+    await admin.setViewportSize({ width: 1000, height: 900 });
+    await S.open(admin, ADMIN, '/recuerdos.html?persona=t:I1');
+    await expect(admin.locator('.rc-phero h1')).toHaveText('Fernando José Ejemplo');
+    await admin.getByRole('button', { name: 'Cambiar nombre' }).click();
+    const box = admin.locator('.rc-rbox');
+    const input = box.getByLabel('Nombre que se muestra en Recuerdos');
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue('Fernando José Ejemplo');
+    await expect(input).toHaveAttribute('maxlength', '60');
+    await expect(box.locator('.rc-rhint')).toContainText('En el árbol: Fernando José Ejemplo Prueba');
+    await input.fill('Fernando Ejemplo');
+    await shot(admin, 'recuerdos-cambiar-nombre.png', false);
+    await input.press('Enter');
+    await expect(admin.locator('.rc-phero h1')).toHaveText('Fernando Ejemplo');
+    await expect(box).toHaveCount(0);
+    await expect(admin.getByRole('button', { name: 'Cambiar nombre' })).toBeFocused();
+    await expect(admin).toHaveTitle('Fernando Ejemplo · Recuerdos');
+    await expect(admin.locator('.rc-card', { hasText: 'Asado' }).locator('a.rc-chip').first()).toHaveText('Fernando Ejemplo');
+    await expect(admin.getByLabel('Persona').locator('option:checked')).toHaveText('Fernando Ejemplo (2)');
+    expect(JSON.parse(fs.readFileSync(path.join(S.dataDir, '_recuerdos', 'people.json'), 'utf8'))).toEqual({ v: 1, names: { I4: 'Abuela Rosa', I1: 'Fernando Ejemplo' } });
+    expect(fs.readdirSync(path.join(S.dataDir, '_recuerdos', 'history', '_people'))).toHaveLength(1);
+    // back to the tree's name
+    await admin.getByRole('button', { name: 'Cambiar nombre' }).click();
+    await admin.getByRole('button', { name: 'Volver al nombre del árbol' }).click();
+    await expect(admin.locator('.rc-phero h1')).toHaveText('Fernando José Ejemplo');
+    await expect(admin.locator('.rc-phero .rc-full')).toHaveText('Fernando José Ejemplo Prueba');
+    // someone with a nickname on the roster: the nickname shows first, and the admin is told
+    await admin.goto('/recuerdos.html?persona=t:I2');
+    await admin.getByRole('button', { name: 'Cambiar nombre' }).click();
+    await expect(admin.locator('.rc-rnick')).toContainText('el apodo se ve primero');
+    await admin.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(admin.locator('.rc-rbox')).toHaveCount(0);
+    await admin.close();
+  });
+
   test('a person\'s page without Árbol, and one nobody is', async ({ page }) => {
     S = await site({ arbol: false });
     await page.setViewportSize({ width: 1000, height: 900 });
@@ -348,7 +395,7 @@ test.describe('Recuerdos: people, suggestions, the admins\' review', () => {
     await S.open(page, ADMIN, '/recuerdos.html?persona=t:I1');
     await expect(page.locator('.rc-phero h1')).toHaveText('Fernando José Ejemplo');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-    for (const sel of ['.rc-totree', '.rc-allback a', '.rc-sugs', '#rc-person']) {
+    for (const sel of ['.rc-totree', '.rc-allback a', '.rc-sugs', '.rc-rename', '#rc-person']) {
       const h = await page.locator(sel).first().evaluate(e => e.getBoundingClientRect().height);
       expect(h, sel).toBeGreaterThanOrEqual(40);
     }

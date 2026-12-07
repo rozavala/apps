@@ -202,6 +202,15 @@ html.rc-noscroll, html.rc-noscroll body { overflow: hidden; }
 .rc-years { font-weight: 800; color: var(--rc-red) !important; font-size: 1.05rem; }
 .rc-totree { margin-top: 4px; }
 .rc-wrap .rc-totree, .rc-wrap .rc-totree:hover { background: #fff; color: #2C6B41; border-color: #CFE0CF; }
+.rc-rename { min-height: 44px; gap: 6px; padding: 0; border: 0; background: none; font: 800 .95rem var(--font-body); color: var(--rc-red); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.rc-rename svg { width: 18px; height: 18px; }
+.rc-rbox { margin: 10px 0 4px; padding: 12px; border-radius: 12px; background: #fff; border: 1px solid #EBD5C2; max-width: 520px; }
+.rc-rbox .rc-lbl { margin-top: 0; }
+.rc-rbox .fam-input { min-height: 48px; font-size: 1rem; width: 100%; }
+.rc-rbox .fam-input:focus { border-color: var(--rc-rust); box-shadow: 0 0 0 3px rgba(122,59,38,.16); }
+.rc-rhint { margin: 6px 0 0 !important; overflow-wrap: anywhere; }
+.rc-rrow { margin-top: 10px; flex-wrap: wrap; gap: 8px; }
+.rc-rrow .fam-btn { min-height: 44px; }
 
 /* ---------- "¿Nos ayudas?" and the forms on the sheet ---------- */
 .rc-help { margin: 18px 0 6px; padding: 14px; border-radius: 14px; background: #FBF1E6; border: 1px solid #EBD5C2; }

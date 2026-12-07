@@ -52,7 +52,8 @@
     view: 'list', queue: null, qmsg: null, qbusy: null,
     open: null, fromPage: false, back: null,
     help: null,   // the "¿Nos ayudas?" panel on the open sheet
-    edit: null    // an admin editing the open moment
+    edit: null,   // an admin editing the open moment
+    rename: null  // an admin changing a person's display name: { key, value, busy, err }
   };
 
   // ---------------------------------------------------------------
@@ -284,12 +285,50 @@
     }
     var tree = p.tree && S.sources.arbol ? '<a class="fam-btn small ghost rc-totree" href="arbol-familiar.html?person=' + encodeURIComponent(p.tree) + '">' + A.icon.tree + '<span>' + esc(T('Ver en el Árbol', 'See in the family tree')) + '</span></a>' : '';
     var y = years(p);
-    return '<section class="rc-hero rc-phero"><span class="rc-avatar" aria-hidden="true">' + esc(initials(p.full || p.name)) + '</span><div>' + back +
+    // a name an admin chose replaces the tree's (it was wrong or too long): the tree's is not repeated under it
+    var showFull = p.full && !p.named && E.fold(p.full) !== E.fold(p.name);
+    return '<section class="rc-hero rc-phero"><span class="rc-avatar" aria-hidden="true">' + esc(initials(showFull ? p.full : p.name)) + '</span><div>' + back +
       '<h1 id="rc-pname">' + esc(p.name) + '</h1>' +
-      (p.full && E.fold(p.full) !== E.fold(p.name) ? '<p class="rc-full">' + esc(p.full) + '</p>' : '') +
+      (showFull ? '<p class="rc-full">' + esc(p.full) + '</p>' : '') +
       (y ? '<p class="rc-years">' + esc(y) + '</p>' : '') +
       '<p class="rc-small">' + esc(n ? plural(n, T('recuerdo', 'memory'), T('recuerdos', 'memories')) : T('Todavía sin recuerdos', 'No memories yet')) + '</p>' +
-      (tree ? '<p class="rc-add">' + tree + '</p>' : '') + adminEntry() + '</div></section>';
+      (tree ? '<p class="rc-add">' + tree + '</p>' : '') + renameHtml(key, p) + adminEntry() + '</div></section>';
+  }
+  // an admin's display name for this person (for a tree name that is wrong or too long)
+  function renameHtml(key, p) {
+    if (!isAdmin()) return '';
+    var X = S.rename && S.rename.key === key ? S.rename : null;
+    if (!X) {
+      return '<p class="rc-add"><button type="button" class="rc-plain rc-rename" data-act="rename">' + A.icon.edit + '<span>' + esc(T('Cambiar nombre', 'Change name')) + '</span></button></p>';
+    }
+    var src = p.tree ? T('En el árbol: ', 'In the family tree: ') : T('En la lista de la familia: ', 'On the family roster: ');
+    return '<form class="rc-rbox" data-act="rsave" novalidate>' +
+      '<label class="rc-lbl" for="rc-rname">' + esc(T('Nombre que se muestra en Recuerdos', 'Name shown in Memories')) + '</label>' +
+      '<div class="rc-hrow"><input id="rc-rname" class="fam-input" type="text" maxlength="60" value="' + esc(X.value) + '" autocomplete="off"></div>' +
+      '<p class="rc-small rc-rhint">' + esc(src + (p.full || '?')) + '. ' + esc(T('Vacío: el nombre del árbol, corto.', 'Empty: the tree\'s name, short.')) + '</p>' +
+      (p.nick ? '<p class="fam-msg rc-rnick">' + esc(T('Tiene apodo en la lista de la familia, y el apodo se ve primero (Inicio → Ajustes → Miembros).', 'They have a nickname on the family roster, and the nickname shows first (Home → Settings → Members).')) + '</p>' : '') +
+      (X.err ? '<p class="fam-msg err" role="alert">' + esc(X.err) + '</p>' : '') +
+      '<div class="fam-row rc-rrow"><button type="submit" class="fam-btn small"' + (X.busy ? ' disabled' : '') + '>' + esc(X.busy ? T('Guardando…', 'Saving…') : T('Guardar', 'Save')) + '</button>' +
+      (p.named ? '<button type="button" class="fam-btn small ghost" data-act="rclear"' + (X.busy ? ' disabled' : '') + '>' + esc(T('Volver al nombre del árbol', 'Back to the tree\'s name')) + '</button>' : '') +
+      '<button type="button" class="fam-btn small ghost" data-act="rcancel">' + esc(T('Cancelar', 'Cancel')) + '</button></div></form>';
+  }
+  function saveName(value) {
+    var X = S.rename;
+    if (!X || X.busy) return;
+    var key = X.key, id = key.slice(2);
+    value = String(value || '').replace(/\s+/g, ' ').trim();
+    if (value.length > 60) { X.err = T('Como máximo 60 letras.', 'At most 60 characters.'); renderAll(); return; }
+    X.value = value; X.busy = 1; X.err = null; renderAll();
+    api('PUT', BASE + '/names/' + encodeURIComponent(id), { name: value }).then(function (d) {
+      S.rename = null;
+      api('GET', BASE).then(function (r) {
+        take(r); renderAll();
+        var b = root.querySelector('.rc-rename'); if (b) b.focus();
+      }, function () { if (S.persons[key] && d && d.name) S.persons[key].name = d.name; renderAll(); });
+    }, function (e) {
+      X.busy = 0; X.err = T('No se pudo guardar: ', 'It could not be saved: ') + (e && e.message || ''); renderAll();
+      var i = document.getElementById('rc-rname'); if (i) i.focus();
+    });
   }
   function pageHtml() {
     if (S.view === 'queue') return top() + queueHtml();
@@ -338,6 +377,7 @@
   /** Go to a person's page (or back to everyone, key ''): the other filters cleared, a new step in history. */
   function goPerson(key, replace) {
     S.f = { q: '', kind: '', person: key || '', place: '', tag: '' };
+    S.rename = null;
     S.view = 'list';
     var url = location.pathname + E.writeQuery(S.f);
     if (replace) history.replaceState(history.state, '', url); else history.pushState({ rc: 1 }, '', url);
@@ -971,6 +1011,16 @@
     if (a === 'lang') return setLang(el.getAttribute('data-lang'));
     if (a === 'reload') return location.reload();
     if (a === 'everyone') { if (!plain) return; ev.preventDefault(); goPerson(''); return; }
+    if (a === 'rename') {
+      var rp = S.persons[S.f.person];
+      if (!rp) return;
+      S.rename = { key: S.f.person, value: rp.named || rp.name, busy: 0, err: null };
+      renderAll();
+      var ri = document.getElementById('rc-rname'); if (ri) { ri.focus(); ri.select(); }
+      return;
+    }
+    if (a === 'rcancel') { S.rename = null; renderAll(); var rb = root.querySelector('.rc-rename'); if (rb) rb.focus(); return; }
+    if (a === 'rclear') return saveName('');
     if (a === 'queue') { if (!plain) return; ev.preventDefault(); goQueue(); return; }
     if (a === 'sapprove') return act(el.getAttribute('data-sid'), 'approve');
     if (a === 'sdismiss') return act(el.getAttribute('data-sid'), 'dismiss');
@@ -1013,6 +1063,13 @@
       if (sec) { sec.scrollIntoView({ block: 'start' }); var hd = sec.querySelector('h3'); if (hd) { hd.setAttribute('tabindex', '-1'); hd.focus({ preventScroll: true }); } }
       t.value = '';
     }
+  });
+  root.addEventListener('submit', function (ev) {
+    var f = ev.target;
+    if (!f || f.getAttribute('data-act') !== 'rsave') return;
+    ev.preventDefault();
+    var i = document.getElementById('rc-rname');
+    saveName(i ? i.value : '');
   });
   root.addEventListener('keydown', function (ev) {
     if (ev.key === 'Enter' && ev.target && ev.target.id === 'rc-q') { ev.preventDefault(); clearTimeout(qTimer); update(); ev.target.blur(); }

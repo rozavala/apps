@@ -150,12 +150,52 @@ test('linked people: who they are and the name they show; unknown links shown as
   expect(out.memories.find(m => m.id === 'a-paseo').people).toEqual([{ key: 't:I2', name: 'Feña', unsure: false }, { key: 'm:p00000000000b', name: 'Hugo Muestra', unsure: false }]);
   // who everyone linked is, for the person pages
   expect(out.persons['t:I1']).toEqual({ name: 'Fernando José Ejemplo', full: 'Fernando José Ejemplo Prueba', by: 1931, dy: 2010, tree: 'I1', member: null });
-  expect(out.persons['t:I2']).toEqual({ name: 'Feña', full: 'Fernando Andrés Ejemplo Muestra', by: 1958, dy: null, tree: 'I2', member: 'p00000000000a' });
+  expect(out.persons['t:I2']).toEqual({ name: 'Feña', full: 'Fernando Andrés Ejemplo Muestra', by: 1958, dy: null, tree: 'I2', member: 'p00000000000a', nick: true });
   expect(out.persons['m:p00000000000b']).toEqual({ name: 'Hugo Muestra', full: 'Hugo Muestra', by: null, dy: null, tree: null, member: 'p00000000000b' });
   expect(Object.keys(out.persons).sort()).toEqual(['m:p00000000000b', 't:I1', 't:I2', 't:I4']);
   // without a tree, tree links read as names; the member stays linked by the roster
   const bare = RC.buildAll({ tapes: [tape], roster, person: () => null, say: () => {} }).memories[0].people;
   expect(bare.slice(0, 4)).toEqual([{ name: 'el Tata', unsure: false }, { name: 'Fernando chico', unsure: true }, { key: 'm:p00000000000b', name: 'Hugo Muestra', unsure: false }, { key: 'm:p00000000000c', name: 'Rosa Muestra', unsure: false }]);
+});
+
+test('display names (people.json): checked; the roster nickname first, then this name, then the tree\'s short name', () => {
+  const C = RC.checkNames;
+  expect(C({ v: 1, names: { I1: '  Fernando   Ejemplo ', p0123456789ab: 'Tía Ana' } })).toEqual({ names: new Map([['I1', 'Fernando Ejemplo'], ['p0123456789ab', 'Tía Ana']]), problems: [] });
+  const bad = C({ names: { T1: 'Uno', I12345678: 'Dos', I2: 'x'.repeat(61), I3: '', I4: 42, I5: 'y'.repeat(60) } });
+  expect([...bad.names.keys()]).toEqual(['I5']);
+  expect(bad.problems).toEqual([
+    '"T1" is not a tree id (I<digits>) or a roster id (p<12 hex>); ignored',
+    '"I12345678" is not a tree id (I<digits>) or a roster id (p<12 hex>); ignored',
+    'I2: the name is empty, not text or longer than 60 characters; ignored',
+    'I3: the name is empty, not text or longer than 60 characters; ignored',
+    'I4: the name is empty, not text or longer than 60 characters; ignored'
+  ]);
+  expect(C({ v: 2, names: { I1: 'A' } }).problems).toEqual(['format v2 is not read (v 1 is)']);
+  expect(C([]).problems).toEqual(['not a JSON object']);
+  expect(C({ v: 1 }).problems).toEqual(['no names object']);
+
+  const tree = { I1: { name: 'Alfredo Fernando Ejemplo Prueba', short: 'Alfredo Fernando Ejemplo', by: 1931, dy: 2010 }, I2: { name: 'Fernando Andrés Ejemplo Muestra', short: 'Fernando Andrés Ejemplo', by: 1958, dy: null } };
+  const roster = [
+    { id: 'p00000000000a', name: 'Fernando Andrés Ejemplo Muestra', nick: 'Feña', treeId: 'I2' },
+    { id: 'p00000000000b', name: 'Hugo Muestra' },
+    { id: 'p00000000000d', name: 'Rosa Muestra' }
+  ];
+  const tape = RC.checkTape({ v: 1, segments: [{ id: 's1', start: 0, date: { y: 1994 }, people: [
+    { name: 'el Tata', tree: 'I1' }, { name: 'Fer', tree: 'I2' }, { name: 'Hugo', member: 'p00000000000b' }, { name: 'Rosa', member: 'p00000000000d' }
+  ] }] }, 'c1', 2026).tape;
+  const names = new Map([['I1', 'Fernando Ejemplo'], ['I2', 'Fernando hijo'], ['p00000000000b', 'Tío Hugo']]);
+  const out = RC.buildAll({ tapes: [tape], roster, person: (id) => tree[id] || null, say: () => {}, names });
+  expect(out.memories[0].people).toEqual([
+    { key: 't:I1', name: 'Fernando Ejemplo', unsure: false },   // the display name over the tree's (wrong) one
+    { key: 't:I2', name: 'Feña', unsure: false },               // a roster nickname wins over it
+    { key: 'm:p00000000000b', name: 'Tío Hugo', unsure: false }, // a roster member's own
+    { key: 'm:p00000000000d', name: 'Rosa Muestra', unsure: false }
+  ]);
+  expect(out.persons['t:I1']).toEqual({ name: 'Fernando Ejemplo', full: 'Alfredo Fernando Ejemplo Prueba', by: 1931, dy: 2010, tree: 'I1', member: null, named: 'Fernando Ejemplo' });
+  expect(out.persons['t:I2']).toMatchObject({ name: 'Feña', nick: true, named: 'Fernando hijo' });
+  // a name kept under the member's id counts for the tree person they are tied to
+  const viaMember = RC.buildAll({ tapes: [tape], roster: [{ id: 'p00000000000a', name: 'F', treeId: 'I2' }], person: (id) => tree[id] || null, say: () => {}, names: new Map([['p00000000000a', 'Fer chico']]) });
+  expect(viaMember.memories[0].people[1]).toEqual({ key: 't:I2', name: 'Fer chico', unsure: false });
 });
 
 // ---------------------------------------------------------------
@@ -481,5 +521,54 @@ test.describe('people, suggestions and edits on the family site', () => {
     expect(S.ls('_recuerdos/videos').filter(f => !f.endsWith('.json'))).toEqual([]);
     fs.unlinkSync(path.join(S.dataDir, '_recuerdos/history'));
     expect((await S.json('PUT', R + '/moments/c1-01', { as: ADMIN, body: { place: 'Otro lugar' } })).status).toBe(200);
+  });
+  test('display names: people.json read again when it changes; an admin sets one (atomic, with a history copy); a nickname still wins', async () => {
+    const names = async () => (await S.json('GET', R, { as: ANA })).body;
+    expect((await names()).persons['t:I1'].name).toBe('Fernando José Ejemplo');
+    // by hand, no restart; bad entries ignored and said once
+    S.put('_recuerdos/people.json', { v: 1, names: { I1: 'Fernando Ejemplo', T9: 'Nadie', I4: 'z'.repeat(61) } });
+    let b = await names();
+    expect(b.persons['t:I1']).toMatchObject({ name: 'Fernando Ejemplo', named: 'Fernando Ejemplo', full: 'Fernando José Ejemplo Prueba' });
+    expect(b.memories.find(x => x.id === 'v-c1-01').people[0]).toEqual({ key: 't:I1', name: 'Fernando Ejemplo', unsure: false });
+    expect(b.persons['t:I4'].name).toBe('Rosa Muestra');
+    await names();
+    expect(S.logs.filter(l => l.includes('people.json: "T9"')).length).toBe(1);
+    expect(S.logs.filter(l => l.includes('people.json: I4: the name is empty, not text or longer than 60')).length).toBe(1);
+    // an admin's change: for anyone else not there
+    for (const as of [ANA, LUIS]) expect((await S.req('PUT', R + '/names/I4', { as, body: { name: 'la Ita' } })).status).toBe(404);
+    expect((await S.json('PUT', R + '/names/I4', { as: ADMIN, body: { name: 'w'.repeat(61) } })).status).toBe(400);
+    expect((await S.json('PUT', R + '/names/I4', { as: ADMIN, body: { name: 42 } })).status).toBe(400);
+    expect((await S.json('PUT', R + '/names/I404', { as: ADMIN, body: { name: 'Alguien' } })).status).toBe(404);
+    expect((await S.json('PUT', R + '/names/X1', { as: ADMIN, body: { name: 'Alguien' } })).status).toBe(404);
+    expect((await S.req('POST', R + '/names/I4', { as: ADMIN, body: { name: 'la Ita' } })).status).toBe(405);
+    fs.chmodSync(path.join(S.dataDir, '_recuerdos/people.json'), 0o640);
+    let r = await S.json('PUT', R + '/names/I4', { as: ADMIN, body: { name: '  Abuela   Rosa ' } });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ ok: true, key: 't:I4', name: 'Abuela Rosa', named: 'Abuela Rosa', nick: false });
+    // the rest of the file kept as it was (even what is not read); the old file in history; no temporary file left
+    expect(S.read('_recuerdos/people.json')).toEqual({ v: 1, names: { I1: 'Fernando Ejemplo', T9: 'Nadie', I4: 'Abuela Rosa' } });
+    expect(fs.statSync(path.join(S.dataDir, '_recuerdos/people.json')).mode & 0o777).toBe(0o640);
+    const hist = S.ls('_recuerdos/history/_people');
+    expect(hist).toHaveLength(1);
+    expect(S.read('_recuerdos/history/_people/' + hist[0]).names.I4).toBe('z'.repeat(61));
+    expect(S.ls('_recuerdos').filter(f => f.endsWith('.part'))).toEqual([]);
+    b = await names();
+    expect(b.persons['t:I4']).toMatchObject({ name: 'Abuela Rosa', named: 'Abuela Rosa' });
+    // a member's nickname still wins (and the admin is told so)
+    r = await S.json('PUT', R + '/names/I2', { as: ADMIN, body: { name: 'Fernando padre' } });
+    expect(r.body).toEqual({ ok: true, key: 't:I2', name: 'Feña', named: 'Fernando padre', nick: true });
+    // a roster member's own; '' takes it away
+    r = await S.json('PUT', R + '/names/' + ids.luis, { as: ADMIN, body: { name: 'Tío Lucho' } });
+    expect(r.body).toMatchObject({ key: 'm:' + ids.luis, name: 'Tío Lucho' });
+    r = await S.json('PUT', R + '/names/I4', { as: ADMIN, body: { name: '' } });
+    expect(r.body).toEqual({ ok: true, key: 't:I4', name: 'Rosa Muestra', named: null, nick: false });
+    expect(S.read('_recuerdos/people.json').names).toEqual({ I1: 'Fernando Ejemplo', T9: 'Nadie', I2: 'Fernando padre', [ids.luis]: 'Tío Lucho' });
+    expect(S.ls('_recuerdos/history/_people')).toHaveLength(4);
+    // a new file (none there): written private
+    fs.unlinkSync(path.join(S.dataDir, '_recuerdos/people.json'));
+    expect((await names()).persons['t:I1'].name).toBe('Fernando José Ejemplo');
+    expect((await S.json('PUT', R + '/names/I1', { as: ADMIN, body: { name: 'Fernando Ejemplo' } })).status).toBe(200);
+    expect(fs.statSync(path.join(S.dataDir, '_recuerdos/people.json')).mode & 0o777).toBe(0o600);
+    expect(S.read('_recuerdos/people.json')).toEqual({ v: 1, names: { I1: 'Fernando Ejemplo' } });
   });
 });
