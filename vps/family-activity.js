@@ -11,6 +11,9 @@
        t  the time (ms since 1970)
        m  the roster id of the person (p + 12 hex digits)
        a  the app: hub, arbol, tenis, navidad, cancionero, albumes, recuerdos
+          (albumes: the albums before they moved into Recuerdos, or while
+          Recuerdos is off; the dashboard counts them under Recuerdos while
+          it is on, see aliased())
        k  what: page (the page was loaded), song, album, person (a person
           in the tree), tab (a Navidad tab), memory (a memory opened in
           Recuerdos), play (a memory's clip played), persona (a person's
@@ -311,14 +314,24 @@ function rangeDays(range, today, first) {
 }
 
 /**
- * The overview. input: { store, range, now, roster: [{ id, name, nick?, signsIn, canSignIn }], title(a, k, i) }
+ * The events as the dashboard counts them: an app that moved into another (alias: { albumes:
+ * 'recuerdos' }) under its new home. Copies: the stored events are kept as they were.
+ */
+function aliased(events, alias) {
+  if (!alias || !Object.keys(alias).length) return events;
+  return events.map(e => alias.hasOwnProperty(e.a) ? Object.assign({}, e, { a: alias[e.a] }) : e);
+}
+
+/**
+ * The overview. input: { store, range, now, roster: [{ id, name, nick?, signsIn, canSignIn }], title(a, k, i),
+ * alias? (see aliased()) }
  */
 function summary(input) {
   const { store, roster } = input;
   const today = dayOf(input.now);
   const r = rangeDays(input.range, today, store.firstDay());
   // a day before the range, so a visit that started there is not cut in two
-  const all = store.read(addDays(r.from, -1), r.to);
+  const all = aliased(store.read(addDays(r.from, -1), r.to), input.alias);
   const visits = deriveVisits(all).filter(v => v.day >= r.from && v.day <= r.to);
   const inRange = [];
   for (const v of visits) for (const e of v.events) inRange.push(e);
@@ -402,12 +415,12 @@ function safeTitle(fn, a, k, i) {
   try { const t = fn ? fn(a, k, i) : null; return typeof t === 'string' && t ? t.slice(0, 120) : null; } catch { return null; }
 }
 
-/** One person's visits in the range, newest first, with what they opened (at most 60 visits). */
+/** One person's visits in the range, newest first, with what they opened (at most 60 visits); alias as in summary(). */
 function personVisits(input) {
   const { store } = input;
   const today = dayOf(input.now);
   const r = rangeDays(input.range, today, store.firstDay());
-  const mine = store.read(addDays(r.from, -1), r.to).filter(e => e.m === input.id);
+  const mine = aliased(store.read(addDays(r.from, -1), r.to).filter(e => e.m === input.id), input.alias);
   const visits = deriveVisits(mine).filter(v => v.day >= r.from && v.day <= r.to);
   return {
     range: input.range, from: r.from, to: r.to, tz: TZ,

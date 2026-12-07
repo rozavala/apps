@@ -3,10 +3,12 @@
 
    apps.rozavala.com/recuerdos.html, a catalog app of the family site (an
    admin turns it on in the hub's settings). The home-video tapes'
-   moments (a short clip each), the albums of Álbumes and the dated
+   moments (a short clip each), the family's photo albums and the dated
    recordings of Canciones y poemas, by event, newest first, grouped by
    decade and year (GET /api/family/recuerdos; vps/family-recuerdos.js
-   builds the list, js/recuerdos-engine.js has the rules).
+   builds the list, js/recuerdos-engine.js has the rules). The albums
+   live here: their data is still vps/family-albums.js's
+   (/api/family/albumes/…), and their form js/albumes-form.js.
 
      - a quick jump to a decade or a year;
      - a search box over the title, the text, the place, the people and
@@ -23,16 +25,25 @@
      - a tap on a card opens it in a sheet: a video plays its clip
        (<video playsinline>, the server gives byte ranges), with the
        moments before and after it on the same tape and the tape in Google
-       Photos ("desde 1:19:40"); an album opens in Google Photos; a
-       recording on its song's page. recuerdos.html#<memory id> opens one
+       Photos ("desde 1:19:40"); an album shows its cover, who was there
+       and its note, with "Abrir el álbum en Google Fotos" (a new tab) and,
+       for whoever added it or an admin, "Editar el álbum" (the cover, the
+       link and the rest; delete; admins: earlier versions); a recording
+       opens on its song's page. recuerdos.html#<memory id> opens one
        (the hub's "Un día como hoy" links there); Back closes it;
+     - "Agregar un álbum" (anyone signed in; recuerdos.html#nuevo-album):
+       paste the album's Google Photos link, the server finds its title
+       and cover, then the date, place, occasions, who was there and a
+       note. The old albumes.html addresses land here (the server sends
+       them on; #/nuevo and #/a/<id>/editar are turned into these);
      - "¿Nos ayudas?" on a sheet: anyone signed in may say who a name
        nobody has confirmed is (searching the tree and the family, or
        typing it), who else was in an album, or leave a short note
        (POST /api/family/recuerdos/suggestions); an admin reviews them;
      - admins: "Sugerencias (N)" (?sugerencias=1), the queue to approve or
-       dismiss, and "Editar este momento" on a video's sheet (title, date,
-       place, summary, tags and people, linked or not).
+       dismiss, "Editar este momento" on a video's sheet (title, date,
+       place, summary, tags and people, linked or not), and at the bottom
+       "Administrar los álbumes" (missing covers, deleted albums).
    A name the data marks " (revisar)" (or unsure: true) shows as the name
    with "por confirmar". Spanish first, English with one tap (saved with
    the person). Light, phone first, big tap targets. Everything from the
@@ -43,8 +54,10 @@
 
   var root = document.getElementById('rc-root');
   if (!root) return;
-  var E = window.RecuerdosEngine, A = window.RecuerdosArt;
+  var E = window.RecuerdosEngine, A = window.RecuerdosArt, AF = window.AlbumesForm;
   var BASE = '/api/family/recuerdos';
+  var ALBUMS = '/api/family/albumes';
+  var NEW_ALBUM = 'nuevo-album';   // the add sheet's # (not a memory id)
 
   var S = {
     me: null, list: null, byId: {}, persons: {}, sources: {}, nsug: 0, err: null, loading: true,
@@ -53,7 +66,13 @@
     open: null, fromPage: false, back: null,
     help: null,   // the "¿Nos ayudas?" panel on the open sheet
     edit: null,   // an admin editing the open moment
-    rename: null  // an admin changing a person's display name: { key, value, busy, err }
+    rename: null, // an admin changing a person's display name: { key, value, busy, err }
+    // the albums as /api/family/albumes gives them (who may edit, the cover's state, the roster for "quiénes estaban")
+    albums: {}, alPeople: [], alPending: [], alPolls: 0,
+    adding: false,   // the "Agregar un álbum" sheet is open
+    amsg: null,      // { id, text }: said on an album's sheet after a save
+    pmsg: null,      // said over the timeline once (an album deleted, restored)
+    editAfter: null  // an old albumes.html#/a/<id>/editar: open that album's editor when it is here
   };
 
   // ---------------------------------------------------------------
@@ -267,7 +286,7 @@
     return '<section class="rc-hero">' + A.logo(76) + '<div><h1>' + esc(T('Recuerdos', 'Memories')) + '</h1>' +
       '<p>' + esc(T('Los videos de la familia, los álbumes de fotos y las grabaciones, en una sola línea del tiempo: de lo más nuevo a lo más antiguo.', 'The family\'s home videos, photo albums and recordings on one timeline, newest first.')) + '</p>' +
       (parts.length ? '<p class="rc-small">' + esc(parts.join(' · ')) + '</p>' : '') +
-      (S.sources.albumes ? '<p class="rc-add"><a class="rc-plain" href="albumes.html#/nuevo">' + A.icon.plus + '<span>' + esc(T('Agregar un álbum', 'Add an album')) + '</span></a></p>' : '') +
+      (S.sources.albumes && AF ? '<p class="rc-add"><a class="rc-plain rc-aladd" href="#' + NEW_ALBUM + '" data-act="aladd">' + A.icon.plus + '<span>' + esc(T('Agregar un álbum', 'Add an album')) + '</span></a></p>' : '') +
       adminEntry() + '</div></section>';
   }
   function initials(name) {
@@ -336,12 +355,14 @@
     var h = top() + (personPage ? personHero() : intro());
     if (!S.list.length) {
       return h + '<section class="fam-sec"><h2 class="fam-h2">' + esc(T('Todavía no hay recuerdos', 'No memories yet')) + '</h2><p class="fam-empty">' +
-        esc(T('Aquí van a aparecer los videos de la familia (cuando estén cargados), los álbumes de Álbumes de fotos y las grabaciones con fecha de Canciones y poemas.', 'The family\'s videos (once they are loaded), the albums of Photo albums and the dated recordings of Songs & poems will show here.')) + '</p></section>';
+        esc(T('Aquí van a aparecer los videos de la familia (cuando estén cargados), los álbumes de fotos que agreguen (arriba: «Agregar un álbum») y las grabaciones con fecha de Canciones y poemas.', 'The family\'s videos (once they are loaded), the photo albums you add (above: "Add an album") and the dated recordings of Songs & poems will show here.')) + '</p></section>' + albumAdmin();
     }
     h += '<div class="rc-bar"><label class="rc-search"><span class="rc-sr">' + esc(T('Buscar', 'Search')) + '</span>' + A.icon.search +
       '<input id="rc-q" type="search" data-act="q" value="' + esc(S.f.q) + '" placeholder="' + esc(T('Buscar: un lugar, una persona, qué pasó…', 'Search: a place, a person, what happened…')) + '" autocomplete="off" enterkeyhint="search"></label></div>' +
       '<div id="rc-filters" class="rc-filters">' + filtersHtml() + '</div>' +
-      '<div id="rc-items">' + itemsHtml() + '</div>';
+      (S.pmsg ? '<p class="fam-msg rc-pmsg" role="status">' + esc(S.pmsg) + '</p>' : '') +
+      '<div id="rc-items">' + itemsHtml() + '</div>' + albumAdmin();
+    S.pmsg = null;
     return h;
   }
   function renderAll() {
@@ -433,7 +454,7 @@
       '<p class="rc-sug-by">' + esc(T('Enviada por ', 'Sent by ') + (s.by && s.by.name || '?') + ' · ' + shortDay(s.at)) + '</p>' +
       (state ? '<p class="rc-sug-state">' + esc(state) + '</p>' : '') +
       (s.state === 'note' && m && m.kind === 'video' ? '<p class="fam-note">' + esc(T('Una nota se aprueba editando el momento: ábrelo y toca «Editar este momento».', 'A note is approved by editing the moment: open it and tap “Edit this moment”.')) + '</p>' : '') +
-      (s.state === 'note' && m && m.kind === 'album' ? '<p class="fam-note">' + esc(T('Un álbum se corrige en Álbumes de fotos.', 'An album is corrected in Photo albums.')) + '</p>' : '') +
+      (s.state === 'note' && m && m.kind === 'album' ? '<p class="fam-note">' + esc(T('Un álbum se corrige en su ficha: ábrelo y toca «Editar el álbum».', 'An album is corrected on its sheet: open it and tap “Edit the album”.')) + '</p>' : '') +
       '<div class="fam-row rc-sug-btns">' + btns + '</div></li>';
   }
   function queueHtml() {
@@ -496,6 +517,8 @@
     sheet.addEventListener('input', sheetInput);
     sheet.addEventListener('change', sheetInput);
     sheet.addEventListener('submit', function (ev) { ev.preventDefault(); });
+    sheet.addEventListener('keydown', function (ev) { if (aform && aform.active()) aform.keydown(ev); });
+    sheet.addEventListener('toggle', function (ev) { var t = ev.target; if (aform && t && t.getAttribute) aform.toggle(t); }, true);
     return sheet;
   }
   // "¿Nos ayudas?": the names nobody has confirmed, who else was in an album, a note
@@ -565,6 +588,7 @@
   }
   function sheetHtml(m) {
     if (S.edit && S.edit.id === m.id) return editHtml(m);
+    if (m.kind === 'album' && aform && aform.active() && aform.id() === albumIdOf(m)) return albumFormSheet();
     var o = m.open || {};
     var h = '<div class="rc-sbox"><div class="rc-shead"><p class="rc-skind">' + kindBadge(m) +
       (m.kind === 'video' && o.tapeTitle ? '<span class="rc-stape">' + esc(o.tapeTitle + (o.count > 1 ? ' · ' + T(o.index + ' de ' + o.count, o.index + ' of ' + o.count) : '')) + '</span>' : '') + '</p>' +
@@ -592,10 +616,13 @@
           '<p class="rc-from">' + esc(o.start > 0 ? T('desde ', 'from ') + E.clock(o.start) : T('desde el comienzo', 'from the start')) + '</p></div>';
       }
       h += '<p class="rc-tapeinfo">' + esc([o.tapeTitle, o.collection, E.clock(o.start) + (o.end !== null && o.end !== undefined ? ' – ' + E.clock(o.end) : '')].filter(Boolean).join(' · ')) + '</p>';
-    } else if (m.kind === 'album' && httpsUrl(o.url)) {
-      h += '<div class="rc-tapebox"><a class="fam-btn rc-gp" href="' + esc(o.url) + '" target="_blank" rel="noopener noreferrer"' +
-        (/^[a-z0-9][a-z0-9_-]{0,39}$/.test(o.album || '') ? ' data-seen="recuerdos:album:' + o.album + '"' : '') + '>' + A.icon.open +
-        '<span>' + esc(T('Abrir el álbum en Google Fotos', 'Open the album in Google Photos')) + '</span></a></div>';
+    } else if (m.kind === 'album') {
+      if (httpsUrl(o.url)) {
+        h += '<div class="rc-tapebox"><a class="fam-btn rc-gp" href="' + esc(o.url) + '" target="_blank" rel="noopener noreferrer"' +
+          (/^[a-z0-9][a-z0-9_-]{0,39}$/.test(o.album || '') ? ' data-seen="recuerdos:album:' + o.album + '"' : '') + '>' + A.icon.open +
+          '<span>' + esc(T('Abrir el álbum en Google Fotos', 'Open the album in Google Photos')) + '</span></a></div>';
+      }
+      h += albumBox(m);
     } else if (m.kind === 'recording' && sameSite(o.href)) {
       h += '<div class="rc-tapebox"><a class="fam-btn rc-gp" href="' + esc(o.href) + '">' + A.icon.recording +
         '<span>' + esc(o.media === 'video' ? T('Ver en Canciones y poemas', 'Watch in Songs & poems') : T('Escuchar en Canciones y poemas', 'Listen in Songs & poems')) + '</span></a></div>';
@@ -607,13 +634,37 @@
     }
     return h + '</div>';
   }
+  // ---- an album: who added it, its link's and cover's state, "Editar el álbum" ----
+  function albumIdOf(m) { var id = m && m.open && m.open.album; return /^[a-z0-9][a-z0-9_-]{0,39}$/.test(id || '') ? id : null; }
+  function albumBox(m) {
+    var al = S.albums[albumIdOf(m)], h = '';
+    if (S.amsg && S.amsg.id === m.id) h += '<p class="fam-msg rc-amsg" role="status">' + A.icon.check + '<span>' + esc(S.amsg.text) + '</span></p>';
+    if (!al) return h;
+    var AA = window.AlbumesArt;
+    if (al.warn === 'private') h += '<p class="al-warn">' + AA.icon.warn + '<span>' + esc(T('Enlace de álbum (no compartido): quizás solo lo vea su dueño.', 'An album link (not a share link): maybe only its owner sees it.')) + '</span></p>';
+    if (!al.cover && al.coverState === 'pending') h += '<p class="rc-small rc-apend">' + esc(T('Buscando la portada…', 'Fetching the cover…')) + '</p>';
+    if (al.canEdit && !al.cover && al.coverState === 'failed') {
+      h += '<p class="al-warn">' + AA.icon.warn + '<span>' + esc(al.coverReason === 'private' || al.coverReason === 'host'
+        ? T('Sin portada: Google no la muestra (¿álbum privado?). Puedes subir una imagen en «Editar el álbum».', 'No cover: Google does not show it (a private album?). You can upload a picture in “Edit the album”.')
+        : T('Sin portada todavía. Puedes subir una imagen en «Editar el álbum».', 'No cover yet. You can upload a picture in “Edit the album”.')) + '</span></p>';
+    }
+    if (al.addedBy) h += '<p class="rc-small rc-aby">' + esc(al.mine ? T('Lo agregaste tú', 'You added it') : T('Lo agregó ', 'Added by ') + AF.shortName(al.addedBy)) + '</p>';
+    if (al.canEdit) h += '<div class="rc-adminbox"><button type="button" class="fam-btn small ghost" data-act="aedit">' + A.icon.edit + '<span>' + esc(T('Editar el álbum', 'Edit the album')) + '</span></button></div>';
+    return h;
+  }
+  // the add sheet, or an album's editor: the form of js/albumes-form.js under the sheet's own head
+  function albumFormSheet() {
+    var isNew = aform.isNew();
+    return '<div class="rc-sbox rc-albox"><div class="rc-shead"><p class="rc-skind">' + (isNew ? A.icon.plus : A.icon.edit) + '<span>' + esc(isNew ? T('Álbum nuevo', 'New album') : T('Editar el álbum', 'Edit the album')) + '</span></p>' +
+      '<button type="button" class="rc-x" data-act="close" aria-label="' + esc(T('Cerrar', 'Close')) + '">' + A.icon.close + '</button></div>' + aform.html() + '</div>';
+  }
   function renderSheet() {
     var m = S.byId[S.open], d = sheetEl();
-    if (!m) return;
+    if (!m && !S.adding) return;
     var old = d.querySelector('video');
     if (old) { try { old.pause(); } catch (e) {} }
     var box = d.querySelector('.rc-sbox'), top = box ? box.scrollTop : 0;
-    d.innerHTML = sheetHtml(m);
+    d.innerHTML = S.adding ? albumFormSheet() : sheetHtml(m);
     var nb = d.querySelector('.rc-sbox'); if (nb && top) nb.scrollTop = top;
     var v = d.querySelector('video');
     if (v) v.addEventListener('play', function () { seen('play', m.id); });
@@ -621,7 +672,8 @@
   /** Open a memory. step: a move to the moment before or after (the address is replaced, not added to). */
   function show(id, step) {
     if (!S.byId[id]) return;
-    if (S.open !== id) { S.help = null; S.edit = null; }
+    if (S.open !== id || S.adding) { S.help = null; S.edit = null; if (aform) aform.stop(); }
+    S.adding = false;
     S.open = id;
     var d = sheetEl();
     renderSheet();
@@ -633,9 +685,24 @@
     var box = d.querySelector('.rc-sbox'); if (box) box.scrollTop = 0;
     seen('memory', id);
   }
+  /** The "Agregar un álbum" sheet (the address has #nuevo-album). */
+  function showAdd() {
+    if (!aform) return;
+    S.open = null; S.help = null; S.edit = null; S.adding = true;
+    aform.startNew();
+    var d = sheetEl();
+    renderSheet();
+    if (!d.open) { if (typeof d.showModal === 'function') d.showModal(); else d.setAttribute('open', ''); }
+    document.documentElement.classList.add('rc-noscroll');
+    var box = d.querySelector('.rc-sbox'); if (box) box.scrollTop = 0;
+    var f = d.querySelector('#al-f-link'); if (f) f.focus();
+    if (!S.alLoaded) loadAlbums();
+  }
   function hide() {
     var d = sheet;
-    S.open = null; S.help = null; S.edit = null;
+    var wasAdding = S.adding;
+    S.open = null; S.help = null; S.edit = null; S.adding = false; S.amsg = null;
+    if (aform) aform.stop();
     if (!d) return;
     var v = d.querySelector('video');
     if (v) { try { v.pause(); } catch (e) {} }
@@ -643,7 +710,7 @@
     d.innerHTML = '';
     document.documentElement.classList.remove('rc-noscroll');
     // back to the card it came from
-    var back = S.back && root.querySelector('a.rc-open[data-id="' + S.back + '"]');
+    var back = wasAdding ? root.querySelector('.rc-aladd') : S.back && root.querySelector('a.rc-open[data-id="' + S.back + '"]');
     if (back) back.focus({ preventScroll: false });
   }
   // the close button, Escape, the backdrop: back in history when a card opened it here, else the address loses its #
@@ -654,7 +721,8 @@
   }
   function fromHash() {
     var id = decodeURIComponent(location.hash.replace(/^#/, ''));
-    if (id && E.MEMORY_ID.test(id) && S.byId[id]) { if (S.open !== id) show(id); return; }
+    if (id === NEW_ALBUM && aform && S.sources.albumes) { if (!S.adding) showAdd(); return; }
+    if (id && E.MEMORY_ID.test(id) && S.byId[id]) { if (S.open !== id || S.adding) show(id); editAfter(); return; }
     if (id && E.MEMORY_ID.test(id) && S.list) {
       // a link to a memory that is not here (any more): said once, the address cleaned
       history.replaceState(history.state, '', location.pathname + location.search);
@@ -662,7 +730,7 @@
       if (it) it.insertAdjacentHTML('beforebegin', '<p class="fam-msg err rc-gone" role="alert">' + esc(T('Ese recuerdo ya no está.', 'That memory is not here any more.')) + '</p>');
     }
     S.fromPage = false;
-    if (S.open) hide();
+    if (S.open || S.adding) hide();
   }
 
   // ---- "¿Nos ayudas?" ----
@@ -723,6 +791,11 @@
   function sheetInput(ev) {
     var t = ev.target;
     if (!t || !t.getAttribute) return;
+    // the album form (js/albumes-form.js)
+    if (aform && aform.active() && (t.hasAttribute('data-alf') || t.getAttribute('data-al') === 'upload')) {
+      if (ev.type === 'input') aform.input(t); else aform.change(t);
+      return;
+    }
     var h = t.getAttribute('data-h');
     if (h && S.help) {
       var H = S.help;
@@ -742,6 +815,8 @@
   }
   function sheetClick(ev) {
     if (ev.target === sheet) { close(); return; }   // the backdrop
+    var fel = ev.target.closest ? ev.target.closest('[data-al]') : null;
+    if (fel && aform && fel.tagName !== 'INPUT' && aform.click(fel)) return;
     var link = ev.target.closest ? ev.target.closest('a[data-persona]') : null;
     if (link && !(ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button)) {
       // a person on the sheet: their page, in place of the sheet (Back goes to where the sheet was opened from)
@@ -776,6 +851,15 @@
       var extra = { name: S.help.name, who: { text: t } };
       if (S.help.key) extra.key = S.help.key;
       sendHelp('person', extra);
+      return;
+    }
+    if (a === 'aedit' && m.kind === 'album') {
+      var al = S.albums[albumIdOf(m)];
+      if (!al || !al.canEdit || !aform) return;
+      S.help = null; S.amsg = null;
+      aform.startEdit(al); renderSheet();
+      var hd = sheet.querySelector('#rc-st'); if (hd) hd.focus();
+      var sb = sheet.querySelector('.rc-sbox'); if (sb) sb.scrollTop = 0;
       return;
     }
     // ---- the admin's editor ----
@@ -1005,9 +1089,20 @@
       show(cid);
       return;
     }
+    var fel = ev.target.closest ? ev.target.closest('[data-al]') : null;
+    if (fel && aadm && root.contains(fel) && aadm.click(fel)) return;
     var el = ev.target.closest ? ev.target.closest('[data-act]') : null;
     if (!el || !root.contains(el) || el.tagName === 'SELECT' || el.tagName === 'INPUT') return;
     var a = el.getAttribute('data-act'), v = el.getAttribute('data-v');
+    if (a === 'aladd') {
+      // the add sheet, with its own # so Back closes it
+      if (!plain) return;
+      ev.preventDefault();
+      S.back = null; S.fromPage = true;
+      history.pushState({ rc: 1 }, '', location.pathname + location.search + '#' + NEW_ALBUM);
+      showAdd();
+      return;
+    }
     if (a === 'lang') return setLang(el.getAttribute('data-lang'));
     if (a === 'reload') return location.reload();
     if (a === 'everyone') { if (!plain) return; ev.preventDefault(); goPerson(''); return; }
@@ -1064,6 +1159,7 @@
       t.value = '';
     }
   });
+  root.addEventListener('toggle', function (ev) { var t = ev.target; if (aadm && t && t.getAttribute) aadm.toggle(t); }, true);
   root.addEventListener('submit', function (ev) {
     var f = ev.target;
     if (!f || f.getAttribute('data-act') !== 'rsave') return;
@@ -1080,7 +1176,7 @@
     var same = view === S.view && ['q', 'kind', 'person', 'place', 'tag'].every(function (k) { return String(f[k] || '') === String(S.f[k] || ''); });
     if (!same && S.list) {
       S.f = f; S.view = view;
-      if (S.open) hide();
+      if (S.open || S.adding) hide();
       renderAll();
       if (view === 'queue') loadQueue();
     }
@@ -1099,13 +1195,135 @@
     if (typeof d.suggestions === 'number') S.nsug = d.suggestions;
   }
   function load() {
+    oldAlbumAddress();
+    // the albums' own view (who may edit, covers on their way) comes alongside; asking for it also
+    // starts fetching the covers of albums written by hand
+    var albums = AF ? loadAlbums() : null;
     api('GET', BASE).then(function (d) {
       S.loading = false;
       take(d);
+      if (albums) syncCovers(true);
       renderAll();
       if (S.view === 'queue') loadQueue();
       fromHash();
     }, function () { S.loading = false; S.err = 1; renderAll(); });
+  }
+
+  // ---------------------------------------------------------------
+  // The albums (vps/family-albums.js; the form: js/albumes-form.js)
+  // ---------------------------------------------------------------
+  var aform = AF && AF.create({
+    T: T, esc: esc, lang: lang, heading: 'h2', headingId: 'rc-st',
+    root: function () { return sheet; }, render: function () { renderSheet(); },
+    people: function () { return S.alPeople; }, isAdmin: isAdmin,
+    onSaved: function (album, isNew, text) {
+      var id = 'a-' + (album && album.id);
+      reloadAll().then(function () {
+        if (!S.byId[id]) { close(); renderAll(); return; }
+        S.amsg = { id: id, text: text };
+        if (isNew) {
+          // the new album's sheet, in place of the add sheet (the same step in history)
+          S.adding = false;
+          renderAll();
+          S.back = id;
+          history.replaceState(history.state, '', location.pathname + location.search + '#' + id);
+          show(id);
+        } else {
+          renderAll();   // the timeline (its card changed) and the sheet
+          var b = sheet && sheet.querySelector('[data-act="aedit"]'); if (b) b.focus();
+        }
+      });
+    },
+    onDeleted: function (id, text) {
+      close();
+      S.pmsg = text;
+      reloadAll().then(function () { renderAll(); });
+    },
+    onCancel: function () {
+      if (S.adding) { close(); return; }
+      renderSheet();
+      var b = sheet && sheet.querySelector('[data-act="aedit"]'); if (b) b.focus();
+    },
+    onAlbum: function (album) { if (album && album.id) { S.albums[album.id] = album; syncCovers(); } }
+  });
+  var aadm = AF && AF.admin({
+    T: T, esc: esc, lang: lang, render: function () { renderAll(); },
+    onPending: function (ids) { S.alPending = ids; S.alPolls = 0; pollAlbums(); },
+    onRestored: function (album, text) { S.pmsg = text; reloadAll().then(function () { renderAll(); }); }
+  });
+  function albumAdmin() {
+    if (!aadm || !isAdmin() || !S.sources.albumes) return '';
+    return '<div class="rc-aladmin">' + aadm.html(T('Administrar los álbumes', 'Manage the albums')) + '</div>';
+  }
+  function takeAlbums(d) {
+    S.albums = {};
+    (Array.isArray(d.albums) ? d.albums : []).forEach(function (a) { if (a && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(a.id || '')) S.albums[a.id] = a; });
+    S.alPeople = Array.isArray(d.people) ? d.people : [];
+    S.alPending = Array.isArray(d.pending) ? d.pending : [];
+    S.alLoaded = true;
+  }
+  function loadAlbums() {
+    return AF.api('GET', ALBUMS).then(function (d) {
+      takeAlbums(d);
+      if (S.list) syncCovers();
+      if (S.adding && aform.active()) renderSheet();   // the roster for "quiénes estaban" came
+      editAfter();
+      pollAlbums();
+    }, function () {});
+  }
+  /** The albums' covers on the timeline as they are now (one may have just come). */
+  function syncCovers(quiet) {
+    var changed = false;
+    Object.keys(S.albums).forEach(function (id) {
+      var a = S.albums[id], m = S.byId['a-' + id];
+      if (!m || (m.cover || null) === (a.cover || null)) return;
+      m.cover = a.cover || null; changed = true;
+    });
+    if (quiet) return;
+    if (changed && S.list && S.view === 'list') update();
+    if (S.open && !S.adding && S.byId[S.open] && S.byId[S.open].kind === 'album') {
+      if (aform.active()) aform.setAlbum(S.albums[albumIdOf(S.byId[S.open])]);
+      else if (!S.help) renderSheet();
+    }
+  }
+  // covers fetched in the background: look again a few times while some are on their way
+  var pollTimer = null;
+  function pollAlbums() {
+    clearTimeout(pollTimer);
+    if (!S.alPending.length) { S.alPolls = 0; return; }
+    if (S.alPolls >= 8) return;
+    S.alPolls++;
+    pollTimer = setTimeout(function () {
+      AF.api('GET', ALBUMS).then(function (d) { takeAlbums(d); syncCovers(); pollAlbums(); }, function () {});
+    }, 2500 + S.alPolls * 1000);
+  }
+  /** The memories and the albums again, after an album changed. */
+  function reloadAll() {
+    return Promise.all([
+      api('GET', BASE).then(function (d) { take(d); }, function () {}),
+      AF.api('GET', ALBUMS).then(takeAlbums, function () {})
+    ]).then(function () {
+      syncCovers(true);
+      if (S.open && !S.byId[S.open]) S.open = null;
+      pollAlbums();
+    });
+  }
+  // The old Álbumes page's addresses (albumes.html#/nuevo, #/a/<id>/editar), sent here by the server
+  function oldAlbumAddress() {
+    var h = location.hash.replace(/^#/, ''), m, to = null;
+    if (h === '/nuevo') to = NEW_ALBUM;
+    else if ((m = /^\/a\/([a-z0-9][a-z0-9_-]{0,39})(\/editar)?$/.exec(h))) { to = 'a-' + m[1]; if (m[2]) S.editAfter = to; }
+    else if (h === '/' ) to = '';
+    if (to === null) return;
+    history.replaceState(history.state, '', location.pathname + location.search + (to ? '#' + to : ''));
+  }
+  // ...and its editor, once the album and who may edit it are both here
+  function editAfter() {
+    var id = S.editAfter;
+    if (!id || S.open !== id || !S.alLoaded) return;
+    S.editAfter = null;
+    var al = S.albums[albumIdOf(S.byId[id])];
+    if (al && al.canEdit && aform) { aform.startEdit(al); renderSheet(); var hd = sheet.querySelector('#rc-st'); if (hd) hd.focus(); }
   }
   // after an approval: the memories again (a person is linked now), the page and an open sheet with them
   function reloadList() {

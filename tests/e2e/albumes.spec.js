@@ -1,6 +1,9 @@
 // @ts-check
 // Álbumes, the whole family's Google Photos albums (albumes.html on
-// apps.rozavala.com), in a browser. The page is the real file with the tags
+// apps.rozavala.com), in a browser: the older page, as a site that has the
+// old "albumes" switch on and Recuerdos off still sees it (its add and edit
+// form is js/albumes-form.js, the same as in Recuerdos). The albums' home is
+// Recuerdos now: tests/e2e/recuerdos-albums.spec.js. The page is the real file with the tags
 // the family server writes into it (vps/family-site.js injectPage), and its
 // /api/... calls (JSON, the covers, an uploaded picture) are answered by a
 // stand-in for the site: the real handler on 127.0.0.1 over a temporary

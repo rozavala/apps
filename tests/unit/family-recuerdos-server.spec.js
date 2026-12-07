@@ -134,8 +134,6 @@ test.describe('Recuerdos on the family site', () => {
     S.put('_recuerdos/videos/Mala Cinta.json', TAPE2);
     S.put('_recuerdos/clips/cinta-01-01.mp4', CLIP);
     S.put('_recuerdos/posters/cinta-01-01.jpg', JPEG);
-    S.put('_albumes/albums/navidad-2022.json', { url: 'https://photos.google.com/share/AF1QipFakeNavidad_0123456789abcdef?key=' + KEY, title: 'Navidad 2022', date: '2022-12-24', place: 'Lago Azul', tags: ['navidad'], members: [ids.ana, ids.tomas], notes: 'Fotos de los primos.' });
-    S.put('_albumes/albums/sin-titulo.json', { url: 'https://photos.app.goo.gl/FakeShort1', date: '2020' });
   });
   test.afterAll(async () => { await S.close(); });
 
@@ -160,8 +158,8 @@ test.describe('Recuerdos on the family site', () => {
   test('the memories: the tapes\' moments, newest first, undated last; bad entries skipped with a log line', async () => {
     const r = await S.json('GET', R, { as: ANA });
     expect(r.status).toBe(200);
-    // Álbumes and Canciones y poemas are off: only the tapes
-    expect(r.body.sources).toEqual({ tapes: 2, albumes: false, cancionero: false, arbol: true });
+    // Canciones y poemas is off, and there are no albums yet: only the tapes (the albums come with Recuerdos)
+    expect(r.body.sources).toEqual({ tapes: 2, albumes: true, cancionero: false, arbol: true });
     expect(r.body.memories.map(m => m.id)).toEqual(['v-cinta-01-01', 'v-cinta-01-02', 'v-cinta-01-07', 'v-cinta-02-01', 'v-cinta-02-02']);
     const [a, b, c, u1] = r.body.memories;
     expect(a).toEqual({
@@ -245,8 +243,11 @@ test.describe('Recuerdos on the family site', () => {
     expect(SONGS.checkRecording({ date: null, place: null }, 2026)).toEqual({ value: { date: null, place: null } });
   });
 
-  test('albums and dated recordings join the timeline while their apps are on', async () => {
-    await S.json('PUT', '/api/family/config', { as: ADMIN, body: { apps: { albumes: true } } });
+  test('albums join the timeline with Recuerdos alone, and dated recordings while Canciones y poemas is on', async () => {
+    S.put('_albumes/albums/navidad-2022.json', { url: 'https://photos.google.com/share/AF1QipFakeNavidad_0123456789abcdef?key=' + KEY, title: 'Navidad 2022', date: '2022-12-24', place: 'Lago Azul', tags: ['navidad'], members: [ids.ana, ids.tomas], notes: 'Fotos de los primos.' });
+    S.put('_albumes/albums/sin-titulo.json', { url: 'https://photos.app.goo.gl/FakeShort1', date: '2020' });
+    // the old "albumes" switch is off: the albums are part of Recuerdos
+    expect(JSON.parse(fs.readFileSync(path.join(S.dataDir, '_config.json'), 'utf8')).apps.albumes).toBe(false);
     const r = (await S.json('GET', R, { as: ANA })).body;
     expect(r.sources).toEqual({ tapes: 2, albumes: true, cancionero: true, arbol: true });
     expect(r.memories.map(m => m.id)).toEqual(['a-navidad-2022', 'r-' + ids.rec, 'v-cinta-01-01', 'v-cinta-01-02', 'v-cinta-01-07', 'v-cinta-02-01', 'v-cinta-02-02']);
@@ -266,10 +267,12 @@ test.describe('Recuerdos on the family site', () => {
     const al = JSON.parse(fs.readFileSync(path.join(S.dataDir, '_albumes/albums/navidad-2022.json'), 'utf8'));
     S.put('_albumes/albums/navidad-2022.json', Object.assign(al, { cover: { id: cid, type: 'image/jpeg', src: 'upload' } }));
     expect((await S.json('GET', R, { as: ANA })).body.memories[0].cover).toBe('/api/family/albumes/covers/' + cid);
-    // Álbumes off: its albums leave the timeline (their covers are not served then)
-    await S.json('PUT', '/api/family/config', { as: ADMIN, body: { apps: { albumes: false } } });
-    expect((await S.json('GET', R, { as: ANA })).body.memories.map(m => m.kind)).not.toContain('album');
+    expect((await S.req('GET', '/api/family/albumes/covers/' + cid, { as: ANA })).status).toBe(200);
+    // the old "albumes" switch changes nothing while Recuerdos is on
     await S.json('PUT', '/api/family/config', { as: ADMIN, body: { apps: { albumes: true } } });
+    await S.json('PUT', '/api/family/config', { as: ADMIN, body: { apps: { albumes: false } } });
+    expect((await S.json('GET', R, { as: ANA })).body.memories.map(m => m.kind)).toContain('album');
+    expect((await S.req('GET', '/api/family/albumes/covers/' + cid, { as: ANA })).status).toBe(200);
   });
 
   test('clips: whole, byte ranges, 416, HEAD, a fresh copy; posters as JPEG', async () => {
@@ -397,8 +400,8 @@ test.describe('Recuerdos on the family site', () => {
       { app: 'recuerdos', kind: 'memory', id: 'v-ya-no-esta', opens: 1, people: 1, gone: true }
     ]);
     expect(d.items.play).toEqual([{ app: 'recuerdos', kind: 'play', id: 'v-cinta-01-01', opens: 1, people: 1, title: 'Asado en el campo' }]);
-    // an album opened from Recuerdos counts for Álbumes
-    expect(d.items.album).toEqual([{ app: 'albumes', kind: 'album', id: 'navidad-2022', opens: 1, people: 1, title: 'Navidad 2022' }]);
+    // an album opened from Recuerdos counts for Recuerdos (the albums are part of it)
+    expect(d.items.album).toEqual([{ app: 'recuerdos', kind: 'album', id: 'navidad-2022', opens: 1, people: 1, title: 'Navidad 2022' }]);
     const v = (await S.json('GET', '/api/family/activity/people/' + ids.ana + '?range=7', { as: ADMIN })).body;
     expect(v.visits[0].steps.map(s => [s.a, s.k, s.title || s.i || ''])).toEqual(expect.arrayContaining([['recuerdos', 'page', ''], ['recuerdos', 'memory', 'Asado en el campo'], ['recuerdos', 'play', 'Asado en el campo']]));
     // a memory's title is found even while its app is off

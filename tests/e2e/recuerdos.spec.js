@@ -192,7 +192,8 @@ test.describe('Recuerdos', () => {
     await expect(page.locator('.rc-card', { hasText: 'bautizo' }).locator('svg.rc-ph')).toBeVisible();
     await expect(page.locator('.rc-card', { hasText: 'La abuela' }).locator('svg.rc-ph')).toBeVisible();
     await expect(page.locator('.rc-hero')).toContainText('6 momentos de video · 1 álbum · 1 grabación');
-    await expect(page.getByRole('link', { name: 'Agregar un álbum' })).toHaveAttribute('href', 'albumes.html#/nuevo');
+    // albums are added here (tests/e2e/recuerdos-albums.spec.js)
+    await expect(page.getByRole('link', { name: 'Agregar un álbum' })).toHaveAttribute('href', '#nuevo-album');
     await expect(page.locator('#rc-count')).toHaveText('8 recuerdos');
     await shot(page, 'recuerdos-timeline.png');
     // the quick jump: a decade, then a year
