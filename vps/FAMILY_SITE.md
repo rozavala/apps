@@ -10,12 +10,17 @@ front of it. It follows the pattern of `casas.rozavala.com`.
 
 What the family gets:
 
-- **A hub page** (`familia.html`, served at `/`): a greeting with their
-  first given name (the family's own name for them, see **Names**; nobody
-  is asked for one), cards for the apps an admin turned on, link cards
-  (Casas, https://casas.rozavala.com, to start), "Próximos cumpleaños"
-  (the family's birthdays in the next 30 days, from the tree), and who is
-  in the family. Spanish first, English with one tap.
+- **A hub page** (`familia.html`, served at `/`): a one-line greeting with
+  their first given name in the top bar (the family's own name for them, see
+  **Names**; nobody is asked for one); the family photo an admin chose (a
+  wide photo of everyone together, with a caption like "Panguipulli, enero
+  de 2020"; none chosen, just the greeting; see "The family photo" below);
+  the Navidad and Tenis cards, soonest first (one that is over is not shown);
+  cards for the apps an admin turned on, link cards (Casas,
+  https://casas.rozavala.com, to start), then "Próximos cumpleaños" (the
+  family's birthdays in the next 30 days, from the tree) and the day's small
+  cards. The roster is not listed on the hub (only in the admins' settings).
+  Spanish first, English with one tap.
 - **One family roster**: everyone in the family, whether they sign in or
   not (the grandchildren too), so an app can sign everyone up (a summer
   tennis tournament, say). Each member has a stable id (`p` + 12 hex
@@ -73,7 +78,17 @@ What the family gets:
   Álbumes is not an app of its own (no card, no switch), and its old
   address leads to the albums in Recuerdos. Its old switch still counts
   only where Recuerdos is off. See "Álbumes de fotos" below.
-- **An admin panel** on the hub (admins only): turn catalog apps on or off,
+- **Patrón de lancha** (`patron-lancha.html`, internal id `patron`, off
+  until an admin turns it on): the household's study app for Chile's
+  recreational boat licence exam (Patrón Deportivo de Bahía, DIRECTEMAR):
+  learn, practise, spaced review, a mock exam and progress. For the boat at
+  Panguipulli. Each person's progress is their own: the page keeps it under
+  `zs_patron_<their id>` and `js/sync.js` saves it on this server as their
+  own item (`p<id>/patron.json`, written only by them), so it follows them
+  from phone to computer. On this site its arrow says "Familia" and goes
+  back to the hub, and it does not use the household's Repaso.
+- **An admin panel** on the hub (admins only): the family photo (upload,
+  caption, focus, remove), turn catalog apps on or off,
   edit the link cards, and the members: add one (search the tree by name;
   the name starts as the tree's), rename, give a nickname (what the family
   calls them, up to 20 characters: shown next to the name in the hub's
@@ -202,7 +217,9 @@ before (port 3333, `../data`, tailnet only).
 ```
 /opt/zavala-sync/data-family/
   _people.json          email -> { id, name, named, lang, createdAt } (name: see "Names")
-  _config.json          apps on/off, link cards
+  _config.json          apps on/off, link cards, the hub photo's caption and focus
+  _hub/photo.<ext>      the hub's family photo (jpg, png or webp); photo.prev.<ext>: the one before it
+  _hub/photo.json       { ext, etag, size, at } of the photo shown
   _file_owners.json     photo/recording id -> who added it
   _links.json           email -> a person in the tree (admins' links)
   _members.json         the roster's own entries: id -> { name, nick?, treeId?, email?, createdAt }
@@ -364,9 +381,42 @@ a terminal.
   (see "Actividad"), then restart the service.
 - **Turn the site off:** `systemctl --user stop zavala-family-cloudflared.service`
   (the server keeps running on loopback, unreachable).
+- **The family photo:** hub → Ajustes → Foto de la familia → Subir una
+  foto (JPEG, PNG or WebP, up to 10 MB; from a phone, pick it from the
+  photo library). It shows at once. Write the caption (up to 80
+  characters) and pick what part shows on a phone (Arriba, Centro, Abajo:
+  the photo is cut to a wide strip), then Guardar ajustes. "Quitar la foto"
+  leaves just the greeting. See "The family photo" below.
 - **A tree change to undo:** the last 10 copies of each tree piece are in
   `DATA_DIR/.history/_household/`. Copy a manifest (`family_tree`) and its
   pieces with the same `ts` back into `_household/`.
+
+## The family photo
+
+One wide photo of the whole family at the top of the hub (the last time
+everyone was together, say), chosen by an admin in the hub's settings.
+
+- **Size and look:** as wide as the page and 168–320 px tall (about 180 px
+  on a phone), cut to fit (`object-fit: cover`); the focus setting (arriba
+  / centro / abajo) picks which band of the photo stays in view. The
+  caption sits over its foot on a soft shadow.
+- **Files:** `DATA_DIR/_hub/photo.<jpg|png|webp>` and `photo.json`
+  (`{ ext, etag, size, at }`). An upload is read whole (10 MB at most), its
+  type comes from its first bytes (JPEG, PNG or WebP; anything else, 415),
+  it is written to a temporary file and renamed into place; the photo it
+  replaces is kept as `photo.prev.<ext>` (one only). Removing the photo
+  keeps it the same way. To bring the previous one back, copy
+  `photo.prev.<ext>` off the server and upload it again from the hub.
+- **Settings:** the caption (up to 80 characters) and the focus are in
+  `_config.json` (`hub: { caption, focus }`), saved with the other settings
+  (`PUT /api/family/config`, admins). `GET /api/family/config` gives
+  everyone `hub: { photo, caption, focus }`, `photo` being the picture's
+  address (with a version that changes with the photo) or null.
+- **Serving:** `GET /api/family/hub/photo` for anyone signed in (like every
+  request here, behind Cloudflare Access; never public), with
+  `Cache-Control: private, max-age=86400`, an `ETag` (304 on
+  `If-None-Match`) and `nosniff`. `PUT` (the bytes) and `DELETE` are for
+  admins (403 for anyone else). Code: `vps/family-hub.js`.
 
 ## Tenis
 
@@ -1111,6 +1161,7 @@ site count as desktop.
 ## For developers
 
 - Code: `vps/family-site.js` (routes, people, roster and members, settings, email links, static list),
+  `vps/family-hub.js` (the hub's family photo: upload, serving, the previous one kept),
   `vps/family-activity.js` (Actividad: the event store, visits, the dashboard's numbers) with
   `js/family-seen.js` (the pages' beacon) and `js/actividad.js` (the dashboard),
   `vps/family-tennis.js` (Tenis: its routes, checks and file) with `js/tenis-engine.js` (its maths, shared with the page),
@@ -1164,7 +1215,10 @@ site count as desktop.
   it makes its clip and posters with ffmpeg at run time), `tests/unit/family-recuerdos-people.spec.js`
   and `tests/e2e/recuerdos-people.spec.js` (linked people, person pages, suggestions, the review, the
   moment editor; `RECUERDOS_SHOTS` too), `tests/unit/family-activity.spec.js`, `tests/e2e/actividad.spec.js`
-  (`ACT_SHOTS=<folder>`). The albums' tests never reach Google: the handler takes
+  (`ACT_SHOTS=<folder>`), `tests/unit/family-hub-server.spec.js` (the family photo, Patrón de lancha's
+  catalog entry and each person's own progress), `tests/unit/familia-events.spec.js` (the events' order),
+  `tests/e2e/familia-photo.spec.js` (the photo on the hub and in the settings; Patrón de lancha on this
+  site; `HUB_SHOTS=<folder>` also saves screenshots). The albums' tests never reach Google: the handler takes
   `albumsFetch` (a fake) and the fetcher takes a `transport`.
   `tests/helpers/fake-access.js` stands in for Cloudflare Access.
 - Árbol's "who am I" (`meId()` in `js/arbol.js`): the tree's own link

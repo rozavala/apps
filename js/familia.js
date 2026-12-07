@@ -4,17 +4,23 @@
    apps.rozavala.com/ (vps/family-site.js serves familia.html there).
    Everyone signs in with their own Google account (Cloudflare Access);
    js/auth.js knows who from the page itself (zsFamilyMe). This page:
-     - greets the person by their first given name. The name is the
-       family's own (the server works it out: their roster member, else
-       the tree person their email is linked to); nobody types it in
-       here, and only an admin renames a member (below);
+     - greets the person by their first given name, in one line in the
+       top bar ("Hola, Pedro"). The name is the family's own (the server
+       works it out: their roster member, else the tree person their
+       email is linked to); nobody types it in here, and only an admin
+       renames a member (below);
+     - the family photo an admin chose, wide and not too tall, with its
+       caption ("Panguipulli, enero de 2020") and its focus (arriba,
+       centro, abajo); none chosen: just the greeting
+       (GET /api/family/config's hub, the picture at /api/family/hub/photo);
      - Spanish or English (saved with the person);
+     - what is coming, soonest first: the Christmas play's and the tennis
+       tournament's cards in date order, a past one hidden (see events());
      - a card for each app an admin turned on, and the link cards
        (GET /api/family/config);
-     - who is in the family (GET /api/family/people: the whole roster,
-       members who never sign in included);
      - "Próximos cumpleaños": the roster's birthdays in the next 30 days
-       (the server reads them from the tree);
+       (GET /api/family/people; the server reads them from the tree).
+       The roster itself is not listed here: only in the admins' settings;
      - the tennis tournament's card, while Tenis is on and the
        tournament is under way or at most 14 days off: the next match,
        or "sign up / check your level" before the draw is published
@@ -35,7 +41,9 @@
        around this date in a past year ("Hace 3 años"), else the album of
        the day, with its cover (served by the family site); it opens the
        album in Google Photos in a new tab (GET /api/family/albumes/today);
-     - for admins only: turn catalog apps on or off and edit the link
+     - for admins only: the family photo (upload, PUT/DELETE
+       /api/family/hub/photo; caption and focus saved with the settings),
+       turn catalog apps on or off and edit the link
        cards (PUT /api/family/config), and the members: add, rename,
        tie to a person in the tree (searched by name,
        /api/family/tree-search) and remove (/api/family/members). The
@@ -60,6 +68,7 @@
     me: null, email: '', cfg: null, people: null,
     err: null,
     adminOpen: false, draft: null, msg: null, saving: false,
+    pmsg: null, pbusy: false, pask: false, pbroken: null,
     mf: null, mdel: null, mmsg: null, msaving: false,
     tenis: null, navidad: null, canc: null, recu: null, dia: null
   };
@@ -68,6 +77,37 @@
   var MON_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var MON3_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   var MON3_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var MAX_PHOTO = 10 * 1024 * 1024;
+  var FOCUS = ['arriba', 'centro', 'abajo'];
+  var PHOTO_URL = /^\/api\/family\/hub\/photo(?:\?v=[a-f0-9]{1,32})?$/;
+
+  // ---------------------------------------------------------------
+  // What is coming, soonest first (shared with the tests: window.FamiliaHub)
+  // ---------------------------------------------------------------
+  // Today in California (YYYY-MM-DD), where the family lives.
+  function pacificToday(now) {
+    try {
+      var p = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now || new Date());
+      var g = function(t) { return (p.filter(function(x) { return x.type === t; })[0] || {}).value; };
+      return g('year') + '-' + g('month') + '-' + g('day');
+    } catch (e) {
+      var d = now || new Date();
+      return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+    }
+  }
+  // [{ id, first, last }] -> the ones not over yet (last day >= today), by first day, then last.
+  // An event with no valid first day goes last; with no last day, its first day is its last.
+  function orderEvents(list, today) {
+    var day = /^\d{4}-\d{2}-\d{2}$/;
+    return (list || []).filter(function(e) {
+      var last = day.test(e.last || '') ? e.last : e.first;
+      return !day.test(last || '') || last >= today;
+    }).sort(function(a, b) {
+      var fa = day.test(a.first || '') ? a.first : '9999', fb = day.test(b.first || '') ? b.first : '9999';
+      return fa < fb ? -1 : fa > fb ? 1 : String(a.last || '') < String(b.last || '') ? -1 : String(a.last || '') > String(b.last || '') ? 1 : 0;
+    });
+  }
+  window.FamiliaHub = { orderEvents: orderEvents, pacificToday: pacificToday };
 
   // ---------------------------------------------------------------
   // Helpers
@@ -152,6 +192,19 @@
         '<circle cx="62" cy="58" r="9" fill="#D8E96B" stroke="#9AA83A" stroke-width="1.2"/>' +
         '<path d="M55 54c3.5 1 5 4 4.5 9M69 62c-3.5-1-5-4-4.5-9" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>';
     },
+    // Patrón de lancha: a small motor launch with its flag, on the lake
+    boat: function(px) {
+      return '<svg width="' + px + '" height="' + px + '" viewBox="0 0 84 84" aria-hidden="true" focusable="false">' +
+        '<path d="M8 66c6-4 11-4 17 0s11 4 17 0 11-4 17 0 11 4 17 0v8H8z" fill="#8EC5E8"/>' +
+        '<path d="M14 54h58l-8 12H22z" fill="#FFF8EE" stroke="#2C4F7C" stroke-width="3" stroke-linejoin="round"/>' +
+        '<path d="M18 58h50" stroke="#B4532A" stroke-width="3" stroke-linecap="round"/>' +
+        '<path d="M30 54V42h20l8 12" fill="#DCE8F2" stroke="#2C4F7C" stroke-width="3" stroke-linejoin="round"/>' +
+        '<rect x="35" y="45" width="10" height="6" rx="1.5" fill="#8EC5E8"/>' +
+        '<path d="M40 42V20" stroke="#6E4A31" stroke-width="2.6" stroke-linecap="round"/>' +
+        '<path d="M40 21l15 5-15 5z" fill="#B4532A"/>' +
+        '<path d="M14 74c6-3 11-3 17 0" stroke="#fff" stroke-width="2" stroke-linecap="round" fill="none" opacity=".8"/></svg>';
+    },
+    camera: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l2-3h6l2 3h3v11H4z" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" fill="none"/><circle cx="12" cy="13" r="3.4" stroke="currentColor" stroke-width="2.2" fill="none"/></svg>',
     chart: '<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20V10M10 20V5M16 20v-7M21 20H3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg>',
     go: '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
     gear: '<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3.2" stroke="currentColor" stroke-width="2.2" fill="none"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M5.5 18.5l2.1-2.1M16.4 7.6l2.1-2.1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
@@ -162,16 +215,18 @@
     navidad: function(px) { return window.NavidadArt ? window.NavidadArt.icon.stable(px) : ART.sign(px); },
     cancionero: function(px) { return window.CancioneroArt ? window.CancioneroArt.logo(px) : ART.sign(px); },
     albumes: function(px) { return window.AlbumesArt ? window.AlbumesArt.logo(px) : ART.sign(px); },
-    recuerdos: function(px) { return window.RecuerdosArt ? window.RecuerdosArt.logo(px) : ART.sign(px); }
+    recuerdos: function(px) { return window.RecuerdosArt ? window.RecuerdosArt.logo(px) : ART.sign(px); },
+    patron: ART.boat
   };
   function linkArt(url) { return /^https:\/\/casas\./i.test(url) ? ART.house(64) : ART.sign(64); }
 
   // ---------------------------------------------------------------
   // Drawing
   // ---------------------------------------------------------------
+  // The top bar: the emblem and the greeting in one line ("Hola, Pedro").
   function top() {
     var l = lang();
-    return '<header class="fam-top"><div class="fam-brand">' + ART.emblem() + '<b>' + esc(T('Familia', 'Family')) + '</b></div>' +
+    return '<header class="fam-top"><div class="fam-brand">' + ART.emblem() + '<h1 class="fam-greet">' + esc(T('Hola, ', 'Hello, ') + givenName(S.me.name)) + '</h1></div>' +
       '<div class="fam-lang" role="group" aria-label="' + esc(T('Idioma', 'Language')) + '">' +
       '<button type="button" data-act="lang" data-lang="es" aria-pressed="' + (l !== 'en') + '">ES</button>' +
       '<button type="button" data-act="lang" data-lang="en" aria-pressed="' + (l === 'en') + '">EN</button></div></header>';
@@ -186,10 +241,19 @@
     return (w.length > 1 && TITLE.test(t) ? w[0] + ' ' + w[1] : w[0]) || String(name || '');
   }
 
-  function hello() {
-    return '<section class="fam-hello">' + ART.hills() +
-      '<h1>' + esc(T('Hola, ', 'Hello, ') + givenName(S.me.name)) + '</h1>' +
-      '<p>' + esc(T('Qué bueno verte por aquí.', 'Good to see you here.')) + '</p></section>';
+  // The family photo, when an admin chose one: wide, not too tall, its caption over its foot.
+  function hub() { return (S.cfg && S.cfg.hub) || null; }
+  function photoSrc() {
+    var h = hub();
+    return h && typeof h.photo === 'string' && PHOTO_URL.test(h.photo) && h.photo !== S.pbroken ? h.photo : '';
+  }
+  function banner() {
+    var src = photoSrc(), h = hub();
+    if (!src) return '';
+    var focus = FOCUS.indexOf(h.focus) >= 0 ? h.focus : 'centro';
+    var cap = String(h.caption || '');
+    return '<figure class="fam-photo f-' + focus + '"><img src="' + esc(src) + '" alt="' + esc(T('La familia', 'The family') + (cap ? ': ' + cap : '')) + '" decoding="async">' +
+      (cap ? '<figcaption>' + esc(cap) + '</figcaption>' : '') + '</figure>';
   }
 
   function cards() {
@@ -215,12 +279,14 @@
     return h + '</section>';
   }
 
-  function people() {
-    if (!S.people || !S.people.length) return '';
-    return '<section class="fam-sec" aria-labelledby="fam-people-h"><h2 class="fam-h2" id="fam-people-h">' + esc(T('En la familia', 'In the family')) + '</h2>' +
-      '<ul class="fam-people">' + S.people.map(function(p) {
-        return '<li' + (p.id === S.me.id ? ' class="me"' : '') + '><i aria-hidden="true">' + esc(String(p.name || '?').charAt(0).toUpperCase()) + '</i>' + esc(p.name) + (p.nick ? ' <span class="fam-nick">«' + esc(p.nick) + '»</span>' : '') + '</li>';
-      }).join('') + '</ul></section>';
+  // The Christmas play's and the tennis tournament's cards, soonest first; one that is over
+  // (after its last day, California time) is not drawn. The server stops sending them the day
+  // after too, on the event's own clock (Chile), so this only matters for a page left open.
+  function events() {
+    var list = [];
+    if (S.navidad && S.navidad.show) list.push({ id: 'navidad', first: S.navidad.date, last: S.navidad.date, draw: navidad });
+    if (S.tenis && S.tenis.show) list.push({ id: 'tenis', first: S.tenis.first, last: S.tenis.last, draw: tenis });
+    return orderEvents(list, pacificToday(new Date())).map(function(e) { return e.draw(); }).join('');
   }
 
   // ---------------------------------------------------------------
@@ -483,12 +549,40 @@
   function draftFrom(cfg) {
     var apps = {};
     cfg.apps.forEach(function(a) { apps[a.id] = !!a.enabled; });
+    var hb = cfg.hub || {};
     return {
       apps: apps,
+      hub: { caption: typeof hb.caption === 'string' ? hb.caption : '', focus: FOCUS.indexOf(hb.focus) >= 0 ? hb.focus : 'centro' },
       links: cfg.links.map(function(k) {
         return { title: { es: (k.title && k.title.es) || '', en: (k.title && k.title.en) || '' }, about: { es: (k.about && k.about.es) || '', en: (k.about && k.about.en) || '' }, url: k.url || '' };
       })
     };
+  }
+
+  // The family photo (admins): upload or remove it now; the caption and focus go with "Guardar ajustes".
+  function photoAdmin() {
+    var D = S.draft, src = photoSrc();
+    var h = '<div class="fam-photoset"><h3>' + esc(T('Foto de la familia', 'Family photo')) + '</h3>' +
+      '<p class="fam-note">' + esc(T('Una foto ancha de todos juntos, arriba de la página. Solo la ve la familia.', 'A wide photo of everyone together, at the top of the page. Only the family sees it.')) + '</p>';
+    if (src) h += '<img class="fam-pthumb f-' + esc(D.hub.focus) + '" src="' + esc(src) + '" alt="">';
+    h += '<div class="fam-row"><label class="fam-btn small ghost fam-file">' + ART.camera + '<span>' + esc(src ? T('Cambiar la foto', 'Replace the photo') : T('Subir una foto', 'Upload a photo')) + '</span>' +
+      '<input type="file" id="fam-pfile" data-act="photo" accept="image/jpeg,image/png,image/webp"' + (S.pbusy ? ' disabled' : '') + '></label>' +
+      (src && !S.pask ? '<button class="fam-btn small danger" type="button" data-act="photoask">' + esc(T('Quitar la foto', 'Remove the photo')) + '</button>' : '') + '</div>';
+    if (src && S.pask) {
+      h += '<div class="fam-mconfirm" role="group"><p>' + esc(T('¿Quitar la foto? La página queda con el saludo solo.', 'Remove the photo? The page keeps just the greeting.')) + '</p>' +
+        '<div class="fam-row"><button class="fam-btn small danger" type="button" data-act="photodel">' + esc(T('Sí, quitar', 'Yes, remove')) + '</button>' +
+        '<button class="fam-btn small ghost" type="button" data-act="photokeep">' + esc(T('No', 'No')) + '</button></div></div>';
+    }
+    if (S.pmsg) h += '<p class="fam-msg ' + (S.pmsg.err ? 'err' : 'ok') + '" role="status">' + esc(S.pmsg.text) + '</p>';
+    h += '<label class="fam-plabel" for="fam-pcap">' + esc(T('Pie de foto (opcional)', 'Caption (optional)')) + '</label>' +
+      '<input class="fam-input" id="fam-pcap" maxlength="80" autocomplete="off" value="' + esc(D.hub.caption) + '" placeholder="' + esc(T('Por ejemplo: Panguipulli, enero de 2020', 'For example: Panguipulli, January 2020')) + '">' +
+      '<fieldset class="fam-focus"><legend>' + esc(T('Qué parte se ve en el teléfono', 'What part shows on a phone')) + '</legend>' +
+      FOCUS.map(function(f) {
+        var t = { arriba: T('Arriba', 'Top'), centro: T('Centro', 'Middle'), abajo: T('Abajo', 'Bottom') }[f];
+        return '<label><input type="radio" name="fam-pfocus" data-focus="' + f + '"' + (D.hub.focus === f ? ' checked' : '') + '><span>' + esc(t) + '</span></label>';
+      }).join('') + '</fieldset>' +
+      '<p class="fam-note">' + esc(T('El texto y el encuadre se guardan con «Guardar ajustes».', 'The caption and the framing are saved with "Save settings".')) + '</p></div>';
+    return h;
   }
 
   // Actividad (who uses the site): only for the people the server says may see it
@@ -508,6 +602,7 @@
     var D = S.draft;
     var h = '<details class="fam-admin" id="fam-admin"' + (S.adminOpen ? ' open' : '') + '><summary>' + ART.gear + '<span>' + esc(T('Ajustes (administrador)', 'Settings (admin)')) + '</span>' + ART.chev + '</summary><div class="fam-admin-body">';
     h += activityLink();
+    h += photoAdmin();
     h += '<div><h3>' + esc(T('Apps', 'Apps')) + '</h3>' + S.cfg.apps.map(function(a) {
       return '<label class="fam-switch"><input type="checkbox" data-app="' + esc(a.id) + '"' + (D.apps[a.id] ? ' checked' : '') + '><span>' + esc(L(a.title)) + '<small>' + esc(L(a.about)) + '</small></span></label>';
     }).join('') + '</div>';
@@ -542,7 +637,8 @@
         : '<p class="fam-loading">' + esc(T('Cargando…', 'Loading…')) + '</p>';
       return;
     }
-    root.innerHTML = top() + hello() + navidad() + tenis() + birthdays() + cancionero() + recuerdos() + cards() + people() + admin() + foot();
+    // the photo, what is coming, the apps; then the day's small cards, the settings, the footer
+    root.innerHTML = top() + banner() + events() + cards() + birthdays() + cancionero() + recuerdos() + admin() + foot();
   }
 
   function elsewhere() {
@@ -585,16 +681,51 @@
     var bad = D.links.some(function(k) { return !String(k.title.es || k.title.en).trim() || !httpsUrl(String(k.url).trim()); });
     if (bad) { S.msg = { err: 1, text: T('Cada enlace necesita un título y una dirección que empiece con https://', 'Every link needs a title and an address starting with https://') }; render(); return; }
     S.saving = true; S.msg = null; render();
-    var body = { apps: D.apps, links: D.links.map(function(k) { return { title: { es: k.title.es, en: k.title.en }, about: { es: k.about.es, en: k.about.en }, url: String(k.url).trim() }; }) };
+    var cap = String(D.hub.caption || '').replace(/\s+/g, ' ').trim();
+    if (cap.length > 80) { S.msg = { err: 1, text: T('El pie de foto puede tener hasta 80 letras.', 'The caption is at most 80 characters.') }; render(); return; }
+    var body = { apps: D.apps, hub: { caption: cap, focus: D.hub.focus }, links: D.links.map(function(k) { return { title: { es: k.title.es, en: k.title.en }, about: { es: k.about.es, en: k.about.en }, url: String(k.url).trim() }; }) };
     api('PUT', '/api/family/config', body).then(function(cfg) {
       S.cfg = cfg; S.draft = draftFrom(cfg); S.saving = false;
-      S.msg = { text: T('Ajustes guardados.', 'Settings saved.') }; render();
+      S.msg = { text: T('Ajustes guardados.', 'Settings saved.') }; S.pmsg = null; render();
       loadTenis(); loadNavidad(); loadCancionero(); loadAlbumes();
     }, function(e) {
       S.saving = false;
       S.msg = { err: 1, text: e && e.status === 403 ? T('Solo un administrador puede cambiar los ajustes.', 'Only an admin can change the settings.') : T('No se pudo guardar: ', 'It could not be saved: ') + (e && e.message || '') };
       render();
     });
+  }
+
+  // ---- the family photo (admins) ----
+  function photoDone(d, text) {
+    S.pbusy = false; S.pask = false; S.pbroken = null;
+    if (S.cfg) { S.cfg.hub = Object.assign({}, S.cfg.hub || {}, { photo: d && typeof d.photo === 'string' ? d.photo : null }); }
+    S.pmsg = { text: text }; render();
+  }
+  function photoFailed(e) {
+    S.pbusy = false; S.pask = false;
+    S.pmsg = { err: 1, text: e && e.status === 403 ? T('Solo un administrador puede cambiar la foto.', 'Only an admin can change the photo.')
+      : e && e.status === 413 ? T('La foto es demasiado grande (máximo 10 MB).', 'The photo is too large (10 MB at most).')
+      : e && e.status === 415 ? T('La foto tiene que ser JPEG, PNG o WebP.', 'The photo must be a JPEG, PNG or WebP picture.')
+      : T('No se pudo guardar la foto. Inténtalo otra vez.', 'The photo could not be saved. Try again.') };
+    render();
+  }
+  function uploadPhoto(input) {
+    var f = input && input.files && input.files[0];
+    if (!f || S.pbusy) return;
+    if (!/^image\/(jpeg|png|webp)$/.test(f.type)) { S.pmsg = { err: 1, text: T('La foto tiene que ser JPEG, PNG o WebP.', 'The photo must be a JPEG, PNG or WebP picture.') }; render(); return; }
+    if (f.size > MAX_PHOTO) { S.pmsg = { err: 1, text: T('La foto es demasiado grande (máximo 10 MB).', 'The photo is too large (10 MB at most).') }; render(); return; }
+    S.pbusy = true; S.pmsg = { text: T('Subiendo la foto…', 'Uploading the photo…') }; render();
+    fetch('/api/family/hub/photo', { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': f.type }, body: f }).then(function(res) {
+      return res.json().catch(function() { return {}; }).then(function(d) {
+        if (!res.ok) { var e = new Error((d && d.error) || ('http ' + res.status)); e.status = res.status; throw e; }
+        return d;
+      });
+    }).then(function(d) { photoDone(d, T('Foto guardada.', 'Photo saved.')); }, photoFailed);
+  }
+  function removePhoto() {
+    if (S.pbusy) return;
+    S.pbusy = true; render();
+    api('DELETE', '/api/family/hub/photo').then(function(d) { photoDone(d, T('Foto quitada.', 'Photo removed.')); }, photoFailed);
   }
 
   // ---- members (admins) ----
@@ -685,6 +816,9 @@
     else if (act === 'linkadd' && S.draft && S.draft.links.length < 8) { S.draft.links.push({ title: { es: '', en: '' }, about: { es: '', en: '' }, url: 'https://' }); S.msg = null; render(); }
     else if (act === 'linkdel' && S.draft) { S.draft.links.splice(parseInt(el.getAttribute('data-i'), 10), 1); S.msg = null; render(); }
     else if (act === 'save') saveSettings();
+    else if (act === 'photoask') { S.pask = true; S.pmsg = null; render(); var k = root.querySelector('[data-act=photokeep]'); if (k) k.focus(); }
+    else if (act === 'photokeep') { S.pask = false; render(); }
+    else if (act === 'photodel') removePhoto();
     else if (act === 'madd') openMember(null);
     else if (act === 'medit') openMember(el.getAttribute('data-id'));
     else if (act === 'mcancel') { S.mf = null; render(); }
@@ -697,6 +831,7 @@
   });
   root.addEventListener('input', function(ev) {
     var t = ev.target, D = S.draft;
+    if (t && t.id === 'fam-pcap' && D) { D.hub.caption = t.value; return; }
     if (t && S.mf && (t.id === 'fam-mq' || t.id === 'fam-mname' || t.id === 'fam-mmail' || t.id === 'fam-mnick')) {
       if (t.id === 'fam-mname') S.mf.name = t.value;
       else if (t.id === 'fam-mnick') S.mf.nick = t.value;
@@ -714,7 +849,19 @@
   root.addEventListener('change', function(ev) {
     var t = ev.target;
     if (t && t.getAttribute('data-app') && S.draft) S.draft.apps[t.getAttribute('data-app')] = !!t.checked;
+    else if (t && t.getAttribute('data-focus') && S.draft && t.checked) {
+      S.draft.hub.focus = t.getAttribute('data-focus');
+      var th = root.querySelector('.fam-pthumb'); if (th) th.className = 'fam-pthumb f-' + S.draft.hub.focus;
+    }
+    else if (t && t.id === 'fam-pfile') uploadPhoto(t);
   });
+  // a photo that does not load (gone from the server, say) leaves just the greeting
+  root.addEventListener('error', function(ev) {
+    var t = ev.target;
+    if (t && t.tagName === 'IMG' && t.parentNode && t.parentNode.classList && t.parentNode.classList.contains('fam-photo')) {
+      S.pbroken = t.getAttribute('src'); render();
+    }
+  }, true);
   root.addEventListener('toggle', function(ev) {
     if (ev.target && ev.target.id === 'fam-admin') S.adminOpen = ev.target.open;
   }, true);

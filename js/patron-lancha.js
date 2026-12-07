@@ -12,10 +12,18 @@
                         del repaso, 1..5) y día en que vuelve a tocar.
      exams[]            historial de exámenes (NUEVO, últimos 30):
                         {t, p, c, n, s, m:{modId:[aciertos,total]}}
+
+   En el sitio de la familia (apps.rozavala.com, js/auth.js zsFamilySite):
+   la clave es zs_patron_<id de la persona> (zsUserKey), y sync.js la guarda
+   en el servidor de la familia como /api/kids/<id>/patron: cada persona, su
+   propio progreso. Allí la flecha vuelve a "Familia" (/), y no se usa el
+   Repaso de la casa (review.js) ni la clave antigua pl_patron_v1.
    ===================================================================== */
 (function(){
   'use strict';
 
+  // the extended-family site: the person signed in, their own progress, "Familia" to go back
+  var FAM = typeof zsFamilySite === 'function' && zsFamilySite();
   var MODULES = window.PL_MODULES || [];
   var FIGS = window.PL_FIGS || {};
   var ART = window.PLArt;
@@ -60,6 +68,8 @@
     try { var s = JSON.parse(localStorage.getItem(key)); if (s) return normalize(s); } catch (e) {}
     // Migración única: el primer perfil que abra la app hereda el progreso
     // global antiguo; luego se elimina para que otros perfiles empiecen limpios.
+    // (No en el sitio de la familia: allí nunca hubo una clave global.)
+    if (FAM) return defaultState();
     try {
       var old = JSON.parse(localStorage.getItem(LEGACY_KEY));
       if (old){
@@ -147,6 +157,7 @@
     quiz: null, exam: null, view: 'learn',
 
     init: function(){
+      if (FAM) this.familyFrame();
       if (ART) $('pl-emblem').innerHTML = ART.emblem();
       document.querySelectorAll('.pl-tab-ic').forEach(function(s){ s.innerHTML = ic(s.getAttribute('data-ic')); });
       document.querySelectorAll('.pl-tab').forEach(function(t){
@@ -165,6 +176,18 @@
       this.renderReviewHome();
       this.renderProgress();
       this.updateOverall();
+    },
+
+    // On the family site: back to the family's hub, not the household's start page.
+    familyFrame: function(){
+      document.body.classList.add('pl-family');
+      document.title = 'Patrón de lancha · Familia';
+      var home = document.querySelector('.pl-home');
+      if (!home) return;
+      home.setAttribute('href', '/');
+      home.setAttribute('aria-label', 'Volver a Familia');
+      home.classList.add('pl-home-fam');
+      home.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg><span>Familia</span>';
     },
 
     showView: function(v){
@@ -351,7 +374,7 @@
       state.answered++;
       var box = record(q.id, ok);
       try {
-        if (typeof Review !== 'undefined') {
+        if (!FAM && typeof Review !== 'undefined') {
           if (ok) Review.hit(null, 'patron:' + q.id);
           else Review.add(null, { app: 'patron', id: 'patron:' + q.id, prompt: q.q, answer: q.o[q.a], choices: q.o });
         }

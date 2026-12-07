@@ -395,10 +395,10 @@ test.describe('Navidad', () => {
     // English
     await page.getByRole('button', { name: 'EN', exact: true }).click();
     await expect(item.locator('button')).toHaveText(['Missing', 'Getting it from Casa de los abuelos', 'Ready']);
-    // the hub: the nickname on the card and in the people list
+    // the hub: the nickname on the card (the hub lists nobody else)
     await S.open(page, DAD, '/familia.html');
     await expect(page.locator('.fam-navidad .fam-nroles li').first()).toContainText('Sofía «Sofi» (9)');
-    await expect(page.locator('.fam-people li', { hasText: 'Sofía' }).locator('.fam-nick')).toHaveText('«Sofi»');
+    await expect(page.locator('.fam-people')).toHaveCount(0);
   });
 
   test('the poster: the admin uploads it, then it is the first page everyone sees; without one, the cast is', async ({ page, browser }) => {

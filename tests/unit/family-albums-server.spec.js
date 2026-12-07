@@ -409,12 +409,12 @@ test.describe('Álbumes on the family site', () => {
     expect((await T.req('GET', A, { as: ANA })).status).toBe(404);
     expect((await T.req('POST', A + '/preview', { as: ANA, body: { url: share(ID1) } })).status).toBe(404);
     expect((await T.req('GET', '/albumes.html', { as: ANA })).status).toBe(404);
-    expect(await listed()).toEqual(['arbol:true', 'tenis:false', 'navidad:false', 'cancionero:false', 'albumes:false', 'recuerdos:false']);
+    expect(await listed()).toEqual(['arbol:true', 'tenis:false', 'navidad:false', 'cancionero:false', 'albumes:false', 'recuerdos:false', 'patron:false']);
 
     // Recuerdos on, the old switch never touched: the albums are there, and Álbumes is not an app of its own
     let r = await T.json('PUT', '/api/family/config', { as: ADMIN, body: { apps: { recuerdos: true } } });
-    expect(r.body.apps.map(a => a.id)).toEqual(['arbol', 'tenis', 'navidad', 'cancionero', 'recuerdos']);
-    expect(await listed()).toEqual(['arbol:true', 'tenis:false', 'navidad:false', 'cancionero:false', 'recuerdos:true']);
+    expect(r.body.apps.map(a => a.id)).toEqual(['arbol', 'tenis', 'navidad', 'cancionero', 'recuerdos', 'patron']);
+    expect(await listed()).toEqual(['arbol:true', 'tenis:false', 'navidad:false', 'cancionero:false', 'recuerdos:true', 'patron:false']);
     expect(JSON.parse(fs.readFileSync(path.join(T.dataDir, '_config.json'), 'utf8')).apps).toMatchObject({ albumes: false, recuerdos: true });
     T.fake.pages[share(ID1)] = { title: 'Navidad', image: { buf: jpeg(), type: 'image/jpeg', ext: 'jpg' } };
     const pv = (await T.json('POST', A + '/preview', { as: ANA, body: { url: share(ID1) } })).body;
@@ -436,7 +436,7 @@ test.describe('Álbumes on the family site', () => {
     expect((await T.req('GET', '/albumes.html', { redirect: 'manual' })).status).toBe(403);   // still no way in without Access
     // turning the old switch on or off while Recuerdos is on changes nothing anyone sees
     await T.json('PUT', '/api/family/config', { as: ADMIN, body: { apps: { albumes: true } } });
-    expect(await listed()).toEqual(['arbol:true', 'tenis:false', 'navidad:false', 'cancionero:false', 'recuerdos:true']);
+    expect(await listed()).toEqual(['arbol:true', 'tenis:false', 'navidad:false', 'cancionero:false', 'recuerdos:true', 'patron:false']);
     expect((await T.req('GET', '/albumes.html', { as: ANA, redirect: 'manual' })).status).toBe(302);
 
     // Actividad: an album opened counts for Recuerdos, and so do the old Álbumes days
@@ -458,7 +458,7 @@ test.describe('Álbumes on the family site', () => {
 
     // Recuerdos off, the old switch on: Álbumes as it was (its page, its card, its own count in Actividad)
     await T.json('PUT', '/api/family/config', { as: ADMIN, body: { apps: { recuerdos: false } } });
-    expect(await listed()).toEqual(['arbol:true', 'tenis:false', 'navidad:false', 'cancionero:false', 'albumes:true', 'recuerdos:false']);
+    expect(await listed()).toEqual(['arbol:true', 'tenis:false', 'navidad:false', 'cancionero:false', 'albumes:true', 'recuerdos:false', 'patron:false']);
     const page = await T.req('GET', '/albumes.html', { as: ANA, redirect: 'manual' });
     expect(page.status).toBe(200);
     expect(await page.text()).toContain('zs-family');

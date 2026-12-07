@@ -32,7 +32,7 @@ function makeSite(dir) {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     fs.copyFileSync(src, path.join(dir, rel));
   };
-  for (const page of ['familia.html', 'arbol-familiar.html', 'tenis.html', 'navidad.html', 'cancionero.html', 'albumes.html', 'recuerdos.html', 'actividad.html', 'index.html', 'sw.js', 'manifest.json', 'package.json']) {
+  for (const page of ['familia.html', 'arbol-familiar.html', 'tenis.html', 'navidad.html', 'cancionero.html', 'albumes.html', 'recuerdos.html', 'actividad.html', 'patron-lancha.html', 'index.html', 'sw.js', 'manifest.json', 'package.json']) {
     copy(page);
     if (page.endsWith('.html')) for (const a of FS.pageAssets(fs.readFileSync(path.join(REPO, page), 'utf8'))) copy(a);
   }
@@ -193,7 +193,7 @@ test('everyone sees who is in the family; only admins see emails', async () => {
 
 test('settings: everyone reads them, only an admin changes them, links must be https', async () => {
   const c = await (await req('GET', '/api/family/config', { as: UNCLE })).json();
-  expect(c.apps).toEqual([expect.objectContaining({ id: 'arbol', page: 'arbol-familiar.html', enabled: true }), expect.objectContaining({ id: 'tenis', page: 'tenis.html', enabled: false }), expect.objectContaining({ id: 'navidad', page: 'navidad.html', enabled: false }), expect.objectContaining({ id: 'cancionero', page: 'cancionero.html', enabled: false }), expect.objectContaining({ id: 'albumes', page: 'albumes.html', enabled: false }), expect.objectContaining({ id: 'recuerdos', page: 'recuerdos.html', enabled: false })]);
+  expect(c.apps).toEqual([expect.objectContaining({ id: 'arbol', page: 'arbol-familiar.html', enabled: true }), expect.objectContaining({ id: 'tenis', page: 'tenis.html', enabled: false }), expect.objectContaining({ id: 'navidad', page: 'navidad.html', enabled: false }), expect.objectContaining({ id: 'cancionero', page: 'cancionero.html', enabled: false }), expect.objectContaining({ id: 'albumes', page: 'albumes.html', enabled: false }), expect.objectContaining({ id: 'recuerdos', page: 'recuerdos.html', enabled: false }), expect.objectContaining({ id: 'patron', page: 'patron-lancha.html', enabled: false })]);
   expect(c.links).toEqual([expect.objectContaining({ url: 'https://casas.rozavala.com/', title: { es: 'Casas', en: 'Houses' } })]);
 
   expect((await req('PUT', '/api/family/config', { as: UNCLE, body: { apps: { arbol: false } } })).status).toBe(403);
@@ -207,7 +207,7 @@ test('settings: everyone reads them, only an admin changes them, links must be h
     { title: { es: 'Fotos del verano' }, about: { es: 'El álbum' }, url: 'https://example.com/album' }] } });
   expect(r.status).toBe(200);
   const saved = await r.json();
-  expect(saved.apps.map(a => a.id)).toEqual(['arbol', 'tenis', 'navidad', 'cancionero', 'albumes', 'recuerdos']);
+  expect(saved.apps.map(a => a.id)).toEqual(['arbol', 'tenis', 'navidad', 'cancionero', 'albumes', 'recuerdos', 'patron']);
   expect(saved.links[1]).toEqual({ title: { es: 'Fotos del verano', en: 'Fotos del verano' }, about: { es: 'El álbum', en: 'El álbum' }, url: 'https://example.com/album' });
   expect((await (await req('GET', '/api/family/config', { as: COUSIN })).json()).links).toHaveLength(2);
 });
