@@ -813,7 +813,8 @@ service worker never caches `/api/`. Make clips H.264/AAC MP4 with
 arrives); about 800 px wide is plenty.
 
 **The hub's "Un día como hoy"** (`/api/family/recuerdos/today`): a memory
-of today's day and month (Pacific time, America/Los_Angeles) in a past
+of today's day and month (America/Santiago, the same "today" as the other
+hub cards) in a past
 year ("hace N años"; an approximate date or one without a day does not
 count), else of this month in a past year ("Un mes como este"), else one
 picked for the day (the same all day for everyone). 29 February counts on

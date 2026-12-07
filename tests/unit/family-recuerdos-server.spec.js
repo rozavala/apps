@@ -79,7 +79,7 @@ test.afterAll(async () => { await new Promise(r => jwks.server.close(r)); });
 async function start() {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'family-recuerdos-'));
   writeTree(dataDir);
-  const clock = { now: new Date('2026-12-07T20:00:00Z') };   // noon, 7 December, in California
+  const clock = { now: new Date('2026-12-07T20:00:00Z') };   // 7 December: 17:00 in Santiago, the family's clock
   const logs = /** @type {string[]} */ ([]);
   const verifier = access.createVerifier({ team: FA.TEAM, aud: FA.AUD, certsUrl: jwks.url });
   const server = http.createServer(FS.createHandler({ dataDir, rootDir: REPO, verifier, admins: [ADMIN], log: (m) => logs.push(m), now: () => clock.now, activity: { flushMs: -1 } }));
@@ -364,9 +364,12 @@ test.describe('Recuerdos on the family site', () => {
     let t = (await S.json('GET', R + '/today', { as: ANA })).body;
     expect(t).toEqual({ show: true, day: '2026-12-07', mode: 'day', years: 32,
       memory: { id: 'v-cinta-01-01', kind: 'video', title: 'Asado en el campo', date: { y: 1994, m: 12, d: 7, approx: false, label: '7 de diciembre de 1994' }, place: 'Ñipas', cover: R + '/poster/cinta-01-01.jpg', length: 560 } });
-    // Pacific time: 7:30 in the morning UTC on the 8th is still the 7th in California
-    S.clock.now = new Date('2026-12-08T07:30:00Z');
+    // the family's clock is Santiago's, like the other hub cards (UTC-3 in December):
+    // 23:30 there is still the 7th; half past midnight is the 8th, though California is still on the 7th
+    S.clock.now = new Date('2026-12-08T02:30:00Z');
     expect((await S.json('GET', R + '/today', { as: ANA })).body).toMatchObject({ day: '2026-12-07', mode: 'day' });
+    S.clock.now = new Date('2026-12-08T03:30:00Z');
+    expect((await S.json('GET', R + '/today', { as: ANA })).body).toMatchObject({ day: '2026-12-08', mode: 'month' });
     S.clock.now = new Date('2026-12-09T20:00:00Z');
     t = (await S.json('GET', R + '/today', { as: ANA })).body;
     expect(t.mode).toBe('month');

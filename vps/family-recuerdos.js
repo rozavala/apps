@@ -52,7 +52,7 @@ const N = require('../js/navidad-engine.js');   // localDay: the family's calend
 const ALBUMS = require('./family-albums.js');
 const SONGS = require('./family-songs.js');
 
-const TZ = 'America/Los_Angeles';   // the family is in California: "today" for the hub card
+const TZ = 'America/Santiago';   // the family's clock for "today" (the hub card), as in Álbumes, Canciones and Navidad
 const TAPE_ID = /^[a-z0-9-]{1,40}$/;
 const SEG_ID = /^[a-z0-9-]{1,40}$/;
 const CLIP = /^[a-z0-9-]{1,40}\.mp4$/;

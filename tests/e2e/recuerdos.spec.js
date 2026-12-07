@@ -30,7 +30,7 @@ const HUB = fs.readFileSync(path.join(REPO, 'familia.html'), 'utf8');
 const ADMIN = 'organiza@example.com';
 const ANA = 'ana.prueba@example.com';
 const SHOTS = process.env.RECUERDOS_SHOTS || '';
-const NOW = new Date('2026-12-07T20:00:00Z');   // noon, 7 December, in California
+const NOW = new Date('2026-12-07T20:00:00Z');   // 7 December: 17:00 in Santiago, the family's clock
 const key = FA.makeKey('rec-e2e');
 const KEY = 'FakeKey-0123456789_abcdef';
 const TAPE_LINK = 'https://photos.google.com/share/AF1QipFakeCintas_0123456789abcdef/photo/AF1QipFakeItem_0123456789?key=' + KEY;
