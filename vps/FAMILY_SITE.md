@@ -234,6 +234,8 @@ before (port 3333, `../data`, tailnet only).
                                      (and by an admin's edit or approval on the page)
   _recuerdos/clips/<name>.mp4        the moments' video clips
   _recuerdos/posters/<name>.jpg      their still pictures
+  _recuerdos/transcripts/<tape id>.txt  what is said on each tape (Whisper, "H:MM:SS text" lines; optional);
+                                     searched on the server, never sent to a browser (see "Recuerdos")
   _recuerdos/suggestions/<id>.json   the family's suggestions waiting for review; archive/: the reviewed ones
   _recuerdos/history/<tape id>/      the tape file before each edit or approval (the last 30)
   _recuerdos/people.json             display names for people whose tree name is wrong or too long (optional)
@@ -982,6 +984,62 @@ to where it was opened from). In Árbol, a person's page gets "Recuerdos
 (`GET /api/family/recuerdos/counts`: `{ tree: { <tree id>: n } }`, one
 request when Árbol loads; a 404 while Recuerdos is off, so no link).
 
+**"¿Dónde se dice…?" — a moment by what is said in it.** The search box
+also finds the moments where its words are said, from the tapes'
+transcripts (`vps/family-recuerdos-dicho.js`). One plain-text UTF-8 file a
+tape, only on the server (never in the repository), owned by the service
+user:
+
+```
+DATA_DIR/_recuerdos/transcripts/<tape id>.txt
+0:03:12 Mañana nos vamos todos al campo.
+0:03:15 ¿Quién trae la torta?
+```
+
+- One phrase a line: a time (`H:MM:SS`, or `M:SS`; a fraction such as
+  `.5` and `[ ]` around it are fine) in seconds into the **tape** (like a
+  segment's `start` and `end`), a space, the words. A line without a time
+  is skipped; so is everything after 40 000 lines (and a line's words
+  after 2 000 characters). A file over 4 MB is not searched. Each problem
+  is logged once by file name (never with the line's words).
+- A tape without a file simply has no search by speech. Files are read
+  only when someone searches, and again when one changes (its time or
+  size): no restart. `GET /api/family/recuerdos` says how many tapes have
+  one (`sources.dicho`); the page only asks when it is more than 0.
+- A line belongs to the moment of its tape whose `[start, end)` holds its
+  time (a moment without an `end` lasts until the next one starts, or the
+  tape's `duration`); a line in no moment is not found.
+- `GET /api/family/recuerdos/dicho?q=` (anyone signed in, while Recuerdos
+  is on; a 404 otherwise, a 403 without a token): `q` 3 letters or more,
+  60 characters at most (else a 400); at most 40 searches a minute a
+  person (then a 429). Accents and capitals do not count; each word of 2
+  letters or more matches a said word that starts with it ("pasc" finds
+  "Pascuero"); every word must be said in the same moment. Moments where
+  they are said within 30 seconds of each other come first, then those
+  where they are said more. It answers `{ results: [{ id: "v-<segment
+  id>", at: [seconds into the clip, up to 3] }] }`, at most 60 moments.
+- Some words are never searched (rude, sexual and drug words, Spanish
+  and English; a short list, `BLOCK` in `vps/family-recuerdos-dicho.js`):
+  a query with one finds nothing (a 200 with no results, so the page shows
+  its usual "Ningún recuerdo con eso", with no reason), and they are left
+  out of the index, so a prefix cannot reach them. The list is never sent
+  or logged.
+- **The rule: what is said is never sent to the browser.** Whisper's text
+  can hold anything (and garbles names), and children use the site; the
+  answer has only ids and times, nothing of the transcript, and the page
+  shows only what the person typed: «torta» se dice en 0:12. Keep it that
+  way (`tests/unit/family-recuerdos-dicho.spec.js` checks it).
+- On the page, the memories found by their title, text, people, place or
+  tags come first, as always (with the line too when the words are also
+  said there); the ones found only by what is said follow under "Se dice
+  en estos videos", best first, the other filters still applying. A tap
+  on a time opens the moment's sheet with its clip playing from there (a
+  `#t=` media fragment, and `currentTime`); on the sheet the same times
+  move the clip.
+- **After deploying:** copy each tape's transcript to
+  `DATA_DIR/_recuerdos/transcripts/<tape id>.txt` (the tape's file name,
+  e.g. `cinta-07.txt`), readable by the service user. Nothing else.
+
 **"¿Sabes quién es?" — the family's suggestions.** On a memory's sheet,
 "¿Nos ayudas?" lets anyone signed in:
 
@@ -1214,7 +1272,9 @@ site count as desktop.
   `tests/unit/family-recuerdos-server.spec.js`, `tests/e2e/recuerdos.spec.js` (`RECUERDOS_SHOTS=<folder>`;
   it makes its clip and posters with ffmpeg at run time), `tests/unit/family-recuerdos-people.spec.js`
   and `tests/e2e/recuerdos-people.spec.js` (linked people, person pages, suggestions, the review, the
-  moment editor; `RECUERDOS_SHOTS` too), `tests/unit/family-activity.spec.js`, `tests/e2e/actividad.spec.js`
+  moment editor; `RECUERDOS_SHOTS` too), `tests/unit/family-recuerdos-dicho.spec.js` and
+  `tests/e2e/recuerdos-dicho.spec.js` (the search by what is said: a line's moment, the query, the
+  ranking, the never-the-text rule, a phone; `DICHO_SHOTS=<folder>`), `tests/unit/family-activity.spec.js`, `tests/e2e/actividad.spec.js`
   (`ACT_SHOTS=<folder>`), `tests/unit/family-hub-server.spec.js` (the family photo, Patrón de lancha's
   catalog entry and each person's own progress), `tests/unit/familia-events.spec.js` (the events' order),
   `tests/e2e/familia-photo.spec.js` (the photo on the hub and in the settings; Patrón de lancha on this

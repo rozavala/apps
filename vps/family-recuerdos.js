@@ -83,6 +83,11 @@
    Albums come in while Álbumes is on, dated recordings while Canciones y
    poemas is on (their pages and covers are not there otherwise).
 
+   "¿Dónde se dice…?" (GET dicho?q=): a moment found by what is said in
+   it, from the tapes' transcripts (DATA_DIR/_recuerdos/transcripts/<tape
+   id>.txt, server only); see vps/family-recuerdos-dicho.js. It answers
+   moment ids and times in their clips only: never what is said.
+
    Clips and posters are served here, to anyone signed in while the app
    is on, from those two folders only (the name must match the pattern:
    a path is never taken from the request), streamed, with byte ranges
@@ -99,6 +104,7 @@ const AL = require('../js/albumes-engine.js');
 const N = require('../js/navidad-engine.js');   // localDay: the family's calendar day
 const ALBUMS = require('./family-albums.js');
 const SONGS = require('./family-songs.js');
+const DICHO = require('./family-recuerdos-dicho.js');
 
 const TZ = 'America/Santiago';   // the family's clock for "today" (the hub card), as in Álbumes, Canciones and Navidad
 const TAPE_ID = /^[a-z0-9-]{1,40}$/;
@@ -684,6 +690,8 @@ function create(deps) {
   const tapes = tapeStore(dataDir, log, thisYear);
   const suggestions = suggestionStore(dataDir);
   const names = namesStore(dataDir, tapes.say);
+  const transcripts = DICHO.store(dataDir, tapes.say);
+  const dichoAllowed = DICHO.limiter(now, 40, 60 * 1000);   // searches a person may make a minute
   const clipsDir = path.join(dataDir, '_recuerdos', 'clips');
   const postersDir = path.join(dataDir, '_recuerdos', 'posters');
   const albumsDir = path.join(dataDir, '_albumes', 'albums');
@@ -1065,6 +1073,7 @@ function create(deps) {
         memories: b.memories, persons: b.persons,
         sources: { tapes: tapes.all().length, albumes: !!deps.enabled('albumes'), cancionero: !!deps.enabled('cancionero'), arbol: !!deps.enabled('arbol') }
       };
+      out.sources.dicho = transcripts.count(tapes.all().map(t => t.id));   // tapes searchable by what is said
       if (me.isAdmin) out.suggestions = suggestions.open().length;
       return send(res, 200, out);
     }
@@ -1092,6 +1101,16 @@ function create(deps) {
       if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
       const q = cleanText(new URL(req.url || '/', 'http://family.invalid').searchParams.get('q'), 80);
       return send(res, 200, { tree: !!(deps.enabled('arbol') || me.isAdmin), results: find(q, me) });
+    }
+    // a moment by what is said in it: ids and times only, never the words (see family-recuerdos-dicho.js)
+    if (n === 1 && a === 'dicho') {
+      if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
+      const raw = new URL(req.url || '/', 'http://family.invalid').searchParams.get('q');
+      const chk = DICHO.checkQuery(raw === null ? null : String(raw).slice(0, 1000));
+      if (chk.error) return send(res, 400, { error: chk.error });
+      if (!dichoAllowed(me.id || me.email || '?')) return send(res, 429, { error: 'too many searches; try again in a minute' });
+      const list = tapes.all();
+      return send(res, 200, { results: DICHO.search(list, transcripts.index, chk.words) });
     }
     if (a === 'suggestions') {
       if (n === 1 && method === 'POST') {
