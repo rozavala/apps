@@ -28,6 +28,11 @@
    moments where all of them are said within NEAR seconds of each other
    come first, then the ones with more lines that say them.
 
+   Some words are never searched (BLOCK below: rude, sexual and drug
+   words, Spanish and English): a query with one finds nothing, the same
+   as a word nobody says, and they are not indexed, so no prefix reaches
+   them. The list is never sent or logged.
+
    THE RULE: what is said is never sent to the browser. Whisper's text
    may hold anything (and garbles names), and the site is read by
    children; a result is a moment's id and up to 3 times in its clip,
@@ -43,6 +48,27 @@ const LIMITS = { bytes: 4 * 1024 * 1024, lines: 40000, line: 2000, seconds: 100 
 const NEAR = 30;          // seconds: the words of a query said this close together rank first
 const APART = 15;         // seconds: two times this close are one place to start (Whisper's lines are a few seconds each)
 const TAPE_ID = /^[a-z0-9-]{1,40}$/;
+// Words never searched (kids use the site): a query with one finds nothing, and they are left
+// out of the index, so a prefix ("mier") cannot reach them either. Folded (no accents, lower case).
+// `words`: the word itself (and with -s / -es); `stems`: any word that starts with it. Kept short;
+// never sent or logged. Spanish (Chilean too) and English.
+const BLOCK = {
+  words: new Set([
+    'puta', 'puto', 'culo', 'pene', 'teta', 'verga', 'pichula', 'chucha', 'zorra', 'perra', 'droga', 'porro', 'faso', 'coca',
+    'sexo', 'sex', 'porn', 'dick', 'cock', 'cunt', 'ass', 'tits', 'boobs', 'weed', 'coke', 'crack', 'meth', 'slut', 'whore', 'fag'
+  ]),
+  stems: [
+    'mierd', 'conchetu', 'conchesu', 'conchatu', 'conchadesu', 'ctm', 'culiao', 'culiad', 'culea', 'weon', 'aweon', 'huevon', 'gueon',
+    'hueon', 'cagar', 'cagad', 'cagand', 'cabron', 'pendej', 'maricon', 'putit', 'putea', 'follar', 'follan', 'chupal', 'pajer',
+    'pornogr', 'sexual', 'vagina', 'marihuan', 'cocain', 'drogad', 'fuck', 'shit', 'bitch', 'bastard',
+    'motherf', 'asshole', 'penis', 'pussy', 'nigg', 'blowjob', 'dildo', 'cocaine', 'heroin'
+  ]
+};
+function isBlocked(w) {
+  if (BLOCK.words.has(w) || BLOCK.words.has(w.replace(/s$/, '')) || BLOCK.words.has(w.replace(/es$/, ''))) return true;
+  for (const st of BLOCK.stems) if (w.startsWith(st)) return true;
+  return false;
+}
 const LINE = /^\s*\[?(?:(\d{1,3}):)?(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?\]?\s+(\S.*)$/;
 
 /** The words of a text, folded (lower case, no accents): "¡Ñipas, mañana!" -> ['nipas', 'manana']. */
@@ -73,6 +99,7 @@ function indexText(text) {
     if (!p) { skipped++; continue; }
     lines++;
     for (const w of new Set(words(p.text))) {
+      if (isBlocked(w)) continue;
       let list = times.get(w);
       if (!list) { list = []; times.set(w, list); }
       list.push(p.t);
@@ -131,6 +158,8 @@ function checkQuery(q) {
   if (s.length > LIMITS.query) return { error: 'q: at most ' + LIMITS.query + ' characters' };
   if ((R.fold(s).match(/\p{L}/gu) || []).length < LIMITS.letters) return { error: 'q: at least ' + LIMITS.letters + ' letters' };
   const all = [...new Set(words(s))];
+  // a blocked word anywhere in it: nothing found, as for any word nobody says (the page shows no reason)
+  if (all.some(isBlocked)) return { words: [], blocked: true };
   return { words: all.filter(w => w.length >= 2).slice(0, LIMITS.words) };
 }
 
@@ -234,4 +263,4 @@ function limiter(now, max, windowMs) {
   };
 }
 
-module.exports = { LIMITS, NEAR, words, parseLine, indexText, timesOf, spans, momentAt, checkQuery, search, store, limiter };
+module.exports = { LIMITS, NEAR, BLOCK, isBlocked, words, parseLine, indexText, timesOf, spans, momentAt, checkQuery, search, store, limiter };

@@ -1018,6 +1018,12 @@ DATA_DIR/_recuerdos/transcripts/<tape id>.txt
   they are said within 30 seconds of each other come first, then those
   where they are said more. It answers `{ results: [{ id: "v-<segment
   id>", at: [seconds into the clip, up to 3] }] }`, at most 60 moments.
+- Some words are never searched (rude, sexual and drug words, Spanish
+  and English; a short list, `BLOCK` in `vps/family-recuerdos-dicho.js`):
+  a query with one finds nothing (a 200 with no results, so the page shows
+  its usual "Ningún recuerdo con eso", with no reason), and they are left
+  out of the index, so a prefix cannot reach them. The list is never sent
+  or logged.
 - **The rule: what is said is never sent to the browser.** Whisper's text
   can hold anything (and garbles names), and children use the site; the
   answer has only ids and times, nothing of the transcript, and the page

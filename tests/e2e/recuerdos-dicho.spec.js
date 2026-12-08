@@ -21,6 +21,7 @@ const { execFileSync } = require('child_process');
 const FS = require('../../vps/family-site.js');
 const access = require('../../vps/cf-access.js');
 const FA = require('../helpers/fake-access.js');
+const D = require('../../vps/family-recuerdos-dicho.js');
 
 const REPO = path.join(__dirname, '..', '..');
 const PAGE = fs.readFileSync(path.join(REPO, 'recuerdos.html'), 'utf8');
@@ -233,6 +234,15 @@ test.describe('Recuerdos: ¿dónde se dice…?', () => {
     // words said in two different moments only: none
     await page.locator('#rc-q').fill('torta remando');
     await expect(page.locator('.rc-none')).toBeVisible();
+    // a blocked word (an invented one here): the usual "nothing" and no reason given
+    D.BLOCK.words.add('torta');
+    try {
+      await page.locator('#rc-q').fill('la torta');
+      await expect.poll(() => S.asked.includes('la torta')).toBe(true);
+      await expect(page.locator('.rc-none')).toBeVisible();
+      await expect(page.locator('.rc-none p')).toHaveText('Ningún recuerdo con eso. Prueba con otra palabra, otra persona u otro lugar.');
+      await expect(page.locator('#rc-d-said')).toHaveCount(0);
+    } finally { D.BLOCK.words.delete('torta'); }
   });
 
   test('no transcripts on the server: the search never asks', async ({ page }) => {

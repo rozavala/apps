@@ -126,6 +126,26 @@ test.describe('the transcript rules', () => {
     expect(find('hola regalos')).toEqual([]);
   });
 
+  test('a blocked word finds nothing, and no prefix reaches it in what is said', () => {
+    // an invented word stands in for the real list (vps/family-recuerdos-dicho.js BLOCK)
+    D.BLOCK.words.add('zorbaflux');
+    try {
+      expect(D.isBlocked('zorbaflux')).toBe(true);
+      expect(D.isBlocked('zorbafluxes')).toBe(true);
+      for (const ok of ['culpa', 'tetera', 'pensar', 'huevo', 'concha', 'zorbaflu']) expect(D.isBlocked(ok), ok).toBe(false);
+      const text = ['0:00:10 Mira el zorbaflux en la plaza.', '0:00:40 Otra vez la plaza.'].join('\n');
+      const i2 = D.indexText(text);
+      expect(i2.tokens).not.toContain('zorbaflux');
+      const q = D.checkQuery('ZÓRBAFLUX');
+      expect(q).toEqual({ words: [], blocked: true });
+      expect(D.search([TAPE], () => i2, q.words)).toEqual([]);
+      expect(D.checkQuery('la plaza zorbaflux').words).toEqual([]);   // anywhere in the query
+      // its first letters only reach the other words
+      expect(D.search([TAPE], () => i2, D.checkQuery('zorb').words)).toEqual([]);
+      expect(D.search([TAPE], () => i2, D.checkQuery('plaza').words)).toEqual([{ id: 'v-cinta-01-01', at: [10, 40] }]);
+    } finally { D.BLOCK.words.delete('zorbaflux'); }
+  });
+
   test('at most 3 times a moment, and a limit on moments', () => {
     const lines = [];
     for (let i = 0; i < 30; i++) lines.push('0:0' + Math.floor(i / 6) + ':' + String((i % 6) * 10).padStart(2, '0') + ' la cueca');
@@ -277,6 +297,23 @@ test.describe('GET /api/family/recuerdos/dicho', () => {
     expect(r.body.results.map(x => x.id)).not.toContain('v-cinta-03-01');
     expect(S.logs.some(l => l.includes('transcripts/cinta-03.txt: larger than'))).toBe(true);
     fs.unlinkSync(path.join(S.dataDir, '_recuerdos', 'transcripts', 'cinta-03.txt'));
+  });
+
+  test('a blocked word: 200 with nothing found, like a word nobody says', async () => {
+    D.BLOCK.words.add('zorbaflux');
+    S.put('_recuerdos/transcripts/cinta-03.txt', '0:01:00 el zorbaflux de la fonda\n');
+    try {
+      for (const q of ['zorbaflux', 'Zorbaflux fonda', 'zorbaf']) {
+        const r = await S.json('GET', dicho(q), { as: ANA });
+        expect(r.status, q).toBe(200);
+        expect(r.body, q).toEqual({ results: [] });
+      }
+      expect((await S.json('GET', dicho('fonda'), { as: ANA })).body.results).toEqual([{ id: 'v-cinta-03-01', at: [60] }]);
+      for (const l of S.logs) expect(l).not.toContain('zorbaflux');
+    } finally {
+      D.BLOCK.words.delete('zorbaflux');
+      fs.unlinkSync(path.join(S.dataDir, '_recuerdos', 'transcripts', 'cinta-03.txt'));
+    }
   });
 
   test('the query: 3 letters to 60 characters; GET only', async () => {
