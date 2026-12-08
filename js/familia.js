@@ -36,7 +36,10 @@
        (a home-video moment, an album, a recording) from this very day and
        month in a past year, else from this month, else one of the day,
        with its picture; it opens that memory in Recuerdos
-       (recuerdos.html#<id>; GET /api/family/recuerdos/today);
+       (recuerdos.html#<id>; GET /api/family/recuerdos/today). Moments set
+       apart (the parents' trips) only when the person ticked "Incluir
+       viajes de los papás" in Recuerdos (kept in this browser:
+       RecuerdosEngine.apartStored; sent as ?aparte=);
      - else "Recuerdos", while Álbumes is on and it has an album: one from
        around this date in a past year ("Hace 3 años"), else the album of
        the day, with its cover (served by the family site); it opens the
@@ -448,7 +451,9 @@
   function loadRecuerdos() {
     var on = S.cfg && S.cfg.apps.some(function(a) { return a.id === 'recuerdos' && a.enabled; });
     if (!on) { S.dia = null; return false; }
-    api('GET', '/api/family/recuerdos/today').then(function(d) { S.dia = d && typeof d === 'object' ? d : null; render(); }, function() {});
+    var E = window.RecuerdosEngine, on = [];
+    try { on = E ? E.apartStored(window.localStorage, S.me && S.me.id) : []; } catch (e) { on = []; }
+    api('GET', '/api/family/recuerdos/today' + (on.length ? '?aparte=' + encodeURIComponent(on.join(',')) : '')).then(function(d) { S.dia = d && typeof d === 'object' ? d : null; render(); }, function() {});
     return true;
   }
   function recuerdos() {

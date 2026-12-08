@@ -166,10 +166,11 @@ function checkQuery(q) {
 /**
  * Search the tapes' transcripts.
  * tapes: [{ id, duration, segments: [{ id, start, end }] }]; indexOf(tapeId) -> an index or null.
+ * keep(id) (optional): false for a moment to leave out (one set apart), before the best are taken.
  * Returns [{ id: 'v-<segment id>', at: [seconds into the clip, up to 3] }], best first.
  * Never anything said.
  */
-function search(tapes, indexOf, list) {
+function search(tapes, indexOf, list, keep) {
   if (!list.length) return [];
   const found = [];
   let order = 0;
@@ -191,6 +192,7 @@ function search(tapes, indexOf, list) {
     sp.forEach((m, i) => {
       const e = per.get(m.id);
       if (!e || e.hits.some(h => !h.length)) return;
+      if (keep && !keep('v-' + m.id)) return;
       // where to start: the first word's times, those with every other word near them first
       const near = e.hits[0].filter(t => e.hits.every(h => anyNear(h, t, NEAR)));
       const starts = near.length ? near : e.hits[0];

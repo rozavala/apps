@@ -29,6 +29,14 @@
                           month in a past year, else the same month, else
                           one of the day (the same all day)
      clock(seconds)       "1:19:40" / "4:05"
+     APARTE               the groups a tape's moment may be set apart in
+                          ({ <id>: { es, en } }; today 'viajes-papas')
+     isApart(m, on)       is the memory set apart in a group not in `on`
+                          (ids turned on); apart(list, on) leaves those out
+     apartStored(store, member) / apartStore(store, member, ids)
+                          the groups a person turned on, kept in their
+                          browser (store: localStorage, or anything like it)
+                          under zs_recuerdos_aparte_<member id>
    Nothing here touches the network.
    ================================================================ */
 (function (root) {
@@ -38,6 +46,12 @@
   var MEMORY_ID = /^(?:v-[a-z0-9-]{1,40}|a-[a-z0-9][a-z0-9_-]{0,39}|r-[a-f0-9]{32})$/;
   var UNSURE = /\s*\((?:revisar|por confirmar|\?)\)\s*$/i;
   var PERSON_KEY = /^(?:t:I\d{1,7}|m:p[a-f0-9]{12})$/;
+  // Moments set apart: a tape's moment may say aparte: "<group>" (vps/family-recuerdos.js checks
+  // it against this list). They are left out of the timeline, its filters and searches, and the
+  // hub's "Un día como hoy" unless the person turned their group on; a person's page and a link
+  // to the moment show them always. es / en: the words after "Incluir" / "Include".
+  var APARTE_ID = /^[a-z0-9-]{1,30}$/;
+  var APARTE = { 'viajes-papas': { es: 'viajes de los papás', en: 'parents\' trips' } };
 
   function fold(s) {
     return String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -269,6 +283,30 @@
   }
 
   // ---------------------------------------------------------------
+  // Moments set apart
+  // ---------------------------------------------------------------
+  function isGroup(id) { return typeof id === 'string' && APARTE_ID.test(id) && Object.prototype.hasOwnProperty.call(APARTE, id); }
+  /** Known group ids from anything (a list, a comma-separated text), each once, in APARTE's order. */
+  function groups(v) {
+    var given = Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : [];
+    return Object.keys(APARTE).filter(function (id) { return given.indexOf(id) >= 0; });
+  }
+  /** Is m set apart in a group that is not turned on (on: group ids)? */
+  function isApart(m, on) { return !!(m && m.aparte && (on || []).indexOf(m.aparte) < 0); }
+  /** The memories without those set apart in a group not turned on. */
+  function apart(list, on) { return (list || []).filter(function (m) { return !isApart(m, on); }); }
+  function apartKey(member) { return 'zs_recuerdos_aparte_' + String(member || ''); }
+  /** The groups a person turned on, from their browser's store; none when unknown (the default). */
+  function apartStored(store, member) {
+    if (!store || !/^p[a-f0-9]{12}$/.test(String(member || ''))) return [];
+    try { var o = JSON.parse(store.getItem(apartKey(member))); return groups(o && o.on); } catch (e) { return []; }
+  }
+  function apartStore(store, member, ids) {
+    if (!store || !/^p[a-f0-9]{12}$/.test(String(member || ''))) return;
+    try { store.setItem(apartKey(member), JSON.stringify({ on: groups(ids) })); } catch (e) {}
+  }
+
+  // ---------------------------------------------------------------
   // Times
   // ---------------------------------------------------------------
   function clock(sec) {
@@ -284,7 +322,9 @@
     KINDS: KINDS, MEMORY_ID: MEMORY_ID, PERSON_KEY: PERSON_KEY, fold: fold, parseName: parseName, personKey: personKey, personOf: personOf, hasPerson: hasPerson,
     dateKey: dateKey, dateLabel: dateLabel, fromIso: fromIso, sortMemories: sortMemories, timeline: timeline,
     matches: matches, normFilters: normFilters, facets: facets, readQuery: readQuery, writeQuery: writeQuery,
-    pickToday: pickToday, ofTheDay: ofTheDay, clock: clock, minutes: minutes
+    pickToday: pickToday, ofTheDay: ofTheDay, clock: clock, minutes: minutes,
+    APARTE: APARTE, APARTE_ID: APARTE_ID, isGroup: isGroup, groups: groups, isApart: isApart, apart: apart,
+    apartKey: apartKey, apartStored: apartStored, apartStore: apartStore
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RecuerdosEngine = api;

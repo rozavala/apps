@@ -903,7 +903,8 @@ search.
   "Nochebuena de 1994"; no `date` or `y: null`: undated), `title`
   (optional), `place`, `summary`, `people`, `tags`, `clip` (a file in
   `_recuerdos/clips/`: 1–40 of a–z, 0–9, `-`, then `.mp4`) and `poster` (in
-  `_recuerdos/posters/`, the same with `.jpg`).
+  `_recuerdos/posters/`, the same with `.jpg`), and `aparte` (optional:
+  the moment is set apart, see "Moments set apart" below).
 - `people`: each a name as written (`"Ana"`; `" (revisar)"` at the end:
   not sure) or a person linked to someone real: `{ "name": "Rodrigo",
   "tree": "I1" }` (a person in the family tree: `I` and 1–7 digits, as
@@ -983,6 +984,44 @@ to where it was opened from). In Árbol, a person's page gets "Recuerdos
 (N)" linking there while Recuerdos is on and N > 0
 (`GET /api/family/recuerdos/counts`: `{ tree: { <tree id>: n } }`, one
 request when Árbol loads; a 404 while Recuerdos is off, so no link).
+
+**Moments set apart** ("Incluir viajes de los papás"). Some moments are
+not much about the rest of the family (the owner's parents' trips on their
+own: Europe, Africa…). A tape's segment may say `"aparte": "<group>"`;
+those moments are hidden unless the person turns their group on.
+
+- The groups are a catalog in code, `APARTE` in `js/recuerdos-engine.js`
+  (an id of 1–30 of a–z, 0–9, `-`; its words in Spanish and English).
+  Today one: `viajes-papas`, "viajes de los papás" / "parents' trips". A
+  group that is not there (a typo, or anything else) is logged once
+  (`… aparte "x" is not a known group …; ignored`) and the moment shows
+  as any other. A new group: add it to `APARTE` (the switch shows its
+  words: "Incluir <es>" / "Include <en>").
+- Hidden, unless that group is on: the timeline, its counts, the kinds,
+  the person / place / tag lists (and their counts: a place only a hidden
+  moment has is not offered), the year jump, the search box, "¿Dónde se
+  dice…?" and the hub's "Un día como hoy". Shown always: a person's page
+  (`?persona=`: someone looking for a person sees all their moments) and a
+  link to a moment (`recuerdos.html#v-<id>`, a shared link, the hub's
+  card, the moments before and after it on its tape).
+- The switch: a checkbox over the filters, "Incluir viajes de los papás
+  (N)", only when some moment is in the group (N: how many), never on a
+  person's page. Off at first. Kept per person in their browser
+  (`localStorage`, `zs_recuerdos_aparte_<member id>`: `{ "on": [ids] }`;
+  the family site has no per-person settings on the server besides the
+  language), so another device starts off again. The hub reads the same
+  key.
+- The server: `GET /api/family/recuerdos` gives every memory (a set-apart
+  one with `aparte: "<id>"`) and `aparte: [{ id, es, en, n }]` (the groups
+  with at least one memory); the page leaves them out. `GET today` and
+  `GET dicho` leave them out themselves unless asked with
+  `?aparte=<id>[,<id>]` (unknown ids ignored), so "Un día como hoy" never
+  picks a hidden moment and the 60 best spoken matches are all shown ones.
+  Árbol's "Recuerdos (N)" counts them (it leads to the person's page).
+- **After deploying:** add `"aparte": "viajes-papas"` to each of those
+  segments in their tapes' files (by hand or a script; no restart), then
+  check the log for `aparte` problems. The admin's moment editor keeps
+  the field as it is (it does not change it).
 
 **"¿Dónde se dice…?" — a moment by what is said in it.** The search box
 also finds the moments where its words are said, from the tapes'
@@ -1274,7 +1313,9 @@ site count as desktop.
   and `tests/e2e/recuerdos-people.spec.js` (linked people, person pages, suggestions, the review, the
   moment editor; `RECUERDOS_SHOTS` too), `tests/unit/family-recuerdos-dicho.spec.js` and
   `tests/e2e/recuerdos-dicho.spec.js` (the search by what is said: a line's moment, the query, the
-  ranking, the never-the-text rule, a phone; `DICHO_SHOTS=<folder>`), `tests/unit/family-activity.spec.js`, `tests/e2e/actividad.spec.js`
+  ranking, the never-the-text rule, a phone; `DICHO_SHOTS=<folder>`),
+  `tests/unit/family-recuerdos-aparte.spec.js` and `tests/e2e/recuerdos-aparte.spec.js` (moments set
+  apart: the check, where they are hidden and shown, the switch, the hub; `APARTE_SHOTS=<folder>`), `tests/unit/family-activity.spec.js`, `tests/e2e/actividad.spec.js`
   (`ACT_SHOTS=<folder>`), `tests/unit/family-hub-server.spec.js` (the family photo, Patrón de lancha's
   catalog entry and each person's own progress), `tests/unit/familia-events.spec.js` (the events' order),
   `tests/e2e/familia-photo.spec.js` (the photo on the hub and in the settings; Patrón de lancha on this
