@@ -22,6 +22,13 @@
        place, a tag, each with how many there are. They live in the
        address (?q=…&tipo=…&persona=…&lugar=…&tema=…), so a filtered view
        can be shared or kept as a bookmark;
+     - moments set apart (a tape's moment with aparte: "viajes-papas", the
+       parents' trips on their own; js/recuerdos-engine.js, APARTE): left
+       out of the timeline, its filters and counts, the search and what is
+       said, unless the person ticks "Incluir viajes de los papás" over the
+       filters (shown only when there are such moments; off at first; kept
+       in this browser for that person, and the hub's "Un día como hoy"
+       follows it). A person's page and a link to a moment show them always;
      - a person's page: ?persona=t:<tree id> (or m:<roster id>) shows who
        they are (name, years, "Ver en el Árbol") over their memories, with
        the other filters still there. Every linked name on a card or a
@@ -65,6 +72,8 @@
 
   var S = {
     me: null, list: null, byId: {}, persons: {}, sources: {}, nsug: 0, err: null, loading: true,
+    aparte: [],   // the groups of moments set apart there are: [{ id, es, en, n }]
+    on: [],       // the ones this person turned on (kept in this browser: E.apartStored)
     f: { q: '', kind: '', person: '', place: '', tag: '' },
     view: 'list', queue: null, qmsg: null, qbusy: null,
     open: null, fromPage: false, back: null,
@@ -187,9 +196,23 @@
   // Filters
   // ---------------------------------------------------------------
   function active() { var f = S.f; return !!(String(f.q).trim() || f.kind || f.person || f.place || f.tag); }
+  function personPage() { return isPersonKey(S.f.person); }
+  /** The groups set apart shown now: all of them on a person's page, else the ones turned on. */
+  function onNow() { return personPage() ? S.aparte.map(function (g) { return g.id; }) : S.on; }
+  /** The memories the timeline is made of: without those set apart (unless turned on). */
+  function shownList() { return E.apart(S.list || [], onNow()); }
   function filtered() {
     var nf = E.normFilters(S.f);
-    return (S.list || []).filter(function (m) { return E.matches(m, nf); });
+    return shownList().filter(function (m) { return E.matches(m, nf); });
+  }
+  // "Incluir viajes de los papás": over the filters, only when some moment is set apart (not on a person's page)
+  function apartHtml() {
+    if (personPage() || !S.aparte.length) return '';
+    return '<div class="rc-aparte">' + S.aparte.map(function (g) {
+      var on = S.on.indexOf(g.id) >= 0;
+      return '<label class="rc-apart" for="rc-ap-' + esc(g.id) + '"><input type="checkbox" id="rc-ap-' + esc(g.id) + '" data-act="aparte" data-g="' + esc(g.id) + '"' + (on ? ' checked' : '') + '>' +
+        '<span>' + esc(T('Incluir ' + g.es, 'Include ' + g.en)) + ' <small>(' + g.n + ')</small></span></label>';
+    }).join('') + '</div>';
   }
   function select(id, act, label, all, items, cur) {
     var fc = E.fold(cur);
@@ -214,8 +237,9 @@
     return h + '</select></label>';
   }
   function filtersHtml() {
-    var fc = E.facets(S.list || [], S.f, S.persons);
-    var kinds = ['video', 'album', 'recording'].filter(function (k) { return (S.list || []).some(function (m) { return m.kind === k; }); });
+    var base = shownList();
+    var fc = E.facets(base, S.f, S.persons);
+    var kinds = ['video', 'album', 'recording'].filter(function (k) { return base.some(function (m) { return m.kind === k; }); });
     var h = '';
     if (kinds.length > 1) {
       var total = kinds.reduce(function (n, k) { return n + (fc.kind[k] || 0); }, 0);
@@ -230,7 +254,7 @@
     if (fc.place.length || S.f.place) h += select('rc-place', 'place', T('Lugar', 'Place'), T('Todos los lugares', 'All places'), fc.place, S.f.place);
     if (fc.tag.length || S.f.tag) h += select('rc-tag', 'tag', T('Tema', 'Tag'), T('Todos los temas', 'All tags'), fc.tag, S.f.tag);
     h += '</div>';
-    var list = filtered(), n = list.length, all = (S.list || []).length, more = spokenOnly(list).length;
+    var list = filtered(), n = list.length, all = base.length, more = spokenOnly(list).length;
     h += '<div class="rc-countrow"><p class="rc-count" id="rc-count" role="status">' + esc((n === all ? plural(all, T('recuerdo', 'memory'), T('recuerdos', 'memories')) : T(n + ' de ' + all + ' recuerdos', n + ' of ' + all + ' memories')) +
       (more ? T(' · ' + more + ' más por lo que se dice', ' · ' + more + ' more by what is said') : '')) + '</p>' +
       (active() ? '<button type="button" class="fam-btn small ghost" data-act="clear">' + A.icon.clear + '<span>' + esc(T('Quitar filtros', 'Clear filters')) + '</span></button>' : '') + '</div>';
@@ -294,7 +318,9 @@
     if (!S.sources || !S.sources.dicho || S.view !== 'list') return null;
     var q = String(S.f.q || '').replace(/\s+/g, ' ').trim();
     if (q.length > 60 || (E.fold(q).match(/\p{L}/gu) || []).length < 3) return null;
-    return { key: E.fold(q), q: q };
+    // the server leaves out the moments set apart that are not shown (before it takes the best 60)
+    var on = onNow().join(',');
+    return { key: E.fold(q) + '|' + on, q: q, on: on };
   }
   function dichoTake(key, q, results) {
     var at = {};
@@ -316,7 +342,7 @@
         dichoTake(w.key, S.dicho.q, list);
         update();
       };
-      api('GET', BASE + '/dicho?q=' + encodeURIComponent(w.q)).then(function (d) {
+      api('GET', BASE + '/dicho?q=' + encodeURIComponent(w.q) + (w.on ? '&aparte=' + encodeURIComponent(w.on) : '')).then(function (d) {
         var list = (Array.isArray(d && d.results) ? d.results : []).filter(function (r) { return r && /^v-/.test(r.id || '') && E.MEMORY_ID.test(r.id) && Array.isArray(r.at); }).map(function (r) {
           return { id: r.id, at: r.at.filter(function (t) { return typeof t === 'number' && isFinite(t) && t >= 0; }).slice(0, 3) };
         });
@@ -345,7 +371,8 @@
     var shown = {};
     list.forEach(function (m) { shown[m.id] = 1; });
     var nf = E.normFilters({ q: '', kind: S.f.kind, person: S.f.person, place: S.f.place, tag: S.f.tag });
-    return S.dicho.results.map(function (r) { return S.byId[r.id]; }).filter(function (m) { return m && !shown[m.id] && E.matches(m, nf); });
+    var on = onNow();
+    return S.dicho.results.map(function (r) { return S.byId[r.id]; }).filter(function (m) { return m && !shown[m.id] && !E.isApart(m, on) && E.matches(m, nf); });
   }
   function spokenHtml(spoken) {
     var q = S.dicho.q;
@@ -359,16 +386,21 @@
     return '<p class="rc-add"><a class="rc-plain rc-sugs" href="recuerdos.html?sugerencias=1" data-act="queue">' + A.icon.inbox +
       '<span>' + esc(T('Sugerencias', 'Suggestions') + ' (' + S.nsug + ')') + '</span></a></p>';
   }
-  function intro() {
+  /** "40 momentos de video · 3 álbumes": what the timeline has (the switch changes it). */
+  function introCounts() {
     var c = { video: 0, album: 0, recording: 0 };
-    (S.list || []).forEach(function (m) { c[m.kind]++; });
+    shownList().forEach(function (m) { c[m.kind]++; });
     var parts = [];
     if (c.video) parts.push(plural(c.video, T('momento de video', 'video moment'), T('momentos de video', 'video moments')));
     if (c.album) parts.push(plural(c.album, T('álbum', 'album'), T('álbumes', 'albums')));
     if (c.recording) parts.push(plural(c.recording, T('grabación', 'recording'), T('grabaciones', 'recordings')));
+    return parts.join(' · ');
+  }
+  function intro() {
+    var counts = introCounts();
     return '<section class="rc-hero">' + A.logo(76) + '<div><h1>' + esc(T('Recuerdos', 'Memories')) + '</h1>' +
       '<p>' + esc(T('Los videos de la familia, los álbumes de fotos y las grabaciones, en una sola línea del tiempo: de lo más nuevo a lo más antiguo.', 'The family\'s home videos, photo albums and recordings on one timeline, newest first.')) + '</p>' +
-      (parts.length ? '<p class="rc-small">' + esc(parts.join(' · ')) + '</p>' : '') +
+      '<p class="rc-small" id="rc-icount"' + (counts ? '' : ' hidden') + '>' + esc(counts) + '</p>' +
       (S.sources.albumes && AF ? '<p class="rc-add"><a class="rc-plain rc-aladd" href="#' + NEW_ALBUM + '" data-act="aladd">' + A.icon.plus + '<span>' + esc(T('Agregar un álbum', 'Add an album')) + '</span></a></p>' : '') +
       adminEntry() + '</div></section>';
   }
@@ -434,14 +466,14 @@
   }
   function pageHtml() {
     if (S.view === 'queue') return top() + queueHtml();
-    var personPage = isPersonKey(S.f.person);
-    var h = top() + (personPage ? personHero() : intro());
+    var h = top() + (personPage() ? personHero() : intro());
     if (!S.list.length) {
       return h + '<section class="fam-sec"><h2 class="fam-h2">' + esc(T('Todavía no hay recuerdos', 'No memories yet')) + '</h2><p class="fam-empty">' +
         esc(T('Aquí van a aparecer los videos de la familia (cuando estén cargados), los álbumes de fotos que agreguen (arriba: «Agregar un álbum») y las grabaciones con fecha de Canciones y poemas.', 'The family\'s videos (once they are loaded), the photo albums you add (above: "Add an album") and the dated recordings of Songs & poems will show here.')) + '</p></section>' + albumAdmin();
     }
     h += '<div class="rc-bar"><label class="rc-search"><span class="rc-sr">' + esc(T('Buscar', 'Search')) + '</span>' + A.icon.search +
       '<input id="rc-q" type="search" data-act="q" value="' + esc(S.f.q) + '" placeholder="' + esc(T('Buscar: un lugar, una persona, qué pasó…', 'Search: a place, a person, what happened…')) + '" autocomplete="off" enterkeyhint="search"></label></div>' +
+      apartHtml() +
       '<div id="rc-filters" class="rc-filters">' + filtersHtml() + '</div>' +
       (S.pmsg ? '<p class="fam-msg rc-pmsg" role="status">' + esc(S.pmsg) + '</p>' : '') +
       '<div id="rc-items">' + itemsHtml() + '</div>' + albumAdmin();
@@ -469,6 +501,8 @@
     syncDicho();
     if (f) f.innerHTML = filtersHtml();
     if (it) it.innerHTML = itemsHtml();
+    var ic = document.getElementById('rc-icount');
+    if (ic) { var c = introCounts(); ic.textContent = c; ic.hidden = !c; }
     writeAddress();
     if (focusSel) { var el = root.querySelector(focusSel); if (el) el.focus(); }
   }
@@ -1266,6 +1300,14 @@
       return;
     }
     if (a === 'place' || a === 'tag') { S.f[a] = t.value; update('#rc-' + a); return; }
+    if (a === 'aparte') {
+      var g = t.getAttribute('data-g');
+      if (!E.isGroup(g)) return;
+      S.on = E.groups(S.on.filter(function (x) { return x !== g; }).concat(t.checked ? [g] : []));
+      E.apartStore(window.localStorage, S.me && S.me.id, S.on);
+      update();
+      return;
+    }
     if (a === 'year' && t.value) {
       var sec = document.getElementById('rc-y-' + t.value);
       if (sec) { sec.scrollIntoView({ block: 'start' }); var hd = sec.querySelector('h3'); if (hd) { hd.setAttribute('tabindex', '-1'); hd.focus({ preventScroll: true }); } }
@@ -1305,6 +1347,8 @@
     S.list.forEach(function (m) { S.byId[m.id] = m; });
     S.persons = d.persons && typeof d.persons === 'object' ? d.persons : {};
     S.sources = d.sources || {};
+    S.aparte = (Array.isArray(d.aparte) ? d.aparte : []).filter(function (g) { return g && E.isGroup(g.id) && typeof g.n === 'number' && g.n > 0; })
+      .map(function (g) { var c = E.APARTE[g.id]; return { id: g.id, es: c.es, en: c.en, n: Math.floor(g.n) }; });
     if (typeof d.suggestions === 'number') S.nsug = d.suggestions;
   }
   function load() {
@@ -1456,6 +1500,7 @@
   var me = typeof zsFamilyMe === 'function' ? zsFamilyMe() : null;
   if (!me) { S.err = 1; S.loading = false; renderAll(); return; }
   S.me = { id: me.id, name: me.name, lang: me.lang || 'es', isAdmin: !!me.isAdmin };
+  try { S.on = E.apartStored(window.localStorage, me.id); } catch (e) { S.on = []; }
   S.f = E.readQuery(location.search);
   S.view = readView();
   renderAll();

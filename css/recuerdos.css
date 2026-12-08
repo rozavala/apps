@@ -47,6 +47,16 @@
 .rc-search:focus-within { border-color: var(--rc-rust); box-shadow: 0 0 0 3px rgba(122,59,38,.16); }
 .rc-search input { flex: 1; min-width: 0; width: 100%; border: 0; outline: 0; background: transparent; font: 700 1.08rem var(--font-body); color: var(--fam-ink); min-height: 50px; }
 
+/* "Incluir viajes de los papás": moments set apart, off at first (js/recuerdos.js apartHtml) */
+.rc-aparte { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 8px; }
+.rc-apart {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px; max-width: 100%;
+  font-weight: 800; font-size: .98rem; color: #4E3E34; cursor: pointer;
+}
+.rc-apart input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--rc-rust); cursor: pointer; }
+.rc-apart input:focus-visible { outline: 3px solid rgba(122,59,38,.45); outline-offset: 2px; }
+.rc-apart small { color: #A08F80; font-weight: 700; }
+
 .rc-kinds { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
 .rc-kind {
   min-height: 46px; padding: 0 16px; border-radius: 99px; border: 2px solid #E2D2C1; background: #fff;

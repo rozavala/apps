@@ -28,6 +28,7 @@
            "people": ["Ana", "Luis (revisar)", { "name": "Rodrigo", "tree": "I1" },
                       { "name": "Hugo", "member": "p0123456789ab", "unsure": true }],
            "tags": ["verano"],
+           "aparte": "viajes-papas" (optional, see "Set apart" below),
            "clip": "cinta-04-01.mp4", "poster": "cinta-04-01.jpg" }] }
      DATA_DIR/_recuerdos/clips/<clip>       the moment's mp4 (H.264 + AAC plays everywhere)
      DATA_DIR/_recuerdos/posters/<poster>   its picture (jpg)
@@ -82,6 +83,17 @@
 
    Albums come in while Álbumes is on, dated recordings while Canciones y
    poemas is on (their pages and covers are not there otherwise).
+
+   Set apart: a moment with aparte: "<group>" (a group of the catalog in
+   js/recuerdos-engine.js, APARTE; today "viajes-papas", the parents'
+   trips on their own) is left out of the hub's "Un día como hoy" (GET
+   today) and of "¿Dónde se dice…?" (GET dicho) unless the request turns
+   its group on (?aparte=viajes-papas; several: comma-separated), and the
+   page leaves it out of the timeline, its filters and its search the same
+   way (the switch "Incluir viajes de los papás"). The list (GET) still
+   gives every memory, with its aparte, and which groups there are with
+   how many: a person's page and a link to a moment show them always. An
+   unknown group is logged and ignored (the moment is like any other).
 
    "¿Dónde se dice…?" (GET dicho?q=): a moment found by what is said in
    it, from the tapes' transcripts (DATA_DIR/_recuerdos/transcripts/<tape
@@ -341,11 +353,16 @@ function checkTape(d, fileId, thisYear) {
       const c = str(t) ? cleanTag(t) : null;
       if (c && !tseen.has(R.fold(c)) && tags.length < LIMITS.tags) { tseen.add(R.fold(c)); tags.push(c); }
     }
+    let aparte = null;
+    if (s.aparte !== undefined && s.aparte !== null && s.aparte !== '') {
+      if (R.isGroup(s.aparte)) aparte = s.aparte;
+      else problems.push(where + ': aparte ' + (str(s.aparte) ? '"' + cleanText(s.aparte, 40) + '"' : 'that is not text') + ' is not a known group (' + Object.keys(R.APARTE).join(', ') + '); ignored, shown as any other moment');
+    }
     ids.add(s.id);
     tape.segments.push({
       id: s.id, start, end, date: dt.value,
       title: cleanText(s.title, LIMITS.title), place: cleanText(s.place, LIMITS.place), summary: cleanText(s.summary, LIMITS.summary),
-      people, tags, clip: str(s.clip) && s.clip ? s.clip : null, poster
+      people, tags, clip: str(s.clip) && s.clip ? s.clip : null, poster, aparte
     });
   });
   tape.segments.sort((a, b) => a.start - b.start);
@@ -387,7 +404,7 @@ function buildAll(input) {
       const tl = titleLead(s, tape);
       const dt = Object.assign({}, s.date);
       if (!dt.label) dt.label = R.dateLabel(dt, 'es');
-      out.push({
+      const mem = {
         id: 'v-' + s.id, kind: 'video', date: dt, title: tl.title, lead: tl.lead, summary: s.summary, place: s.place,
         people: ctx.people(s.people, 'videos/' + tape.id + '.json: ' + s.id), tags: s.tags.slice(),
         cover: s.poster && hasPoster(s.poster) ? '/api/family/recuerdos/poster/' + s.poster : null,
@@ -398,7 +415,9 @@ function buildAll(input) {
           prev: i > 0 ? 'v-' + segs[i - 1].id : null, next: i < segs.length - 1 ? 'v-' + segs[i + 1].id : null,
           index: i + 1, count: segs.length
         }
-      });
+      };
+      if (s.aparte) mem.aparte = s.aparte;
+      out.push(mem);
     });
   }
   for (const a of input.albums || []) {
@@ -728,8 +747,21 @@ function create(deps) {
   }
   function memories(all) { return build(all).memories; }
 
-  function today() {
-    const list = memories(false);
+  /** The groups a request turns on: ?aparte=<id>[,<id>] (known ids only). */
+  function groupsOf(req) {
+    const v = new URL(req.url || '/', 'http://family.invalid').searchParams.get('aparte');
+    return R.groups(v === null ? '' : String(v).slice(0, 200));
+  }
+  /** The groups the memories are set apart in: [{ id, es, en, n }] (only those with a memory). */
+  function groupCounts(list) {
+    const n = {};
+    for (const m of list) if (m.aparte) n[m.aparte] = (n[m.aparte] || 0) + 1;
+    return Object.keys(R.APARTE).filter(id => n[id]).map(id => ({ id, es: R.APARTE[id].es, en: R.APARTE[id].en, n: n[id] }));
+  }
+
+  /** The hub's "Un día como hoy"; on: the groups of moments set apart the person turned on. */
+  function today(on) {
+    const list = R.apart(memories(false), on || []);
     if (!list.length) return { show: false };
     const day = N.localDay(TZ, now());
     const pick = R.pickToday(list, day);
@@ -1070,7 +1102,7 @@ function create(deps) {
       if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
       const b = build(false);
       const out = {
-        memories: b.memories, persons: b.persons,
+        memories: b.memories, persons: b.persons, aparte: groupCounts(b.memories),
         sources: { tapes: tapes.all().length, albumes: !!deps.enabled('albumes'), cancionero: !!deps.enabled('cancionero'), arbol: !!deps.enabled('arbol') }
       };
       out.sources.dicho = transcripts.count(tapes.all().map(t => t.id));   // tapes searchable by what is said
@@ -1079,7 +1111,7 @@ function create(deps) {
     }
     if (n === 1 && a === 'today') {
       if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
-      return send(res, 200, today());
+      return send(res, 200, today(groupsOf(req)));
     }
     if (n === 2 && a === 'clip') {
       if (!CLIP.test(name || '')) return send(res, 404, { error: 'not found' });
@@ -1109,8 +1141,10 @@ function create(deps) {
       const chk = DICHO.checkQuery(raw === null ? null : String(raw).slice(0, 1000));
       if (chk.error) return send(res, 400, { error: chk.error });
       if (!dichoAllowed(me.id || me.email || '?')) return send(res, 429, { error: 'too many searches; try again in a minute' });
-      const list = tapes.all();
-      return send(res, 200, { results: DICHO.search(list, transcripts.index, chk.words) });
+      const list = tapes.all(), on = groupsOf(req);
+      const hidden = new Set();
+      for (const t of list) for (const s of t.segments) if (s.aparte && on.indexOf(s.aparte) < 0) hidden.add('v-' + s.id);
+      return send(res, 200, { results: DICHO.search(list, transcripts.index, chk.words, (id) => !hidden.has(id)) });
     }
     if (a === 'suggestions') {
       if (n === 1 && method === 'POST') {
