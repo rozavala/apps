@@ -281,6 +281,22 @@ html.rc-noscroll, html.rc-noscroll body { overflow: hidden; }
 .rc-aladmin { margin: 18px 0 8px; }
 .rc-aladmin .al-admin summary { color: var(--rc-rust-dk); }
 
+/* ---------- "se dice en 3:12": found by what is said (the times sit above the card's link) ---------- */
+.rc-said { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 4px 0 0; color: #4E3226; font-size: .92rem; font-weight: 700; line-height: 1.3; }
+.rc-said-q { overflow-wrap: anywhere; min-width: 0; }
+.rc-said-t {
+  position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 3px; min-height: 44px; min-width: 44px; padding: 0 10px 0 7px;
+  border: 1.5px solid #D9BFA8; border-radius: 99px; background: #FFF8EC; color: var(--rc-rust-dk);
+  font: inherit; font-weight: 800; font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.rc-said-t .rc-ico { width: 14px; height: 14px; fill: currentColor; stroke-width: 1.5; }
+.rc-said-t:hover { background: #F3E7DB; }
+.rc-said-t:focus-visible { outline: 3px solid var(--fam-clay); outline-offset: 2px; }
+.rc-sbox .rc-said { margin: 0 0 10px; }
+.rc-saidsec { margin-top: 18px; }
+.rc-saidsec .fam-note { margin: 0 0 10px; }
+.rc-saidwait { margin: 8px 0; }
+
 /* ---------- the admin's queue ---------- */
 .rc-sugs { color: var(--rc-rust-dk); }
 .rc-sugs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }

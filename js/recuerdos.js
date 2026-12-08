@@ -13,6 +13,10 @@
      - a quick jump to a decade or a year;
      - a search box over the title, the text, the place, the people and
        the tags (accents and capitals don't matter: "nipas" finds Ñipas);
+       and, from 3 letters, over what is said on the tapes (the server
+       searches the transcripts and answers only moment ids and times:
+       a card says «ñipas» se dice en 3:12, and the time opens the clip
+       playing from there; what is said is never shown);
      - filters that combine: what (videos, albums, recordings), a person
        (the people linked to someone in the tree or on the roster), a
        place, a tag, each with how many there are. They live in the
@@ -72,6 +76,8 @@
     adding: false,   // the "Agregar un álbum" sheet is open
     amsg: null,      // { id, text }: said on an album's sheet after a save
     pmsg: null,      // said over the timeline once (an album deleted, restored)
+    dicho: null,     // the search by what is said: { key, q, results: [{ id, at }] | null, at: { <id>: [..] }, pending }
+    startAt: null,   // a video sheet opened at a time in its clip: { id, t, done }
     editAfter: null  // an old albumes.html#/a/<id>/editar: open that album's editor when it is here
   };
 
@@ -172,6 +178,8 @@
       h += '<span class="rc-people">' + people.slice(0, 6).map(chip).join('') +
         (people.length > 6 ? '<span class="rc-more">' + esc(T('y ' + (people.length - 6) + ' más', 'and ' + (people.length - 6) + ' more')) + '</span>' : '') + '</span>';
     }
+    var at = saidAt(m);
+    if (at) h += saidHtml(m.id, at, 'dicho', 'span');
     return h + '</span></article></li>';
   }
 
@@ -222,8 +230,9 @@
     if (fc.place.length || S.f.place) h += select('rc-place', 'place', T('Lugar', 'Place'), T('Todos los lugares', 'All places'), fc.place, S.f.place);
     if (fc.tag.length || S.f.tag) h += select('rc-tag', 'tag', T('Tema', 'Tag'), T('Todos los temas', 'All tags'), fc.tag, S.f.tag);
     h += '</div>';
-    var n = filtered().length, all = (S.list || []).length;
-    h += '<div class="rc-countrow"><p class="rc-count" id="rc-count" role="status">' + esc(n === all ? plural(all, T('recuerdo', 'memory'), T('recuerdos', 'memories')) : T(n + ' de ' + all + ' recuerdos', n + ' of ' + all + ' memories')) + '</p>' +
+    var list = filtered(), n = list.length, all = (S.list || []).length, more = spokenOnly(list).length;
+    h += '<div class="rc-countrow"><p class="rc-count" id="rc-count" role="status">' + esc((n === all ? plural(all, T('recuerdo', 'memory'), T('recuerdos', 'memories')) : T(n + ' de ' + all + ' recuerdos', n + ' of ' + all + ' memories')) +
+      (more ? T(' · ' + more + ' más por lo que se dice', ' · ' + more + ' more by what is said') : '')) + '</p>' +
       (active() ? '<button type="button" class="fam-btn small ghost" data-act="clear">' + A.icon.clear + '<span>' + esc(T('Quitar filtros', 'Clear filters')) + '</span></button>' : '') + '</div>';
     return h;
   }
@@ -249,7 +258,9 @@
     return h + '</nav>';
   }
   function itemsHtml() {
-    var list = filtered();
+    var list = filtered(), spoken = spokenOnly(list);
+    if (!list.length && spoken.length) return spokenHtml(spoken);
+    if (!list.length && S.dicho && S.dicho.pending) return '<p class="fam-note rc-saidwait" role="status">' + esc(T('Buscando también en lo que se dice en los videos…', 'Also searching what is said in the videos…')) + '</p>';
     if (!list.length) {
       return '<div class="fam-empty rc-none"><p>' + esc(T('Ningún recuerdo con eso. Prueba con otra palabra, otra persona u otro lugar.', 'No memory matches. Try another word, person or place.')) + '</p>' +
         '<button type="button" class="fam-btn small" data-act="clear">' + esc(T('Quitar filtros', 'Clear filters')) + '</button></div>';
@@ -269,7 +280,79 @@
         '<p class="fam-note">' + esc(T('Momentos que todavía no sabemos cuándo fueron, en el orden de cada cinta.', 'Moments we do not know the date of yet, in the order of each tape.')) + '</p>' +
         '<ul class="rc-list">' + tl.undated.map(card).join('') + '</ul></section>';
     }
-    return h;
+    return h + (spoken.length ? spokenHtml(spoken) : '');
+  }
+
+  // ---------------------------------------------------------------
+  // "¿Dónde se dice…?": moments found by what is said in them
+  // ---------------------------------------------------------------
+  // The server searches the tapes' transcripts and answers only a moment's id and times in its
+  // clip, never what is said (Whisper's text may hold anything, and children read this page):
+  // the line on a card repeats only what the person typed.
+  var dichoTimer = null, dichoSeq = 0, dichoCache = {}, dichoCached = 0;
+  function dichoWanted() {
+    if (!S.sources || !S.sources.dicho || S.view !== 'list') return null;
+    var q = String(S.f.q || '').replace(/\s+/g, ' ').trim();
+    if (q.length > 60 || (E.fold(q).match(/\p{L}/gu) || []).length < 3) return null;
+    return { key: E.fold(q), q: q };
+  }
+  function dichoTake(key, q, results) {
+    var at = {};
+    results.forEach(function (r) { at[r.id] = r.at; });
+    S.dicho = { key: key, q: q, results: results, at: at, pending: false };
+  }
+  /** After the search box changes: the search by what is said follows it (a pause first; once per query). */
+  function syncDicho() {
+    var w = dichoWanted();
+    if (!w) { S.dicho = null; clearTimeout(dichoTimer); dichoSeq++; return; }
+    if (S.dicho && S.dicho.key === w.key) { S.dicho.q = w.q; return; }
+    clearTimeout(dichoTimer);
+    var seq = ++dichoSeq;
+    if (dichoCache[w.key]) { dichoTake(w.key, w.q, dichoCache[w.key]); return; }
+    S.dicho = { key: w.key, q: w.q, results: null, at: {}, pending: true };
+    dichoTimer = setTimeout(function () {
+      var done = function (list) {
+        if (seq !== dichoSeq || !S.dicho || S.dicho.key !== w.key) return;
+        dichoTake(w.key, S.dicho.q, list);
+        update();
+      };
+      api('GET', BASE + '/dicho?q=' + encodeURIComponent(w.q)).then(function (d) {
+        var list = (Array.isArray(d && d.results) ? d.results : []).filter(function (r) { return r && /^v-/.test(r.id || '') && E.MEMORY_ID.test(r.id) && Array.isArray(r.at); }).map(function (r) {
+          return { id: r.id, at: r.at.filter(function (t) { return typeof t === 'number' && isFinite(t) && t >= 0; }).slice(0, 3) };
+        });
+        if (++dichoCached > 40) { dichoCache = {}; dichoCached = 1; }
+        dichoCache[w.key] = list;
+        done(list);
+      }, function () { done([]); });
+    }, 300);
+  }
+  function saidAt(m) {
+    var at = m && m.kind === 'video' && S.dicho && S.dicho.at[m.id];
+    return at && at.length ? at : null;
+  }
+  /** «ñipas» se dice en 3:12 · 5:40: the person's own words, then the times (act: 'dicho' opens the sheet there, 'dseek' moves the open video). */
+  function saidHtml(id, at, act, tag) {
+    var q = S.dicho.q;
+    return '<' + tag + ' class="rc-said"><span class="rc-said-q">' + esc(T('«' + q + '» se dice en', '“' + q + '” is said at')) + '</span> ' +
+      at.map(function (t) {
+        return '<button type="button" class="rc-said-t" data-act="' + act + '" data-id="' + esc(id) + '" data-t="' + t + '" aria-label="' + esc(T('Ver desde ' + E.clock(t), 'Watch from ' + E.clock(t))) + '">' +
+          A.icon.play + '<span>' + esc(E.clock(t)) + '</span></button>';
+      }).join(' ') + '</' + tag + '>';
+  }
+  /** The moments found only by what is said (not by the title, the people…), best first, that pass the other filters. */
+  function spokenOnly(list) {
+    if (!S.dicho || !S.dicho.results || !S.dicho.results.length) return [];
+    var shown = {};
+    list.forEach(function (m) { shown[m.id] = 1; });
+    var nf = E.normFilters({ q: '', kind: S.f.kind, person: S.f.person, place: S.f.place, tag: S.f.tag });
+    return S.dicho.results.map(function (r) { return S.byId[r.id]; }).filter(function (m) { return m && !shown[m.id] && E.matches(m, nf); });
+  }
+  function spokenHtml(spoken) {
+    var q = S.dicho.q;
+    return '<section class="rc-decade rc-saidsec" id="rc-d-said" aria-labelledby="rc-dh-said"><h2 class="rc-dh" id="rc-dh-said"><span>' + esc(T('Se dice en estos videos', 'Said in these videos')) + '</span>' +
+      '<small>' + esc(plural(spoken.length, T('momento', 'moment'), T('momentos', 'moments'))) + '</small></h2>' +
+      '<p class="fam-note">' + esc(T('Momentos donde alguien dice «' + q + '». Toca la hora para verlo desde ahí.', 'Moments where someone says “' + q + '”. Tap the time to watch from there.')) + '</p>' +
+      '<ul class="rc-list">' + spoken.map(card).join('') + '</ul></section>';
   }
   function adminEntry() {
     if (!isAdmin()) return '';
@@ -375,6 +458,7 @@
       return;
     }
     if (S.loading || !S.list) { root.innerHTML = top() + '<p class="fam-loading">' + esc(T('Cargando…', 'Loading…')) + '</p>'; return; }
+    syncDicho();
     root.innerHTML = pageHtml();
     if (p) seen('persona', S.f.person);
     if (S.open) renderSheet();
@@ -382,6 +466,7 @@
   // after a filter: the filters and the timeline, not the search box (it keeps its focus)
   function update(focusSel) {
     var f = document.getElementById('rc-filters'), it = document.getElementById('rc-items');
+    syncDicho();
     if (f) f.innerHTML = filtersHtml();
     if (it) it.innerHTML = itemsHtml();
     writeAddress();
@@ -594,8 +679,12 @@
       (m.kind === 'video' && o.tapeTitle ? '<span class="rc-stape">' + esc(o.tapeTitle + (o.count > 1 ? ' · ' + T(o.index + ' de ' + o.count, o.index + ' of ' + o.count) : '')) + '</span>' : '') + '</p>' +
       '<button type="button" class="rc-x" data-act="close" aria-label="' + esc(T('Cerrar', 'Close')) + '">' + A.icon.close + '</button></div>';
     if (m.kind === 'video' && localUrl(o.clip)) {
+      // opened at a time ("se dice en 3:12"): the clip starts there (a media fragment, and currentTime once it loads)
+      var st = S.startAt && S.startAt.id === m.id ? S.startAt.t : 0;
       h += '<div class="rc-player"><video controls playsinline preload="metadata"' + (localUrl(m.cover) ? ' poster="' + esc(m.cover) + '"' : '') +
-        ' src="' + esc(o.clip) + '" aria-label="' + esc(m.title) + '"></video></div>';
+        ' src="' + esc(o.clip + (st > 0 ? '#t=' + st : '')) + '" aria-label="' + esc(m.title) + '"></video></div>';
+      var sat = saidAt(m);
+      if (sat) h += saidHtml(m.id, sat, 'dseek', 'p');
     } else {
       h += '<div class="rc-spic">' + picture(m) + '</div>';
     }
@@ -668,11 +757,24 @@
     var nb = d.querySelector('.rc-sbox'); if (nb && top) nb.scrollTop = top;
     var v = d.querySelector('video');
     if (v) v.addEventListener('play', function () { seen('play', m.id); });
+    var st = S.startAt;
+    if (v && m && st && st.id === m.id && !st.done) {
+      // once: started at the time tapped (the tap lets it play with sound)
+      st.done = true;
+      seek(v, st.t);
+    }
+  }
+  /** Play the open video from t seconds into its clip. */
+  function seek(v, t) {
+    var go = function () { try { if (Math.abs(v.currentTime - t) > 0.5) v.currentTime = t; } catch (e) {} };
+    if (v.readyState >= 1) go(); else v.addEventListener('loadedmetadata', go, { once: true });
+    try { var p = v.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
   }
   /** Open a memory. step: a move to the moment before or after (the address is replaced, not added to). */
   function show(id, step) {
     if (!S.byId[id]) return;
     if (S.open !== id || S.adding) { S.help = null; S.edit = null; if (aform) aform.stop(); }
+    if (S.startAt && S.startAt.id !== id) S.startAt = null;
     S.adding = false;
     S.open = id;
     var d = sheetEl();
@@ -701,7 +803,7 @@
   function hide() {
     var d = sheet;
     var wasAdding = S.adding;
-    S.open = null; S.help = null; S.edit = null; S.adding = false; S.amsg = null;
+    S.open = null; S.help = null; S.edit = null; S.adding = false; S.amsg = null; S.startAt = null;
     if (aform) aform.stop();
     if (!d) return;
     var v = d.querySelector('video');
@@ -832,6 +934,7 @@
     var a = el.getAttribute('data-act'), m = S.byId[S.open];
     if (a === 'close') { close(); return; }
     if (a === 'go') { var id = el.getAttribute('data-id'); if (S.byId[id]) show(id, true); return; }
+    if (a === 'dseek') { var sv = sheet.querySelector('video'), stt = +el.getAttribute('data-t'); if (sv && stt >= 0) seek(sv, stt); return; }
     if (!m) return;
     if (a === 'who') { S.help = { id: m.id, mode: 'who', name: el.getAttribute('data-name') || '', key: el.getAttribute('data-key') || null, q: el.getAttribute('data-name') || '' }; rerenderHelp('#rc-hfind'); if (S.help.q) find(S.help, helpResults); return; }
     if (a === 'whoalbum') { S.help = { id: m.id, mode: 'album', q: '' }; rerenderHelp('#rc-hfind'); return; }
@@ -1101,6 +1204,16 @@
       S.back = null; S.fromPage = true;
       history.pushState({ rc: 1 }, '', location.pathname + location.search + '#' + NEW_ALBUM);
       showAdd();
+      return;
+    }
+    if (a === 'dicho') {
+      // a time on a card: the moment's sheet, its clip playing from there (the address gets its #, so Back closes it)
+      var did = el.getAttribute('data-id'), dt = +el.getAttribute('data-t');
+      if (!S.byId[did] || !(dt >= 0)) return;
+      S.back = did; S.fromPage = true;
+      S.startAt = { id: did, t: dt, done: false };
+      history.pushState({ rc: 1 }, '', location.pathname + location.search + '#' + did);
+      show(did);
       return;
     }
     if (a === 'lang') return setLang(el.getAttribute('data-lang'));

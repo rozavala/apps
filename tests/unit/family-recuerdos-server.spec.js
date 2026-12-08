@@ -159,7 +159,7 @@ test.describe('Recuerdos on the family site', () => {
     const r = await S.json('GET', R, { as: ANA });
     expect(r.status).toBe(200);
     // Canciones y poemas is off, and there are no albums yet: only the tapes (the albums come with Recuerdos)
-    expect(r.body.sources).toEqual({ tapes: 2, albumes: true, cancionero: false, arbol: true });
+    expect(r.body.sources).toEqual({ tapes: 2, albumes: true, cancionero: false, arbol: true, dicho: 0 });
     expect(r.body.memories.map(m => m.id)).toEqual(['v-cinta-01-01', 'v-cinta-01-02', 'v-cinta-01-07', 'v-cinta-02-01', 'v-cinta-02-02']);
     const [a, b, c, u1] = r.body.memories;
     expect(a).toEqual({
@@ -249,7 +249,7 @@ test.describe('Recuerdos on the family site', () => {
     // the old "albumes" switch is off: the albums are part of Recuerdos
     expect(JSON.parse(fs.readFileSync(path.join(S.dataDir, '_config.json'), 'utf8')).apps.albumes).toBe(false);
     const r = (await S.json('GET', R, { as: ANA })).body;
-    expect(r.sources).toEqual({ tapes: 2, albumes: true, cancionero: true, arbol: true });
+    expect(r.sources).toEqual({ tapes: 2, albumes: true, cancionero: true, arbol: true, dicho: 0 });
     expect(r.memories.map(m => m.id)).toEqual(['a-navidad-2022', 'r-' + ids.rec, 'v-cinta-01-01', 'v-cinta-01-02', 'v-cinta-01-07', 'v-cinta-02-01', 'v-cinta-02-02']);
     expect(r.memories[0]).toEqual({
       id: 'a-navidad-2022', kind: 'album', date: { y: 2022, m: 12, d: 24, approx: false, label: '24 de diciembre de 2022', auto: true },
