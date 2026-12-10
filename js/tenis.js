@@ -117,6 +117,17 @@
   function V() { return S.v; }
   function player(id) { var v = V(); for (var i = 0; v && i < v.players.length; i++) if (v.players[i].id === id) return v.players[i]; return null; }
   function nameOf(id) { var p = player(id); return p ? p.name : '?'; }
+  // Guests ("invitados", the roster's `guest`): listed after the family, with a small tag
+  function guestTag(p) { return p && p.guest ? ' <span class="fam-guest">' + esc(T('invitado', 'guest')) + '</span>' : ''; }
+  function guestText(p) { return p && p.guest ? ' · ' + T('invitado', 'guest') : ''; }
+  function byName(a, b) { return a.name.localeCompare(b.name, 'es'); }
+  // <option>s of some players: the family, then an "Invitados" group
+  function playerOptions(list, cur) {
+    var opt = function (p) { return '<option value="' + esc(p.id) + '"' + (p.id === cur ? ' selected' : '') + '>' + esc(p.name + guestText(p)) + '</option>'; };
+    var fam = list.filter(function (p) { return !p.guest; }), gs = list.filter(function (p) { return p.guest; });
+    if (!gs.length) return fam.map(opt).join('');
+    return '<optgroup label="' + esc(T('Familia', 'Family')) + '">' + fam.map(opt).join('') + '</optgroup><optgroup label="' + esc(T('Invitados', 'Guests')) + '">' + gs.map(opt).join('') + '</optgroup>';
+  }
   function team(id) {
     var v = V();
     if (!v || !v.draw) return null;
@@ -341,7 +352,7 @@
   }
 
   function playerCard(p, mineList) {
-    var h = '<li class="ten-player' + (p.id === S.me.id ? ' me' : '') + '"><div class="ten-pwho"><b>' + esc(p.name) + (p.nick ? ' <span class="fam-nick">«' + esc(p.nick) + '»</span>' : '') + (p.id === S.me.id ? ' <i>' + esc(T('(tú)', '(you)')) + '</i>' : '') + '</b>' +
+    var h = '<li class="ten-player' + (p.id === S.me.id ? ' me' : '') + '"><div class="ten-pwho"><b>' + esc(p.name) + (p.nick ? ' <span class="fam-nick">«' + esc(p.nick) + '»</span>' : '') + (p.id === S.me.id ? ' <i>' + esc(T('(tú)', '(you)')) + '</i>' : '') + guestTag(p) + '</b>' +
       '<small>' + esc(catLine(p)) + '</small>' +
       '<small class="ten-pstate"><span class="ten-st ' + p.status + '">' + esc(W(STATUS[p.status])) + '</span>' + dots(p.level) +
       (p.level ? '<span class="ten-lvtxt">' + esc(levelText(p.cat, p.level)) + '</span>' : '<span class="ten-lvtxt muted">' + esc(T('Falta el nivel', 'Level missing')) + '</span>') + '</small>' +
@@ -380,8 +391,10 @@
     groups.forEach(function (g) {
       var list = v.players.filter(function (p) { return p.cat === g[0]; });
       if (!list.length) return;
-      list.sort(function (a, b) { return a.name.localeCompare(b.name, 'es'); });
-      h += '<section class="fam-sec"><h2 class="fam-h2">' + esc(g[1]) + ' <small class="ten-n">' + list.length + '</small></h2><ul class="ten-players">' + list.map(function (p) { return playerCard(p, false); }).join('') + '</ul></section>';
+      var fam = list.filter(function (p) { return !p.guest; }).sort(byName), gs = list.filter(function (p) { return p.guest; }).sort(byName);
+      h += '<section class="fam-sec"><h2 class="fam-h2">' + esc(g[1]) + ' <small class="ten-n">' + list.length + '</small></h2>' +
+        (fam.length ? '<ul class="ten-players">' + fam.map(function (p) { return playerCard(p, false); }).join('') + '</ul>' : '') +
+        (gs.length ? '<h3 class="ten-guests-h">' + esc(T('Invitados', 'Guests')) + ' <small class="ten-n">' + gs.length + '</small></h3><ul class="ten-players">' + gs.map(function (p) { return playerCard(p, false); }).join('') + '</ul>' : '') + '</section>';
     });
     return h;
   }
@@ -426,10 +439,10 @@
       h += '<div class="ten-left" role="group" aria-label="' + esc(T('Jugador que sobra', 'Player left over')) + '"><p><b>' + esc(T('Sobra: ', 'Left over: ') + nameOf(d.left)) + '</b> ' + esc(T('(número impar de jugadores)', '(an odd number of players)')) + '</p>' +
         '<div class="fam-row"><button class="fam-btn small ghost" type="button" data-act="sit" data-cat="' + cat + '" data-pid="' + esc(d.left) + '">' + esc(T('Que descanse', 'Sits out')) + '</button></div>' +
         '<label class="ten-lbl" for="ten-partner-' + cat + '">' + esc(T('O darle una pareja de la familia', 'Or give them a partner from the family')) + '</label>' +
-        '<div class="ten-inline"><select class="fam-input" id="ten-partner-' + cat + '"><option value="">' + esc(T('Elegir…', 'Pick…')) + '</option>' + free.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>'; }).join('') + '</select>' +
+        '<div class="ten-inline"><select class="fam-input" id="ten-partner-' + cat + '"><option value="">' + esc(T('Elegir…', 'Pick…')) + '</option>' + playerOptions(free, null) + '</select>' +
         '<button class="fam-btn small" type="button" data-act="partner" data-cat="' + cat + '">' + esc(T('Formar pareja', 'Pair them')) + '</button></div>' +
         '<label class="ten-lbl" for="ten-leftpick-' + cat + '">' + esc(T('O que sobre otro', 'Or leave someone else over')) + '</label>' +
-        '<div class="ten-inline"><select class="fam-input" id="ten-leftpick-' + cat + '">' + inDraw.map(function (p) { return '<option value="' + esc(p.id) + '"' + (p.id === d.left ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select>' +
+        '<div class="ten-inline"><select class="fam-input" id="ten-leftpick-' + cat + '">' + playerOptions(inDraw, d.left) + '</select>' +
         '<button class="fam-btn small ghost" type="button" data-act="leftpick" data-cat="' + cat + '">' + esc(T('Sortear así', 'Draw like that')) + '</button></div></div>';
     } else if (d.left) {
       h += '<p class="ten-left">' + esc(T('Sobra: ', 'Left over: ') + nameOf(d.left)) + '</p>';

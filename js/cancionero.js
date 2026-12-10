@@ -1032,7 +1032,7 @@
     return F.members.map(function (id) {
       var p = null;
       S.people.forEach(function (x) { if (x.id === id) p = x; });
-      return '<span class="cn-mchip">' + esc(p ? personName(p) : '?') + '<button type="button" data-act="mdel" data-id="' + esc(id) + '" aria-label="' + esc(T('Quitar ', 'Remove ') + (p ? p.name : '')) + '">&times;</button></span>';
+      return '<span class="cn-mchip">' + esc(p ? personName(p) : '?') + (p && p.guest ? ' <span class="fam-guest">' + esc(T('invitado', 'guest')) + '</span>' : '') + '<button type="button" data-act="mdel" data-id="' + esc(id) + '" aria-label="' + esc(T('Quitar ', 'Remove ') + (p ? p.name : '')) + '">&times;</button></span>';
     }).join('');
   }
   function pageEdit() {
@@ -1051,7 +1051,7 @@
       '<div class="cn-mchips">' + memberChips() + '</div>' +
       '<div class="cn-inline"><input class="fam-input" id="cn-f-who" type="text" list="cn-people" data-f="who" value="' + esc(F.who) + '" placeholder="' + esc(T('Escribe un nombre', 'Type a name')) + '" autocomplete="off">' +
       '<button class="fam-btn small ghost" type="button" data-act="madd">' + esc(T('Agregar', 'Add')) + '</button></div>' +
-      '<datalist id="cn-people">' + S.people.map(function (p) { return '<option value="' + esc(personName(p)) + '"></option>'; }).join('') + '</datalist></div>';
+      '<datalist id="cn-people">' + S.people.map(function (p) { return '<option value="' + esc(personName(p)) + '"' + (p.guest ? ' label="' + esc(T('invitado', 'guest')) + '"' : '') + '></option>'; }).join('') + '</datalist></div>';
     h += '<div class="cn-grid2">' + inp('year', T('Año en que llegó a la familia', 'Year it came into the family'), ' inputmode="numeric" maxlength="4" placeholder="' + esc(T('por ejemplo 1987', 'for example 1987')) + '"') + '</div>';
     h += '<div class="cn-field"><span class="cn-lbl" id="cn-tags-l">' + esc(T('Ocasiones y etiquetas', 'Occasions and tags')) + '</span><div class="cn-filters" role="group" aria-labelledby="cn-tags-l">' +
       TAGS.concat(F.tags.filter(function (t) { return TAGS.map(E.fold).indexOf(E.fold(t)) < 0; })).map(function (t) {

@@ -230,6 +230,8 @@
 .nav-bwho { display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; font-weight: 800; color: var(--fam-green-dk); }
 .nav-bwho.me { color: var(--fam-green); }
 .nav-bwho.none { color: var(--nav-red); }
+.nav-bby { display: grid; gap: 4px; }
+.nav-bby .fam-input { min-height: 46px; }
 .nav-badd { margin-top: 8px; }
 
 /* ---------- settings ---------- */

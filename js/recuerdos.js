@@ -165,7 +165,8 @@
   /** A person on a card or a sheet: a link to their page when they are linked to someone real. */
   function chip(raw) {
     var p = E.personOf(raw);
-    var inner = esc(p.name) + (p.unsure ? ' <small class="rc-unsure">' + esc(T('por confirmar', 'not confirmed')) + '</small>' : '');
+    // a guest ("invitado") not in the tree: the name and a small tag, no person page (those are the family's)
+    var inner = esc(p.name) + (raw && raw.guest ? ' <span class="fam-guest">' + esc(T('invitado', 'guest')) + '</span>' : '') + (p.unsure ? ' <small class="rc-unsure">' + esc(T('por confirmar', 'not confirmed')) + '</small>' : '');
     var cls = 'rc-chip' + (p.unsure ? ' unsure' : '');
     if (p.key) return '<a class="' + cls + ' linked" href="' + esc(personHref(p.key)) + '" data-persona="' + esc(p.key) + '">' + inner + '</a>';
     return '<span class="' + cls + '">' + inner + '</span>';
@@ -664,17 +665,24 @@
       '<p class="rc-hnote">' + esc(T('Si sabes quién es alguien o ves un error, cuéntanos. Un administrador lo revisa antes de cambiarlo.', 'If you know who someone is or see a mistake, tell us. An admin reviews it before it changes.')) + '</p>' +
       '<div class="rc-asks">' + asks + '</div></section>';
   }
+  // A found person to pick (the tree and the roster): the family first, then the guests ("Invitados"), tagged
+  function pickList(list, act) {
+    var h = '', head = false;
+    list.forEach(function (r) {
+      if (r.guest && !head) { head = true; h += '<p class="rc-small rc-ghead">' + esc(T('Invitados', 'Guests')) + '</p>'; }
+      var y = years(r), tag = r.guest ? '<span class="fam-guest">' + esc(T('invitado', 'guest')) + '</span> ' : '';
+      h += '<button type="button" class="fam-mpick" data-act="' + act + '" data-key="' + esc(r.key) + '">' + esc(r.name) +
+        '<small>' + tag + (esc([r.full && E.fold(r.full) !== E.fold(r.name) ? r.full : '', y].filter(Boolean).join(' · ')) || (tag ? '' : ' ')) + '</small></button>';
+    });
+    return h;
+  }
   function resultsHtml(H) {
     if (H.searching) return '<p class="fam-note">' + esc(T('Buscando…', 'Searching…')) + '</p>';
     if (!H.results) return '';
     var h = '';
     if (H.noTree) h += '<p class="fam-note">' + esc(T('El árbol no está abierto ahora: se busca en la lista de la familia.', 'The family tree is not open now: searching the family roster.')) + '</p>';
     if (!H.results.length) return h + '<p class="fam-note">' + esc(T('Nadie con ese nombre.', 'Nobody with that name.')) + '</p>';
-    return h + H.results.map(function (r) {
-      var y = years(r);
-      return '<button type="button" class="fam-mpick" data-act="hpick" data-key="' + esc(r.key) + '">' + esc(r.name) +
-        '<small>' + esc([r.full && E.fold(r.full) !== E.fold(r.name) ? r.full : '', y].filter(Boolean).join(' · ') || ' ') + '</small></button>';
-    }).join('');
+    return h + pickList(H.results, 'hpick');
   }
   function panelHtml(H) {
     var h = '';
@@ -1057,11 +1065,7 @@
     if (X.searching) return '<p class="fam-note">' + esc(T('Buscando…', 'Searching…')) + '</p>';
     if (!X.results) return '';
     if (!X.results.length) return '<p class="fam-note">' + esc(T('Nadie con ese nombre.', 'Nobody with that name.')) + '</p>';
-    return X.results.map(function (r) {
-      var y = years(r);
-      return '<button type="button" class="fam-mpick" data-act="epick" data-key="' + esc(r.key) + '">' + esc(r.name) +
-        '<small>' + esc([r.full && E.fold(r.full) !== E.fold(r.name) ? r.full : '', y].filter(Boolean).join(' · ') || ' ') + '</small></button>';
-    }).join('');
+    return pickList(X.results, 'epick');
   }
   function editHtml(m) {
     var X = S.edit;

@@ -416,7 +416,7 @@ function create(deps) {
   }
   function who(ps, id) {
     const p = id ? ps.get(id) : null;
-    return p ? Object.assign({ id, name: p.name }, p.nick ? { nick: p.nick } : {}) : null;
+    return p ? Object.assign({ id, name: p.name }, p.nick ? { nick: p.nick } : {}, p.guest ? { guest: true } : {}) : null;
   }
   function summary(s, ps, me) {
     const text = E.plainText(s.body);
@@ -448,7 +448,8 @@ function create(deps) {
     const m = Number(day.slice(5, 7)), d = Number(day.slice(8, 10));
     const leap = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
     const isToday = (b) => b && ((b.m === m && b.d === d) || (b.m === 2 && b.d === 29 && m === 2 && d === 28 && !leap(Number(day.slice(0, 4)))));
-    const bdays = deps.roster().filter(p => isToday(p.birthday)).map(p => Object.assign({ id: p.id, name: p.name }, p.nick ? { nick: p.nick } : {}, p.id === me.id ? { me: true } : {}));
+    // the family's birthdays: a guest's is not sung here
+    const bdays = deps.roster().filter(p => !p.guest && isToday(p.birthday)).map(p => Object.assign({ id: p.id, name: p.name }, p.nick ? { nick: p.nick } : {}, p.id === me.id ? { me: true } : {}));
     const forBirthday = songs.filter(s => s.tags.some(t => E.fold(t) === 'cumpleanos' || E.fold(t) === 'birthday'));
     const birthday = bdays.length > 0 && forBirthday.length > 0;
     const pool = birthday ? forBirthday : songs;
@@ -543,7 +544,7 @@ function create(deps) {
       const full = new URL(req.url || '/', 'http://family.invalid').searchParams.get('full') === '1';
       const songs = db.all().map(s => Object.assign(summary(s, ps, me), full ? { body: s.body, abc: s.abc } : {}));
       songs.sort((x, y) => x.title.localeCompare(y.title, 'es', { sensitivity: 'base' }));
-      return send(res, 200, { songs, admin: !!me.isAdmin, me: me.id, people: [...ps.values()].map(p => Object.assign({ id: p.id, name: p.name }, p.nick ? { nick: p.nick } : {})) });
+      return send(res, 200, { songs, admin: !!me.isAdmin, me: me.id, people: [...ps.values()].map(p => Object.assign({ id: p.id, name: p.name }, p.nick ? { nick: p.nick } : {}, p.guest ? { guest: true } : {})) });
     }
     if (n === 1 && a === 'today') {
       if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });

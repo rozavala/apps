@@ -46,3 +46,21 @@ test('"today" is California\'s: late on the 24th there is still the 24th', async
   // summer time too
   expect(await today('2027-07-01T06:30:00Z')).toBe('2027-06-30');
 });
+
+// Guests ("invitados", the roster's `guest`) are not of the family: the hub's family views
+// (the birthdays) leave them out. Invented people.
+test('the hub\'s birthdays are the family\'s: a guest\'s is left out', async ({ page }) => {
+  const list = [
+    { id: 'p000000000001', name: 'Sofía Prueba', birthday: { m: 12, d: 9 } },
+    { id: 'p000000000002', name: 'Bruno Visita', guest: true, birthday: { m: 12, d: 8 } },
+    { id: 'p000000000003', name: 'Pedro Prueba', birthday: { m: 3, d: 4 } }
+  ];
+  const r = await page.evaluate((l) => {
+    const H = /** @type {any} */ (window).FamiliaHub;
+    const fam = H.familyOf(l);
+    return { fam: fam.map(p => p.name), soon: H.upcoming(fam, new Date(2026, 11, 7)).map(x => x.p.name), all: H.upcoming(l, new Date(2026, 11, 7)).map(x => x.p.name) };
+  }, list);
+  expect(r.fam).toEqual(['Sofía Prueba', 'Pedro Prueba']);
+  expect(r.soon).toEqual(['Sofía Prueba']);
+  expect(r.all).toEqual(['Bruno Visita', 'Sofía Prueba']);
+});

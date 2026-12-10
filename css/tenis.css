@@ -45,6 +45,7 @@
 
 .ten-h3 { margin: 14px 0 8px; font-family: var(--font-display); font-size: 1.1rem; color: var(--fam-green-dk); }
 .ten-n { font: 800 .9rem var(--font-body); color: var(--text-muted); }
+.ten-guests-h { margin: 14px 0 8px; font: 800 1.02rem var(--font-body); color: #5B5446; }
 .ten-warn { display: block; color: var(--red); font-weight: 800; font-size: .9rem; }
 .ten-lbl { display: block; margin: 8px 0 4px; font-size: .92rem; font-weight: 800; color: var(--ten-ink2); }
 .ten-inline { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
