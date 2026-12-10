@@ -99,6 +99,17 @@
   function nameAgeHtml(p) {
     return p ? esc(shortName(p)) + (p.nick ? ' <span class="nav-nick">«' + esc(p.nick) + '»</span>' : '') + (typeof p.age === 'number' ? ' (' + p.age + ')' : '') : '';
   }
+  // Guests ("invitados", the roster's `guest`): picked like anyone, after the family, with a small tag
+  function guestTag(p) { return p && p.guest ? ' <span class="fam-guest">' + esc(T('invitado', 'guest')) + '</span>' : ''; }
+  function guestText(p) { return p && p.guest ? ' · ' + T('invitado', 'guest') : ''; }
+  // <option>s of everyone on the roster: the family, then an "Invitados" group
+  function peopleOptions(cur, label) {
+    var opt = function (p) { return '<option value="' + esc(p.id) + '"' + (cur === p.id ? ' selected' : '') + '>' + esc(label(p) + guestText(p)) + '</option>'; };
+    var ps = V().people, fam = ps.filter(function (p) { return !p.guest; }), gs = ps.filter(function (p) { return p.guest; });
+    if (!gs.length) return fam.map(opt).join('');
+    return '<optgroup label="' + esc(T('Familia', 'Family')) + '">' + fam.map(opt).join('') + '</optgroup>' +
+      '<optgroup label="' + esc(T('Invitados', 'Guests')) + '">' + gs.map(opt).join('') + '</optgroup>';
+  }
   // How the family calls someone in a sentence: the nickname, else the short name.
   function callName(p) { return p ? p.nick || shortName(p) : ''; }
   function closetName() { var v = V(); return v && v.settings.closet ? v.settings.closet : ''; }
@@ -251,7 +262,7 @@
       h += '<div class="nav-rdetail">';
       if (S.roleForm && S.roleForm.id === r.id) h += roleForm();
       else {
-        h += '<p class="nav-rfull"><b>' + esc(r.name) + '</b> · ' + esc(p ? p.name + nickTag(p) : T('nadie todavía', 'nobody yet')) + '</p>' + checklist(r);
+        h += '<p class="nav-rfull"><b>' + esc(r.name) + '</b> · ' + esc(p ? p.name + nickTag(p) : T('nadie todavía', 'nobody yet')) + guestTag(p) + '</p>' + checklist(r);
         if (V().admin) h += adminRoleButtons(r);
       }
       h += '</div>';
@@ -279,9 +290,8 @@
     h += '<div class="nav-grid2"><div><label class="nav-lbl" for="nav-rf-group-' + id + '">' + esc(T('Grupo', 'Group')) + '</label><select class="fam-input" id="nav-rf-group-' + id + '" data-rf="group">' + E.GROUPS.map(function (g) {
       return '<option value="' + g.id + '"' + (F.group === g.id ? ' selected' : '') + '>' + esc(W(g)) + '</option>';
     }).join('') + '</select></div>';
-    h += '<div><label class="nav-lbl" for="nav-rf-member-' + id + '">' + esc(T('Quién lo hace', 'Who plays it')) + '</label><select class="fam-input" id="nav-rf-member-' + id + '" data-rf="member"><option value="">' + esc(T('Nadie todavía', 'Nobody yet')) + '</option>' + v.people.map(function (p) {
-      return '<option value="' + esc(p.id) + '"' + (F.member === p.id ? ' selected' : '') + '>' + esc(p.name + (typeof p.age === 'number' ? ' (' + p.age + ')' : '')) + '</option>';
-    }).join('') + '</select></div></div>';
+    h += '<div><label class="nav-lbl" for="nav-rf-member-' + id + '">' + esc(T('Quién lo hace', 'Who plays it')) + '</label><select class="fam-input" id="nav-rf-member-' + id + '" data-rf="member"><option value="">' + esc(T('Nadie todavía', 'Nobody yet')) + '</option>' +
+      peopleOptions(F.member, function (p) { return p.name + (typeof p.age === 'number' ? ' (' + p.age + ')' : ''); }) + '</select></div></div>';
     h += '<fieldset class="nav-fs"><legend>' + esc(T('Disfraz (el dibujo)', 'Costume (the picture)')) + '</legend><div class="nav-arts">' + E.ARTS.map(function (a) {
       return '<button type="button" class="nav-art" data-act="rfart" data-v="' + a.id + '" aria-pressed="' + (F.art === a.id) + '"><span class="nav-ring small">' + A.avatar(a.id, { group: F.group }) + '</span><span>' + esc(W(a)) + '</span></button>';
     }).join('') + '</div></fieldset>';
@@ -368,7 +378,7 @@
     out.forEach(function (c) { seen[c.key] = 1; });
     v.people.forEach(function (p) {
       var r = rolesOf(p.id);
-      if (r.length && !seen['m:' + p.id]) out.push({ key: 'm:' + p.id, label: nameAge(p), roleIds: r, people: [{ p: p, roleIds: r }], person: 1 });
+      if (r.length && !seen['m:' + p.id]) out.push({ key: 'm:' + p.id, label: nameAge(p) + guestText(p), roleIds: r, people: [{ p: p, roleIds: r }], person: 1, guest: !!p.guest });
     });
     v.roles.forEach(function (r) { out.push({ key: 'r:' + r.id, label: r.name, roleIds: [r.id], role: r, people: [] }); });
     return out;
@@ -379,9 +389,10 @@
     var opt = function (x) { return '<option value="' + esc(x.key) + '"' + (x.key === key ? ' selected' : '') + '>' + esc(x.label) + '</option>'; };
     var h = '<select class="fam-input" id="nav-who-' + act + '" data-act="' + act + '">';
     if (withAll) h += '<option value="all"' + (key === 'all' ? ' selected' : '') + '>' + esc(T('Todo el guion', 'The whole script')) + '</option>';
-    var m = c.filter(function (x) { return x.mine; }), p = c.filter(function (x) { return x.person; }), r = c.filter(function (x) { return x.role; });
+    var m = c.filter(function (x) { return x.mine; }), p = c.filter(function (x) { return x.person && !x.guest; }), g = c.filter(function (x) { return x.person && x.guest; }), r = c.filter(function (x) { return x.role; });
     if (m.length) h += '<optgroup label="' + esc(T('Tú y tus hijos', 'You and your kids')) + '">' + m.map(opt).join('') + '</optgroup>';
     if (p.length) h += '<optgroup label="' + esc(T('Personas', 'People')) + '">' + p.map(opt).join('') + '</optgroup>';
+    if (g.length) h += '<optgroup label="' + esc(T('Invitados', 'Guests')) + '">' + g.map(opt).join('') + '</optgroup>';
     if (r.length) h += '<optgroup label="' + esc(T('Papeles', 'Roles')) + '">' + r.map(opt).join('') + '</optgroup>';
     return h + '</select>';
   }
@@ -585,13 +596,17 @@
     else h += '<ul class="nav-blist">' + v.bring.map(function (b) {
       var p = b.by ? person(b.by) : null;
       var st = b.mine ? '<span class="nav-bwho me">' + A.icon.check + esc(T('Lo llevas tú', 'You bring it')) + '</span>'
-        : p ? '<span class="nav-bwho">' + esc(T('Lo lleva ', 'Brought by ') + p.name) + '</span>'
+        : p ? '<span class="nav-bwho">' + esc(T('Lo lleva ', 'Brought by ') + p.name) + guestTag(p) + '</span>'
         : '<span class="nav-bwho none">' + esc(T('Nadie todavía', 'Nobody yet')) + '</span>';
       var acts = '';
       if (!b.by && person(v.me)) acts += '<button class="fam-btn small" type="button" data-act="claim" data-id="' + esc(b.id) + '">' + esc(T('Lo llevo yo', 'I\'ll bring it')) + '</button>';
       if (b.mine || (b.by && v.admin)) acts += '<button class="fam-btn small ghost" type="button" data-act="release" data-id="' + esc(b.id) + '">' + esc(b.mine ? T('Ya no lo llevo', 'I can\'t bring it') : T('Dejar libre', 'Free it')) + '</button>';
       if (v.admin || b.own) acts += '<button class="fam-btn small danger" type="button" data-act="bdel" data-id="' + esc(b.id) + '" aria-label="' + esc(T('Quitar ', 'Remove ') + b.text) + '">' + esc(T('Quitar', 'Remove')) + '</button>';
-      return '<li class="nav-bitem' + (b.by ? ' taken' : '') + '"><div><b>' + esc(b.text) + '</b>' + (b.note ? '<small>' + esc(b.note) + '</small>' : '') + st + '</div>' + (acts ? '<div class="fam-row">' + acts + '</div>' : '') + '</li>';
+      // the organizer says who brings it: anyone on the roster, guests included
+      var pick = v.admin ? '<label class="nav-lbl" for="nav-bby-' + esc(b.id) + '">' + esc(T('Quién lo trae', 'Who brings it')) + '</label>' +
+        '<select class="fam-input" id="nav-bby-' + esc(b.id) + '" data-bby="' + esc(b.id) + '"><option value="">' + esc(T('Nadie todavía', 'Nobody yet')) + '</option>' +
+        peopleOptions(b.by, function (q) { return q.name; }) + '</select>' : '';
+      return '<li class="nav-bitem' + (b.by ? ' taken' : '') + '"><div><b>' + esc(b.text) + '</b>' + (b.note ? '<small>' + esc(b.note) + '</small>' : '') + st + '</div>' + (acts ? '<div class="fam-row">' + acts + '</div>' : '') + (pick ? '<div class="nav-bby">' + pick + '</div>' : '') + '</li>';
     }).join('') + '</ul>';
     if (person(v.me) || v.admin) {
       h += '<div class="nav-badd"><label class="nav-lbl" for="nav-bring-new">' + esc(v.admin ? T('Agregar a la lista', 'Add to the list') : T('Agregar algo que voy a llevar', 'Add something I will bring')) + '</label>' +
@@ -917,6 +932,11 @@
       S.lineForm.groups = G; t.parentNode.classList.toggle('on', t.checked); return;
     }
     if (t.hasAttribute('data-s-copy')) { setDraft().copy = !!t.checked; return; }
+    if (t.hasAttribute('data-bby')) {
+      var bid = t.getAttribute('data-bby'), by = t.value || null, who = by ? person(by) : null;
+      act('PUT', edUrl('/bring/' + encodeURIComponent(bid)), { by: by }, who ? T('Lo lleva ', 'Brought by ') + who.name + '.' : T('Quedó libre.', 'It is free again.')).then(function () { refocus('#nav-bby-' + bid); }, noop);
+      return;
+    }
   });
   root.addEventListener('keydown', function (ev) {
     var t = ev.target;

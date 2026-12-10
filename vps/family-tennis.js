@@ -39,7 +39,10 @@
        the father or the mother (the tree index's `parents`), and who
        do not sign in or are under the adult age. The editor's tree
        person is the one an admin set (the roster or an email link);
-       the rule is shared with Navidad (vps/family-kin.js).
+       the rule is shared with Navidad (vps/family-kin.js). A guest's
+       host (an admin sets it on the roster) counts like a parent.
+       A guest with no birth date in the tree has no category until the
+       organizer gives one (the entry's `cat`, like anyone's).
        Residual risk: anyone signed in can edit the tree, so someone
        could make themselves a "parent" there; the most that gives them
        is changing that child's participation, level, days and note,
@@ -206,7 +209,7 @@ function newDoc(ed, settings) {
 // The handler
 // ---------------------------------------------------------------
 /**
- * deps: { dataDir, roster: () => [{ id, name, signsIn, treeId?, birthday? }],
+ * deps: { dataDir, roster: () => [{ id, name, signsIn, treeId?, birthday?, guest?, host? }],
  *         person: (treeId) => { parents: string[] } | null, send, readJsonBody, log, now? }
  */
 function create(deps) {
@@ -228,6 +231,7 @@ function create(deps) {
       const tp = r.treeId ? deps.person(r.treeId) : null;
       out.set(r.id, {
         id: r.id, name: r.name, nick: r.nick || '', signsIn: !!r.signsIn, treeId: r.treeId || null, parents: tp ? tp.parents.slice() : [],
+        guest: !!r.guest, host: r.guest && r.host ? r.host : null,
         cat: c.cat, age: c.age, auto: c.auto, e,
         s: E.strength(e.level, c.age, c.cat === 'kid' ? 'kid' : 'adult')
       });
@@ -275,6 +279,7 @@ function create(deps) {
         away: p.e.away.filter(d => ds.includes(d)), note: p.e.note, s: p.s
       };
       if (p.nick) o.nick = p.nick;
+      if (p.guest) o.guest = true;
       if (p.cat !== 'adult' || me.isAdmin) o.age = p.age;
       if (mine.has(p.id) || me.isAdmin) o.edit = true;
       if (mine.has(p.id) && p.id !== me.id) o.kid = true;

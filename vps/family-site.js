@@ -411,31 +411,57 @@ function linksStore(dataDir) {
 // not that member ever signs in. When a member's email (or an email an
 // admin linked to the member's tree person) signs in for the first time,
 // that account takes the member's id: one member, never two.
-//   _members.json  { v:1, members: { <id>: { name, nick?, treeId?, email?, createdAt } } }
+//   _members.json  { v:1, members: { <id>: { name, nick?, treeId?, email?, guest?, host?, createdAt } } }
 // `nick` is what the family calls them ("Sofi"), at most 20 characters; an
 // admin sets it, everyone signed in sees it.
+// `guest: true` marks a guest ("invitado"): someone an event invites who is
+// not of the family itself (the dad's cousins at the Christmas lunch, say).
+// A guest is picked like anyone else in the apps, after the family, and is
+// left out of the family-only views (birthdays, person pages). `host` is the
+// roster id of who invited them and is responsible for them (it may be a
+// guest too: a cousin's kids -> the cousin); only on a guest, never the entry
+// itself, and only someone on the roster (a member, or someone who signs in).
 const MEMBER_ID = /^p[a-f0-9]{12}$/;
 const MAX_MEMBERS = 1000;
 const NICK_MAX = 20;
-function membersStore(dataDir) {
+// known(id): is this roster id someone who signs in (they need no member entry)
+function membersStore(dataDir, known) {
   const file = path.join(dataDir, '_members.json');
+  const isKnown = typeof known === 'function' ? known : () => false;
   let db = null;
+  // A guest's host, checked against the roster as it is now: an existing
+  // member or account, not the entry itself; anything else is dropped.
+  function hostOk(id, host, members) {
+    return typeof host === 'string' && MEMBER_ID.test(host) && host !== id && (!!members[host] || isKnown(host));
+  }
+  function clean(id, m, members) {
+    if (!MEMBER_ID.test(id) || !isPlainObject(m)) return null;
+    const name = cleanText(m.name, 40);
+    if (!name) return null;
+    const rec = { name, createdAt: typeof m.createdAt === 'string' ? m.createdAt : '' };
+    const nick = typeof m.nick === 'string' ? cleanText(m.nick, NICK_MAX) : '';
+    if (nick) rec.nick = nick;
+    if (typeof m.treeId === 'string' && TREE_ID.test(m.treeId)) rec.treeId = m.treeId;
+    if (typeof m.email === 'string' && access.normEmail(m.email) === m.email) rec.email = m.email;
+    if (m.guest === true) {
+      rec.guest = true;
+      if (hostOk(id, m.host, members)) rec.host = m.host;
+    }
+    return rec;
+  }
   function load() {
     if (db) return db;
     const d = readJson(file, null);
     db = { v: 1, members: {} };
     if (isPlainObject(d) && isPlainObject(d.members)) {
       for (const id of Object.keys(d.members)) {
-        const m = d.members[id];
-        if (!MEMBER_ID.test(id) || !isPlainObject(m)) continue;
-        const name = cleanText(m.name, 40);
-        if (!name) continue;
-        const rec = { name, createdAt: typeof m.createdAt === 'string' ? m.createdAt : '' };
-        const nick = typeof m.nick === 'string' ? cleanText(m.nick, NICK_MAX) : '';
-        if (nick) rec.nick = nick;
-        if (typeof m.treeId === 'string' && TREE_ID.test(m.treeId)) rec.treeId = m.treeId;
-        if (typeof m.email === 'string' && access.normEmail(m.email) === m.email) rec.email = m.email;
-        db.members[id] = rec;
+        const rec = clean(id, d.members[id], d.members);
+        if (rec) db.members[id] = rec;
+      }
+      // a host that was dropped above (a bad entry) is dropped from its guests too
+      for (const id of Object.keys(db.members)) {
+        const m = db.members[id];
+        if (m.host && !hostOk(id, m.host, db.members)) delete m.host;
       }
     }
     return db;
@@ -445,8 +471,20 @@ function membersStore(dataDir) {
     get: (id) => load().members[id] || null,
     all: () => load().members,
     count: () => Object.keys(load().members).length,
-    put: (id, rec) => { load().members[id] = rec; save(); },
-    drop: (id) => { if (load().members[id]) { delete db.members[id]; save(); } }
+    put: (id, rec) => {
+      const members = load().members;
+      const out = clean(id, rec, members);
+      if (!out) return;
+      members[id] = out;
+      save();
+    },
+    // a removed member's guests keep their place on the roster, without a host
+    drop: (id) => {
+      if (!load().members[id]) return;
+      delete db.members[id];
+      for (const k of Object.keys(db.members)) if (db.members[k].host === id) delete db.members[k].host;
+      save();
+    }
   };
 }
 
@@ -535,7 +573,7 @@ function createHandler(opts) {
   const config = configStore(dataDir);
   const owners = ownersStore(dataDir);
   const links = linksStore(dataDir);
-  const members = membersStore(dataDir);
+  const members = membersStore(dataDir, (id) => !!people.byId(id));
   const tree = familyTree.create(dataDir, { log });
   // the hook for "a parent may act for their own kids" (see mayActFor); off unless asked for
   const parentsActForKids = !!opts.parentsActForKids;
@@ -619,6 +657,7 @@ function createHandler(opts) {
     return entries().map(e => {
       const o = { id: e.id, name: nameOf(e, ix).name, signsIn: !!e.account, canSignIn: !!e.account || !!(e.member && e.member.email) };
       if (e.member && e.member.nick) o.nick = e.member.nick;
+      if (e.member && e.member.guest) o.guest = true;
       return o;
     });
   }
@@ -707,6 +746,8 @@ function createHandler(opts) {
       const treeId = e.treeId;
       const o = { id: e.id, name: nameOf(e, ix).name, signsIn: !!e.account };
       if (e.member && e.member.nick) o.nick = e.member.nick;
+      // a guest ("invitado"): not of the family itself; who invited them, if an admin said
+      if (e.member && e.member.guest) { o.guest = true; if (e.member.host) o.host = e.member.host; }
       if (treeId) o.treeId = treeId;
       const b = birthdayOf(treeId, ix);
       if (b) o.birthday = b;
@@ -720,13 +761,14 @@ function createHandler(opts) {
       }
       list.push(o);
     }
-    list.sort((x, y) => x.name.localeCompare(y.name, 'es'));
+    // the family first, then the guests; by name within each
+    list.sort((x, y) => (x.guest ? 1 : 0) - (y.guest ? 1 : 0) || x.name.localeCompare(y.name, 'es'));
     return list;
   }
 
   // Checks an admin's member edit. Returns { rec } or { status, error }.
   function memberEdit(id, body, cur) {
-    if (!isPlainObject(body)) return { status: 400, error: 'send { name?, nick?, treeId?, email? }' };
+    if (!isPlainObject(body)) return { status: 400, error: 'send { name?, nick?, treeId?, email?, guest?, host? }' };
     const account = id ? people.byId(id) : null;
     const rec = Object.assign({}, cur || { createdAt: new Date().toISOString() });
     if (body.treeId !== undefined) {
@@ -756,6 +798,19 @@ function createHandler(opts) {
       const name = cleanText(body.name, 40);
       if (!name) return { status: 400, error: 'a name is needed' };
       rec.name = name;
+    }
+    // a guest ("invitado") and who invited them; back to the family drops the host
+    if (body.guest !== undefined) {
+      if (typeof body.guest !== 'boolean') return { status: 400, error: 'guest is true or false' };
+      if (body.guest) rec.guest = true; else { delete rec.guest; delete rec.host; }
+    }
+    if (body.host !== undefined) {
+      if (body.host === null || body.host === '') delete rec.host;
+      else if (!rec.guest) return { status: 400, error: 'only a guest has a host' };
+      else if (typeof body.host !== 'string' || !MEMBER_ID.test(body.host)) return { status: 400, error: 'bad host' };
+      else if (body.host === id) return { status: 400, error: 'a guest is not their own host' };
+      else if (!members.get(body.host) && !people.byId(body.host)) return { status: 400, error: 'that host is not on the roster' };
+      else rec.host = body.host;
     }
     if (!rec.name) {
       const t = rec.treeId ? tree.person(rec.treeId) : null;
@@ -1166,4 +1221,4 @@ function main({ port, dataDir, env, fail }) {
   return server;
 }
 
-module.exports = { main, createHandler, injectPage, pageAssets, cleanLink, defaultName, CATALOG, HUB, STATS_PAGE };
+module.exports = { main, createHandler, injectPage, pageAssets, cleanLink, defaultName, membersStore, CATALOG, HUB, STATS_PAGE };

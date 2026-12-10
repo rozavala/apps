@@ -9,6 +9,12 @@
    on the app's reference day. The person's tree person is the one an
    admin set (the roster or an email link: `me.treeId`).
 
+   A guest's host counts like a parent: the roster's `host` of a guest
+   ("invitado", vps/family-site.js) may act for that guest, on the same
+   terms (the guest does not sign in, or is under the adult age). Only
+   the guest's own host: a host's host does not. The host is set by an
+   admin, never by the tree.
+
    Residual risk, the same in every app that uses it: anyone signed in
    can edit the tree, so someone could make themselves a "parent" there.
    Each app keeps what that gives them small and visible to the
@@ -22,8 +28,9 @@ const ADULT_AGE = 18;
 /**
  * The roster ids `me` may act for.
  * @param {{ id: string, treeId?: string }} me
- * @param {Iterable<{ id: string, treeId?: string|null, parents: string[], signsIn: boolean, age: number|null }>} people
- *   everyone on the roster, with their tree parents and their age on the app's day (null when unknown)
+ * @param {Iterable<{ id: string, treeId?: string|null, parents: string[], signsIn: boolean, age: number|null, guest?: boolean, host?: string|null }>} people
+ *   everyone on the roster, with their tree parents, their age on the app's day (null when unknown)
+ *   and, for a guest, their host (a roster id)
  * @param {number} [adultAge] 18 unless the app says otherwise
  * @returns {Set<string>}
  */
@@ -32,7 +39,9 @@ function ownAndKids(me, people, adultAge) {
   const ids = new Set();
   for (const p of people) {
     if (p.id === me.id) { ids.add(p.id); continue; }
-    if (!me.treeId || !p.treeId || !p.parents.includes(me.treeId)) continue;
+    const child = !!me.treeId && !!p.treeId && p.parents.includes(me.treeId);
+    const hosted = !!p.guest && !!p.host && p.host === me.id;
+    if (!child && !hosted) continue;
     if (!p.signsIn || (p.age !== null && p.age < grown)) ids.add(p.id);
   }
   return ids;

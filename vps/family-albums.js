@@ -382,7 +382,7 @@ function create(deps) {
   }
   function who(ps, id) {
     const p = id ? ps.get(id) : null;
-    return p ? Object.assign({ id, name: p.name }, p.nick ? { nick: p.nick } : {}) : null;
+    return p ? Object.assign({ id, name: p.name }, p.nick ? { nick: p.nick } : {}, p.guest ? { guest: true } : {}) : null;
   }
   function coverUrl(a) { return a.cover && db.findCover(a.cover.id) ? '/api/family/albumes/covers/' + a.cover.id : null; }
   function view(a, ps, me) {
@@ -463,7 +463,7 @@ function create(deps) {
       const albums = E.sortAlbums(all).map(x => view(x, ps, me));
       return send(res, 200, {
         albums, admin: !!me.isAdmin, me: me.id, pending: pendingIds(),
-        people: [...ps.values()].map(p => Object.assign({ id: p.id, name: p.name }, p.nick ? { nick: p.nick } : {}))
+        people: [...ps.values()].map(p => Object.assign({ id: p.id, name: p.name }, p.nick ? { nick: p.nick } : {}, p.guest ? { guest: true } : {}))
       });
     }
     if (n === 1 && a === 'today') {

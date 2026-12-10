@@ -399,6 +399,7 @@ function summary(input) {
 function personRow(p, s, last) {
   const o = { id: p.id, name: p.name, visits: 0, minutes: 0, apps: [], device: null, lastSeen: last || null };
   if (p.nick) o.nick = p.nick;
+  if (p.guest) o.guest = true;
   if (p.gone) o.gone = true;
   if (!last) o.never = true;
   o.canSignIn = !!p.canSignIn;

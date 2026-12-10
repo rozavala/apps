@@ -101,7 +101,8 @@
     if (n < 7) return T('hace ' + n + ' días', n + ' days ago');
     return dayLabel(d) + (d.slice(0, 4) !== today.slice(0, 4) ? ' ' + d.slice(0, 4) : '');
   }
-  function personName(p) { return (p.name || '?') + (p.nick ? ' «' + p.nick + '»' : ''); }
+  // a guest ("invitado", not of the family itself) carries the word, like everywhere people are listed
+  function personName(p) { return (p.name || '?') + (p.nick ? ' «' + p.nick + '»' : '') + (p.guest ? ' · ' + T('invitado', 'guest') : ''); }
   function rangeText() {
     var d = S.data;
     if (!d) return '';

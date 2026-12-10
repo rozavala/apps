@@ -50,8 +50,9 @@
    Who may do what (all of it only while the app is turned on):
      - everyone signed in reads everything;
      - a person ticks the costume checklist and note of the roles played by
-       themselves or their own kids (vps/family-kin.js: tree parents; a
-       kid is under 18 on the day or does not sign in);
+       themselves or their own kids (vps/family-kin.js: tree parents, and
+       a guest's host; a kid is under 18 on the day or does not sign in);
+       guests (roster `guest`) play roles and bring things like anyone;
      - a person claims a bring item for themselves ("Lo llevo yo") or
        lets it go, and adds an item they will bring (it is theirs: they
        or an admin may change or delete it);
@@ -363,7 +364,7 @@ function newDoc(ed, settings) {
 // The handler
 // ---------------------------------------------------------------
 /**
- * deps: { dataDir, roster: () => [{ id, name, signsIn, treeId?, birthday? }],
+ * deps: { dataDir, roster: () => [{ id, name, signsIn, treeId?, birthday?, guest?, host? }],
  *         person: (treeId) => { parents: string[] } | null, send, readJsonBody, log, now? }
  */
 function create(deps) {
@@ -381,7 +382,8 @@ function create(deps) {
       const tp = r.treeId ? deps.person(r.treeId) : null;
       out.set(r.id, {
         id: r.id, name: r.name, nick: r.nick || '', signsIn: !!r.signsIn, treeId: r.treeId || null,
-        parents: tp ? tp.parents.slice() : [], age: E.ageOn(r.birthday, day)
+        parents: tp ? tp.parents.slice() : [], age: E.ageOn(r.birthday, day),
+        guest: !!r.guest, host: r.guest && r.host ? r.host : null
       });
     }
     return out;
@@ -398,6 +400,7 @@ function create(deps) {
       const p = r.member ? ps.get(r.member) : null;
       const o = Object.assign({}, r, { costume: r.costume.map(c => Object.assign({}, c)), who: p ? p.name : null, age: shownAge(p) });
       if (p && p.nick) o.nick = p.nick;
+      if (p && p.guest) o.guest = true;
       if (r.member && !p) o.member = null;                      // no longer on the roster
       if (admin || (o.member && mine.has(o.member))) o.edit = true;
       return o;
@@ -409,9 +412,11 @@ function create(deps) {
       const a = shownAge(p);
       if (a !== null) o.age = a;
       if (mine.has(p.id)) o.mine = true;
+      if (p.guest) o.guest = true;
       list.push(o);
     }
-    list.sort((x, y) => x.name.localeCompare(y.name, 'es'));
+    // the family first, then the guests ("Invitados"), by name within each
+    list.sort((x, y) => (x.guest ? 1 : 0) - (y.guest ? 1 : 0) || x.name.localeCompare(y.name, 'es'));
     return {
       id: doc.id, admin, me: me.id, settings: doc.settings, roles,
       costume: doc.costume, script: doc.script,

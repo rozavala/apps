@@ -18,8 +18,10 @@
        tournament's cards in date order, a past one hidden (see events());
      - a card for each app an admin turned on, and the link cards
        (GET /api/family/config);
-     - "Próximos cumpleaños": the roster's birthdays in the next 30 days
+     - "Próximos cumpleaños": the family's birthdays in the next 30 days
        (GET /api/family/people; the server reads them from the tree).
+       Guests ("invitados", roster `guest`) are not of the family: their
+       birthdays are not listed here.
        The roster itself is not listed here: only in the admins' settings;
      - the tennis tournament's card, while Tenis is on and the
        tournament is under way or at most 14 days off: the next match,
@@ -50,7 +52,11 @@
        cards (PUT /api/family/config), and the members: add, rename,
        tie to a person in the tree (searched by name,
        /api/family/tree-search) and remove (/api/family/members). The
-       server keeps all of it to admins too;
+       guests ("Invitados") are a list of their own there: "Agregar
+       invitado" (name, nickname, who invited them / is responsible for
+       them, a tree person, an email), and anyone can be moved between
+       Familia and Invitado in their edit form. The server keeps all of
+       it to admins too;
      - for the viewers of Actividad only (FAMILY_STATS_VIEWERS, else the
        admins; the server says so with canSeeActivity): a link to
        actividad.html in the settings. Nobody else sees it, and the server
@@ -110,7 +116,7 @@
       return fa < fb ? -1 : fa > fb ? 1 : String(a.last || '') < String(b.last || '') ? -1 : String(a.last || '') > String(b.last || '') ? 1 : 0;
     });
   }
-  window.FamiliaHub = { orderEvents: orderEvents, pacificToday: pacificToday };
+  window.FamiliaHub = { orderEvents: orderEvents, pacificToday: pacificToday, familyOf: familyOf, upcoming: upcoming };
 
   // ---------------------------------------------------------------
   // Helpers
@@ -316,9 +322,13 @@
     return out.sort(function(a, b) { return a.days - b.days || String(a.p.name).localeCompare(String(b.p.name), 'es'); });
   }
 
+  // the family itself: guests ("invitados") are left out of the hub's family views
+  function familyOf(list) { return (list || []).filter(function(p) { return p && !p.guest; }); }
+  function family() { return familyOf(S.people); }
   function birthdays() {
-    if (!S.people || !S.people.some(function(p) { return validBday(p.birthday); })) return '';
-    var list = upcoming(S.people, new Date());
+    var fam = family();
+    if (!fam.some(function(p) { return validBday(p.birthday); })) return '';
+    var list = upcoming(fam, new Date());
     var h = '<section class="fam-sec fam-bdays" aria-labelledby="fam-bday-h"><h2 class="fam-h2" id="fam-bday-h">' + ART.cake(34) + '<span>' + esc(T('Próximos cumpleaños', 'Upcoming birthdays')) + '</span></h2>';
     if (!list.length) return h + '<p class="fam-empty">' + esc(T('Nadie cumple años en los próximos 30 días.', 'No birthdays in the next 30 days.')) + '</p></section>';
     return h + '<ul class="fam-bdlist">' + list.map(function(x) {
@@ -489,10 +499,15 @@
   // ---------------------------------------------------------------
   // Members (admins)
   // ---------------------------------------------------------------
+  // «Hugo · invitado»: the small tag a guest carries wherever people are listed
+  function guestTag() { return ' <span class="fam-guest">' + esc(T('invitado', 'guest')) + '</span>'; }
+  function hostOf(p) { return p && p.guest && p.host ? findPerson(p.host) : null; }
   function memberRow(p) {
     var status = p.signsIn ? T('Entra con su cuenta', 'Signs in') : p.email ? T('Todavía no ha entrado', 'Has not signed in yet') : T('No entra', 'Does not sign in');
+    var host = hostOf(p);
     var tree = p.treeId ? (p.treeName ? T('Árbol: ', 'Tree: ') + p.treeName : p.treeMissing ? T('Ya no está en el árbol', 'No longer in the tree') : T('En el árbol', 'In the tree')) : T('Sin persona del árbol', 'No one in the tree yet');
-    var h = '<li class="fam-mrow" data-id="' + esc(p.id) + '"><div class="fam-mwho"><b>' + esc(p.name) + (p.nick ? ' <i class="fam-nick">«' + esc(p.nick) + '»</i>' : '') + (p.isAdmin ? ' <span class="fam-pill">' + esc(T('admin', 'admin')) + '</span>' : '') + '</b>' +
+    var h = '<li class="fam-mrow" data-id="' + esc(p.id) + '"><div class="fam-mwho"><b>' + esc(p.name) + (p.nick ? ' <i class="fam-nick">«' + esc(p.nick) + '»</i>' : '') + (p.isAdmin ? ' <span class="fam-pill">' + esc(T('admin', 'admin')) + '</span>' : '') + (p.guest ? guestTag() : '') + '</b>' +
+      (p.guest ? '<small>' + esc(host ? T('Invitado por ', 'Invited by ') + host.name : T('Sin anfitrión', 'No host')) + '</small>' : '') +
       '<small>' + esc(status) + (p.email ? ' · ' + esc(p.email) : '') + '</small>' +
       '<small' + (p.treeMissing ? ' class="warn"' : '') + '>' + esc(tree) + (validBday(p.birthday) ? ' · ' + esc(T('cumple el ', 'birthday ') + dayName(p.birthday.m, p.birthday.d)) : '') + '</small></div>';
     if (S.mf && S.mf.id === p.id) return h + memberForm() + '</li>';
@@ -519,9 +534,27 @@
     }).join('');
   }
 
+  // "Invitado por / a cargo de": anyone on the roster but the guest themselves, the family first
+  function hostSelect(F) {
+    var opt = function(p) { return '<option value="' + esc(p.id) + '"' + (F.host === p.id ? ' selected' : '') + '>' + esc(p.name + (p.nick ? ' «' + p.nick + '»' : '')) + '</option>'; };
+    var others = (S.people || []).filter(function(p) { return p.id !== F.id; });
+    var fam = others.filter(function(p) { return !p.guest; }), gs = others.filter(function(p) { return p.guest; });
+    return '<label for="fam-mhost">' + esc(T('Invitado por / a cargo de (opcional)', 'Invited by / in the care of (optional)')) + '</label>' +
+      '<select id="fam-mhost" class="fam-input"><option value="">' + esc(T('Nadie', 'Nobody')) + '</option>' +
+      (fam.length ? '<optgroup label="' + esc(T('Familia', 'Family')) + '">' + fam.map(opt).join('') + '</optgroup>' : '') +
+      (gs.length ? '<optgroup label="' + esc(T('Invitados', 'Guests')) + '">' + gs.map(opt).join('') + '</optgroup>' : '') + '</select>' +
+      '<p class="fam-note">' + esc(T('Quien lo invitó puede anotarlo en las apps, como a sus hijos.', 'Whoever invited them can sign them up in the apps, like their own kids.')) + '</p>';
+  }
+  // Familia or Invitado: an existing member switches here; a new one comes from its own button
+  function kindSwitch(F) {
+    if (!F.id) return '';
+    var b = function(g, label) { return '<button type="button" data-act="mkind" data-guest="' + (g ? 1 : 0) + '" aria-pressed="' + (!!F.guest === g) + '">' + esc(label) + '</button>'; };
+    return '<span class="fam-mlabel" id="fam-mkind-l">' + esc(T('Es de', 'They are')) + '</span>' +
+      '<div class="fam-seg" role="group" aria-labelledby="fam-mkind-l">' + b(false, T('La familia', 'Family')) + b(true, T('Invitado', 'A guest')) + '</div>';
+  }
   function memberForm() {
     var F = S.mf;
-    return '<div class="fam-mform">' +
+    return '<div class="fam-mform">' + kindSwitch(F) +
       '<label for="fam-mq">' + esc(T('Buscar en el árbol', 'Search the tree')) + '</label>' +
       '<input id="fam-mq" class="fam-input" type="search" autocomplete="off" maxlength="80" value="' + esc(F.q) + '" placeholder="' + esc(T('Nombre…', 'Name…')) + '">' +
       '<div class="fam-mres" id="fam-mres">' + memberResults() + '</div>' +
@@ -532,6 +565,7 @@
       '<input id="fam-mname" class="fam-input" type="text" maxlength="40" autocomplete="off" value="' + esc(F.name) + '">' +
       '<label for="fam-mnick">' + esc(T('Apodo (opcional)', 'Nickname (optional)')) + '</label>' +
       '<input id="fam-mnick" class="fam-input" type="text" maxlength="20" autocomplete="off" value="' + esc(F.nick) + '" placeholder="' + esc(T('Cómo le dice la familia, por ejemplo: Chispa', 'What the family calls them, for example: Chispa')) + '">' +
+      (F.guest ? hostSelect(F) : '') +
       '<label for="fam-mmail">' + esc(T('Correo (si va a entrar)', 'Email (if they will sign in)')) + '</label>' +
       '<input id="fam-mmail" class="fam-input" type="email" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="254" value="' + esc(F.email) + '"' + (F.account ? ' disabled' : '') + ' placeholder="' + esc(T('opcional', 'optional')) + '">' +
       '<p class="fam-note">' + esc(F.account ? T('Ya entra con este correo.', 'They already sign in with this email.') : T('Si alguien entra con este correo, es este mismo miembro, no uno nuevo.', 'If someone signs in with this email, they are this same member, not a new one.')) + '</p>' +
@@ -542,11 +576,18 @@
 
   function membersAdmin() {
     if (!S.people || !S.people.length || S.people[0].isAdmin === undefined) return '';
+    var fam = family(), gs = S.people.filter(function(p) { return p.guest; });
+    var adding = S.mf && !S.mf.id;
     var h = '<div class="fam-members"><h3>' + esc(T('Miembros de la familia', 'Family members')) + '</h3>' +
       '<p class="fam-note">' + esc(T('Todos los de la familia, entren o no (los nietos también). Las apps anotan a cada uno por esta lista; el cumpleaños sale de su persona en el árbol.', 'Everyone in the family, whether they sign in or not (the grandchildren too). The apps sign each one up from this list; the birthday comes from their person in the tree.')) + '</p>' +
-      '<ul class="fam-mlist">' + S.people.map(memberRow).join('') + '</ul>';
-    if (S.mf && !S.mf.id) h += '<h3>' + esc(T('Un miembro nuevo', 'A new member')) + '</h3>' + memberForm();
+      '<ul class="fam-mlist">' + fam.map(memberRow).join('') + '</ul>';
+    if (adding && !S.mf.guest) h += '<h3>' + esc(T('Un miembro nuevo', 'A new member')) + '</h3>' + memberForm();
     else h += '<p><button class="fam-btn small ghost" type="button" data-act="madd">' + esc(T('Agregar un miembro', 'Add a member')) + '</button></p>';
+    h += '<h3 id="fam-guests-h">' + esc(T('Invitados', 'Guests')) + '</h3>' +
+      '<p class="fam-note">' + esc(T('Los que vienen a un evento sin ser de la familia (los primos de otra rama, sus hijos). Se pueden elegir en las apps, después de la familia, con la marca «invitado»; no salen en los cumpleaños.', 'People who come to an event without being of the family (cousins from another branch, their kids). They can be picked in the apps, after the family, marked "guest"; they are not in the birthdays.')) + '</p>' +
+      (gs.length ? '<ul class="fam-mlist fam-glist">' + gs.map(memberRow).join('') + '</ul>' : '<p class="fam-empty">' + esc(T('Todavía no hay invitados.', 'No guests yet.')) + '</p>');
+    if (adding && S.mf.guest) h += '<h3>' + esc(T('Un invitado nuevo', 'A new guest')) + '</h3>' + memberForm();
+    else h += '<p><button class="fam-btn small ghost" type="button" data-act="gadd">' + esc(T('Agregar invitado', 'Add a guest')) + '</button></p>';
     if (S.mmsg) h += '<p class="fam-msg ' + (S.mmsg.err ? 'err' : 'ok') + '" role="status">' + esc(S.mmsg.text) + '</p>';
     return h + '<p class="fam-note">' + esc(T('Quién puede entrar se decide en Cloudflare Access; los administradores, en el servidor (FAMILY_ADMINS).', 'Who can sign in is set in Cloudflare Access; the admins, on the server (FAMILY_ADMINS).')) + '</p></div>';
   }
@@ -735,11 +776,11 @@
 
   // ---- members (admins) ----
   function findPerson(id) { return (S.people || []).filter(function(p) { return p.id === id; })[0] || null; }
-  function openMember(id) {
+  function openMember(id, guest) {
     var p = id ? findPerson(id) : null;
     S.mdel = null; S.mmsg = null;
-    S.mf = p ? { id: p.id, name: p.name, nick: p.nick || '', email: p.email || '', account: !!p.signsIn, treeId: p.treeId || null, treeName: p.treeName || '', q: '', results: null }
-             : { id: null, name: '', nick: '', email: '', account: false, treeId: null, treeName: '', q: '', results: null };
+    S.mf = p ? { id: p.id, name: p.name, nick: p.nick || '', email: p.email || '', account: !!p.signsIn, treeId: p.treeId || null, treeName: p.treeName || '', guest: !!p.guest, wasGuest: !!p.guest, host: p.host || '', q: '', results: null }
+             : { id: null, name: '', nick: '', email: '', account: false, treeId: null, treeName: '', guest: !!guest, host: '', q: '', results: null };
     render();
     var f = root.querySelector('#fam-mq'); if (f) f.focus();
   }
@@ -777,6 +818,7 @@
     if (e && e.status === 400 && /nickname/.test(e.message)) return T('El apodo puede tener hasta 20 letras.', 'A nickname is at most 20 characters.');
     if (e && e.status === 400 && /email/.test(e.message)) return T('Ese correo no sirve. Revísalo.', 'That email does not look right. Check it.');
     if (e && e.status === 400 && /name/.test(e.message)) return T('Escribe un nombre o elige a alguien del árbol.', 'Type a name or pick someone from the tree.');
+    if (e && e.status === 400 && /host/.test(e.message)) return T('Quien lo invitó ya no está en la lista. Elige a otra persona.', 'Whoever invited them is no longer on the list. Pick someone else.');
     if (e && e.status === 400 && /tree/.test(e.message)) return T('Esa persona ya no está en el árbol. Búscala otra vez.', 'That person is no longer in the tree. Search again.');
     return T('No se pudo guardar. Inténtalo otra vez.', 'It could not be saved. Try again.');
   }
@@ -790,12 +832,15 @@
     if (name) body.name = name;
     body.nick = String(F.nick || '').replace(/\s+/g, ' ').trim() || null;
     if (!F.account) body.email = email || null;
+    // guest and host only when they matter: a guest, or a member switched between Familia and Invitado
+    if (!!F.guest !== !!F.wasGuest) body.guest = !!F.guest;
+    if (F.guest) body.host = F.host || null;
     S.msaving = true; F.err = null; render();
     var req = F.id ? api('PUT', '/api/family/members/' + encodeURIComponent(F.id), body) : api('POST', '/api/family/members', body);
     req.then(function(d) {
       S.msaving = false;
       if (d && Array.isArray(d.people)) setPeople(d.people);
-      S.mf = null; S.mmsg = { text: T('Miembro guardado.', 'Member saved.') };
+      S.mf = null; S.mmsg = { text: F.guest ? T('Invitado guardado.', 'Guest saved.') : T('Miembro guardado.', 'Member saved.') };
       render();
     }, function(e) {
       S.msaving = false; F.err = memberError(e); render();
@@ -824,7 +869,9 @@
     else if (act === 'photoask') { S.pask = true; S.pmsg = null; render(); var k = root.querySelector('[data-act=photokeep]'); if (k) k.focus(); }
     else if (act === 'photokeep') { S.pask = false; render(); }
     else if (act === 'photodel') removePhoto();
-    else if (act === 'madd') openMember(null);
+    else if (act === 'madd') openMember(null, false);
+    else if (act === 'gadd') openMember(null, true);
+    else if (act === 'mkind' && S.mf) { S.mf.guest = el.getAttribute('data-guest') === '1'; if (!S.mf.guest) S.mf.host = ''; render(); }
     else if (act === 'medit') openMember(el.getAttribute('data-id'));
     else if (act === 'mcancel') { S.mf = null; render(); }
     else if (act === 'mpick' && !el.disabled) pickTree(el.getAttribute('data-tid'), el.getAttribute('data-name') || '');
@@ -859,6 +906,7 @@
       var th = root.querySelector('.fam-pthumb'); if (th) th.className = 'fam-pthumb f-' + S.draft.hub.focus;
     }
     else if (t && t.id === 'fam-pfile') uploadPhoto(t);
+    else if (t && t.id === 'fam-mhost' && S.mf) S.mf.host = t.value;
   });
   // a photo that does not load (gone from the server, say) leaves just the greeting
   root.addEventListener('error', function(ev) {

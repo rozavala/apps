@@ -214,6 +214,13 @@
 /* ---------- nicknames ("Sofía «Sofi»") ---------- */
 .fam-nick { font-style: normal; font-weight: 700; color: var(--fam-clay); }
 
+/* ---------- guests ("Hugo · invitado"): a small tag wherever people are listed ---------- */
+.fam-guest {
+  display: inline-block; vertical-align: .1em; margin-left: 2px; padding: 0 7px; border-radius: 99px;
+  border: 1px solid #C9BFAE; background: #F3EEE4; color: #5B5446;
+  font: 700 .72rem/1.5 var(--font-body); letter-spacing: .02em; white-space: nowrap;
+}
+
 /* ---------- the Christmas play's card ---------- */
 .fam-navidad {
   padding: 14px 16px; border-radius: var(--radius);
@@ -311,6 +318,14 @@
 .fam-mform .fam-input { min-height: 48px; font-size: 1rem; }
 .fam-mform .fam-input[disabled] { background: #F3F0EA; color: var(--text-muted); }
 .fam-mconfirm p, .fam-mtree { margin: 0; }
+.fam-mlabel { font-size: .9rem; font-weight: 800; color: #5B5446; }
+.fam-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 2px solid var(--fam-green); border-radius: 12px; overflow: hidden; }
+.fam-seg button {
+  min-height: 46px; border: 0; background: #fff; color: var(--fam-green-dk); font: 800 1rem var(--font-body); cursor: pointer;
+}
+.fam-seg button + button { border-left: 2px solid var(--fam-green); }
+.fam-seg button[aria-pressed="true"] { background: var(--fam-green); color: #fff; }
+.fam-seg button:focus-visible { outline: 3px solid var(--fam-clay); outline-offset: -3px; }
 .fam-mres { display: grid; gap: 6px; }
 .fam-mres:empty { display: none; }
 .fam-mpick {

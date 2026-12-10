@@ -166,7 +166,7 @@
       return X.form.members.map(function (id) {
         var p = null;
         people().forEach(function (x) { if (x.id === id) p = x; });
-        return '<span class="al-mchip">' + esc(p ? personName(p) : '?') + '<button type="button" data-al="mdel" data-id="' + esc(id) + '" aria-label="' + esc(T('Quitar ', 'Remove ') + (p ? p.name : '')) + '">&times;</button></span>';
+        return '<span class="al-mchip">' + esc(p ? personName(p) : '?') + (p && p.guest ? ' <span class="fam-guest">' + esc(T('invitado', 'guest')) + '</span>' : '') + '<button type="button" data-al="mdel" data-id="' + esc(id) + '" aria-label="' + esc(T('Quitar ', 'Remove ') + (p ? p.name : '')) + '">&times;</button></span>';
       }).join('');
     }
     function detailsForm() {
@@ -191,7 +191,7 @@
         '<div class="al-mchips">' + memberChips() + '</div>' +
         '<div class="al-inline"><input class="fam-input" id="al-f-who" type="text" list="al-people" data-alf="who" value="' + esc(F.who) + '" placeholder="' + esc(T('Escribe un nombre', 'Type a name')) + '" autocomplete="off">' +
         '<button class="fam-btn small ghost" type="button" data-al="madd">' + esc(T('Agregar', 'Add')) + '</button></div>' +
-        '<datalist id="al-people">' + people().map(function (p) { return '<option value="' + esc(personName(p)) + '"></option>'; }).join('') + '</datalist></div>';
+        '<datalist id="al-people">' + people().map(function (p) { return '<option value="' + esc(personName(p)) + '"' + (p.guest ? ' label="' + esc(T('invitado', 'guest')) + '"' : '') + '></option>'; }).join('') + '</datalist></div>';
       h += '<div class="al-field"><label class="al-lbl" for="al-f-notes">' + esc(T('Nota (opcional)', 'Note (optional)')) + '</label><textarea class="fam-input" id="al-f-notes" data-alf="notes" rows="2" maxlength="500" placeholder="' + esc(T('Quién sacó las fotos, qué se celebraba…', 'Who took the photos, what was celebrated…')) + '">' + esc(F.notes) + '</textarea></div>';
       return h;
     }

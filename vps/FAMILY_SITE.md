@@ -25,7 +25,9 @@ What the family gets:
   not (the grandchildren too), so an app can sign everyone up (a summer
   tennis tournament, say). Each member has a stable id (`p` + 12 hex
   digits) that apps key their data by, and may be tied to a person in the
-  tree (for the birthday).
+  tree (for the birthday). Guests ("invitados", see **Invitados** below)
+  are on it too, apart: people an event invites who are not of the family
+  itself.
 - **Árbol familiar**: a family tree that is theirs, not the household's.
   The first time, it asks who they are in the tree, with the search already
   filled in with their name (see **Names**; living people first); it
@@ -156,8 +158,9 @@ before (port 3333, `../data`, tailnet only).
     theirs in the tree. It is off because the tree itself (who is whose
     parent) can be changed by anyone signed in.
   - `/api/family/people` gives everyone the roster: id, name, `signsIn`,
-    `treeId`, `birthday` (`{ m, d, y? }`) and `nick` (set by an admin; a
-    person's own is in `/api/me` too). Emails, admin flags and
+    `treeId`, `birthday` (`{ m, d, y? }`), `nick` (set by an admin; a
+    person's own is in `/api/me` too), and for a guest `guest: true` and
+    `host` (a roster id). The family comes first, then the guests. Emails, admin flags and
     dates are added for admins only. The birthday is no secret beyond
     the tree, which everyone signed in can already read.
   - Everyone signed in can read everything (shared stats, the tree).
@@ -222,7 +225,7 @@ before (port 3333, `../data`, tailnet only).
   _hub/photo.json       { ext, etag, size, at } of the photo shown
   _file_owners.json     photo/recording id -> who added it
   _links.json           email -> a person in the tree (admins' links)
-  _members.json         the roster's own entries: id -> { name, nick?, treeId?, email?, createdAt }
+  _members.json         the roster's own entries: id -> { name, nick?, treeId?, email?, guest?, host?, createdAt }
   _tenis/<year>.json    the tennis tournament of that year (see "Tenis")
   _navidad/<year>.json  that year's Christmas play and lunch (see "Navidad")
   _navidad/files/<id>.<ext>      its poster pictures (jpg, png, webp)
@@ -377,6 +380,11 @@ a terminal.
   someone who will sign in, add the email they use; when they first come
   in, they are that member. Tie yourself and anyone who already signed in
   to their tree person with Editar, so their birthday shows.
+- **Guests (Invitados):** hub → Ajustes → Miembros de la familia →
+  Invitados → Agregar invitado: the name, a nickname, who invited them /
+  is responsible for them ("Invitado por / a cargo de"), and if there is
+  one their tree person and an email. Someone already on the list moves
+  between Familia and Invitado with Editar → "Es de". See **Invitados**.
 - **Someone leaves:** remove them from the Access policy. Their data stays.
 - **A new admin:** add the email to `FAMILY_ADMINS`, restart the service.
 - **Who sees Actividad:** `FAMILY_STATS_VIEWERS` in `/etc/zavala-sync/family.env`
@@ -392,6 +400,64 @@ a terminal.
 - **A tree change to undo:** the last 10 copies of each tree piece are in
   `DATA_DIR/.history/_household/`. Copy a manifest (`family_tree`) and its
   pieces with the same `ts` back into `_household/`.
+
+## Invitados (guests)
+
+*Los que vienen a un evento sin ser de la familia: en la Navidad, los
+tíos y primos de la otra rama y sus hijos. Se eligen en las apps como
+cualquiera, después de la familia, con la marca «invitado».*
+
+**Data.** A roster entry (`_members.json`) may carry:
+
+- `guest: true`: a guest. Anything but `true` is no guest.
+- `host: <roster id>`: who invited them and is responsible for them. Only
+  on a guest; it must be someone on the roster (a member, or someone who
+  signs in) and not the guest themselves; it may be a guest too (a
+  cousin's kids → the cousin). Anything else is dropped when the file is
+  read and when an admin saves (`PUT`/`POST /api/family/members` answer
+  400 to a bad one: "bad host", "a guest is not their own host", "that
+  host is not on the roster", "only a guest has a host"). Back to the
+  family (`guest: false`) drops the host. Removing a member drops them as
+  host of their guests (the guests stay).
+
+A guest may have a `treeId` (some relatives are in the tree) and an
+`email` (rare: a guest who signs in), checked like anyone's.
+
+**Where guests are included** (pickable, after the family, in an
+"Invitados" group or with a small «invitado» tag):
+
+- Navidad: who plays a role, who brings what (the organizer's "Quién lo
+  trae" on each item), the script's and practice's people, the cast card;
+- Tenis: the player lists (an "Invitados" heading in each category), the
+  organizer's partner and "left over" pickers;
+- Recuerdos: "¿Sabes quién es?" and the moment editor's search (guests
+  last, tagged), a guest on a memory's people (tagged); Álbumes'
+  "Quiénes estaban" and Cancionero's people (the name list marks them);
+- Actividad: listed like anyone who signs in, with « · invitado».
+
+**Where they are not** (the family's own views):
+
+- the hub's "Próximos cumpleaños", and Cancionero's birthday song;
+- Recuerdos' person pages and person filter: a guest who is not in the
+  tree has no page (their name shows on a memory without a link). A guest
+  tied to a tree person is shown through the tree like anyone there;
+- Árbol and its relatives are the tree's: nothing changes there;
+- the admins' member list keeps them in a list of their own.
+
+**The host acts for their guests.** Wherever "own kids" grants something
+(`vps/family-kin.js`: Navidad's costume ticks and answers, Tenis's
+sign-up), a guest's `host` counts like a parent: the host may act for
+their guests, on the same terms (the guest does not sign in, or is under
+18). Only the guest's own host: the host's host does not. The host is set
+by an admin, never by the tree. The tree-parent rule is unchanged.
+`FAMILY_PARENTS_ACT_FOR_KIDS` (the sync buckets) is not affected.
+
+**Tenis.** A guest usually has no tree birth date, so no category by age
+("Sin categoría todavía"). The organizer gives one with the entry's
+"Categoría (organizador)" (Adultos, Niños or No juega), the same manual
+category anyone can get. A kid with no age counts as 8 for the pairs'
+balance. There is no birth year field: tie the guest to a tree person with
+a birth date if their age matters.
 
 ## The family photo
 
@@ -475,7 +541,8 @@ signed in reads the players and settings, and the draw, schedule and
 results once published. A person changes only their own entry and their
 own kids': roster members whose tree person is a child in a family where
 the person's tree person is the father or mother, and who don't sign in
-or are under the adult age. Their tree person is the one an admin set
+or are under the adult age; and their guests (roster `host`, see
+**Invitados**), on the same terms. Their tree person is the one an admin set
 (the roster or an email link). Only admins change the settings, anyone
 else's entry, a category, the draw, the schedule and publishing. A
 result: an admin or a player in that match. The tree can be changed by
@@ -557,7 +624,9 @@ own kids, ticks the costume and note of roles played by themselves or
 their own kids, claims or lets go a bring item for themselves, and adds
 items they bring (theirs to change or delete). "Own kids" is Tenis's rule,
 shared in `vps/family-kin.js`: a child in the tree of the person's tree
-person, under 18 on the day or not signing in. Only admins change the
+person, or a guest whose host they are, under 18 on the day or not
+signing in. Guests play roles and bring things like anyone; the organizer
+says who brings an item ("Quién lo trae") from the whole roster. Only admins change the
 settings, poster, roles, cast, costume lists, script and songs, the organizer's
 bring items, and anything for anyone. The same residual risk as Tenis
 (the tree is editable by anyone signed in): the most a false "parent"
@@ -1281,7 +1350,7 @@ site count as desktop.
   (the drawn pictures and icons; the hub loads both);
   the page reuses the household's guitar and piano synths (`js/guitar-jam-audio.js`, `js/oido-audio.js`)
   and chord boxes (`js/guitar-jam-art.js`),
-  `vps/family-kin.js` (who may act for whom: oneself and one's own kids; Tenis and Navidad),
+  `vps/family-kin.js` (who may act for whom: oneself, one's own kids and one's guests; Tenis and Navidad),
   `vps/family-tree.js` (the shared tree read on the server: names and short names, birthdays, parents),
   `vps/cf-access.js` (JWT), `vps/kids-store.js` (sync storage, shared with
   the household server).

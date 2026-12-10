@@ -249,6 +249,7 @@ function peopleContext(roster, person, say, names) {
     const info = { key: 't:' + id, name: cleanText(nick || named || t.short || t.name, LIMITS.person) || '?', full: cleanText(t.name, 120), by: t.by == null ? null : t.by, dy: t.dy == null ? null : t.dy, tree: id, member: m ? m.id : null };
     if (nick) info.nick = true;
     if (named) info.named = named;
+    if (m && m.guest) info.guest = true;
     return info;
   }
   function ofMember(id) {
@@ -259,6 +260,7 @@ function peopleContext(roster, person, say, names) {
     const info = { key: 'm:' + id, name: cleanText(nick || named || m.name, LIMITS.person) || '?', full: cleanText(m.name, 120), by: null, dy: null, tree: null, member: id };
     if (nick) info.nick = true;
     if (named) info.named = named;
+    if (m.guest) info.guest = true;
     return info;
   }
   function resolve(ref) {
@@ -266,6 +268,13 @@ function peopleContext(roster, person, say, names) {
     return ref.tree ? ofTree(ref.tree) : ref.member ? ofMember(ref.member) : null;
   }
   function keep(info) { if (!persons.has(info.key)) persons.set(info.key, info); return info; }
+  // A linked person as a memory shows them. A guest ("invitado") who is not in the tree has
+  // no person page (those are the family's): their name and a guest mark, no key.
+  function shown(info, unsure) {
+    if (info.guest && !info.tree) return { name: info.name, unsure, guest: true };
+    keep(info);
+    return { key: info.key, name: info.name, unsure };
+  }
   function people(entries, where) {
     const out = [], at = new Map();
     for (const e of entries || []) {
@@ -277,8 +286,7 @@ function peopleContext(roster, person, say, names) {
       if (info) {
         const had = at.get(info.key);
         if (had) { if (!e.unsure) had.unsure = false; continue; }
-        keep(info);
-        const o = { key: info.key, name: info.name, unsure: !!e.unsure };
+        const o = shown(info, !!e.unsure);
         at.set(info.key, o); out.push(o);
       } else if (e.name) {
         const k = 'n:' + R.fold(e.name);
@@ -295,8 +303,8 @@ function peopleContext(roster, person, say, names) {
     for (const id of ids || []) {
       const info = MEMBER_ID.test(String(id)) ? ofMember(id) : null;
       if (!info || seen.has(info.key)) continue;
-      seen.add(info.key); keep(info);
-      out.push({ key: info.key, name: info.name, unsure: false });
+      seen.add(info.key);
+      out.push(shown(info, false));
     }
     return out;
   }
@@ -793,7 +801,7 @@ function create(deps) {
     const fq = R.fold(q);
     if (!fq) return [];
     const ctx = context(), out = [], seen = new Set();
-    const add = (info) => { if (info && !seen.has(info.key) && out.length < LIMITS.find) { seen.add(info.key); out.push({ key: info.key, name: info.name, full: info.full, by: info.by, dy: info.dy }); } };
+    const add = (info) => { if (info && !seen.has(info.key) && out.length < LIMITS.find) { seen.add(info.key); out.push(Object.assign({ key: info.key, name: info.name, full: info.full, by: info.by, dy: info.dy }, info.guest ? { guest: true } : {})); } };
     if (deps.searchTree && (deps.enabled('arbol') || me.isAdmin)) {
       for (const t of deps.searchTree(q, LIMITS.find) || []) if (t && TREE_REF.test(String(t.id))) add(ctx.ofTree(t.id));
     }
@@ -804,7 +812,8 @@ function create(deps) {
       const hay = R.fold((r.nick || '') + ' ' + (r.name || ''));
       if (words.every(w => hay.indexOf(w) >= 0)) add(ctx.ofMember(r.id));
     }
-    return out;
+    // the family first, then the guests ("Invitados")
+    return out.filter(x => !x.guest).concat(out.filter(x => x.guest));
   }
 
   // ---- suggestions ----
