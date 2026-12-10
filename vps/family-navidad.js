@@ -17,6 +17,10 @@
                       roles: [role ids], groups: [group ids], label, text, lyrics }],
          bring:    [{ id, text, note, by: <member id> | null, owner: <member id> | null }],
          flyer:    { id: <32 hex>, type: 'image/jpeg' | 'image/png' | 'image/webp', at, by } | null,
+         others:   [{ id, title, date: 'YYYY-MM-DD' | '', time: 'HH:MM' | '', place, note,
+                      bring: [{ id, group, text, qty, note, by: <member id> | null }],
+                      tasks: [{ id, when: 'antes' | 'durante' | 'despues' | 'otros', text, note,
+                                everyone: bool, by: <member id> | null }] }],
          updatedAt }
      DATA_DIR/_navidad/files/<flyer id>.<jpg|png|webp>   the flyer pictures
      DATA_DIR/.history/_navidad/<year>/   the copy each write replaced (the last 30)
@@ -40,6 +44,15 @@
    will be taken from there ("Lo saco de …"); it is offered only while a
    closet is set, and only 'listo' counts as done.
 
+   `others` are other celebrations the family goes to (another side of the
+   family's Christmas lunch, say), each its own tab in the app: the
+   organizers there hand the family a list of things to bring ("Pernil —
+   8 kg", grouped: "Aperitivo", "Postres"…) and tasks by moment (antes,
+   durante, después, otros), which the family splits among itself here.
+   At most 5 celebrations, 100 items and 100 tasks each. `qty` is free text
+   ("6 kg"). An `everyone` task is for all ("Lavar la loza") and has
+   no `by`. Ids follow the rule above.
+
    Why a file of its own (like Tenis): every field is checked here and
    each person may change only some entries. Writes are atomic (a
    temporary file, then a rename) and happen in one synchronous step
@@ -56,9 +69,14 @@
      - a person claims a bring item for themselves ("Lo llevo yo") or
        lets it go, and adds an item they will bring (it is theirs: they
        or an admin may change or delete it);
+     - in another celebration, a person takes an item or a task nobody has
+       yet ("Lo llevo yo" / "Lo hago yo") or lets go of their own;
      - admins (FAMILY_ADMINS): the flyer, the settings and program, the roles and
        who plays them, the costume lists, the script and songs, the
-       organizer's bring items, and anything above for anyone.
+       organizer's bring items, the other celebrations (their details,
+       items and tasks: add, edit, move, remove, import a pasted list, and
+       who takes each, anyone on the roster, guests included), and anything
+       above for anyone.
    ================================================================ */
 'use strict';
 
@@ -78,8 +96,11 @@ const ART_IDS = E.ARTS.map(a => a.id);
 const LIMITS = {
   roles: 100, costume: 20, script: 600, bring: 100, ownBring: 10, program: 30, lineRoles: 40,
   title: 80, place: 120, url: 500, closet: 60, progText: 120, roleName: 40, itemText: 50, note: 140,
-  text: 600, label: 60, songTitle: 120, lyrics: 4000, bringText: 60, bringNote: 80
+  text: 600, label: 60, songTitle: 120, lyrics: 4000, bringText: 60, bringNote: 80,
+  others: 5, otherItems: 100, otherTasks: 100, otherTitle: 40, otherNote: 200,
+  oGroup: 30, oText: 80, oQty: 30, oNote: 120
 };
+const WHEN = E.WHEN_IDS;
 const FLYER_ID = /^[a-f0-9]{32}$/;
 const FLYER_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 const MAX_FLYER = 8 * 1024 * 1024;   // a poster is read in detail: it is never shrunk
@@ -211,6 +232,47 @@ function checkLine(body, cur, roleIds) {
   return { value: l };
 }
 
+// Another celebration's details from an admin: { title, date, time, place, note }.
+function checkOther(body, cur) {
+  if (!isPlainObject(body)) return { error: 'send the celebration as an object' };
+  const o = cur ? { title: cur.title, date: cur.date, time: cur.time, place: cur.place, note: cur.note } : { title: '', date: '', time: '', place: '', note: '' };
+  if (body.title !== undefined || !cur) {
+    if (!str(body.title)) return { error: 'a title is needed' };
+    const t = cleanText(body.title, LIMITS.otherTitle);
+    if (!t) return { error: 'a title is needed' };
+    o.title = t;
+  }
+  if (body.date !== undefined) { if (body.date !== '' && !E.validDay(body.date)) return { error: 'date is a day (YYYY-MM-DD) or empty' }; o.date = body.date; }
+  if (body.time !== undefined) { if (body.time !== '' && !E.validTime(body.time)) return { error: 'time is HH:MM (or empty)' }; o.time = body.time; }
+  if (body.place !== undefined) { if (!str(body.place)) return { error: 'place is text' }; o.place = cleanText(body.place, LIMITS.place); }
+  if (body.note !== undefined) { if (!str(body.note) || body.note.length > LIMITS.otherNote * 3) return { error: 'the note is a short text' }; o.note = cleanText(body.note, LIMITS.otherNote); }
+  return { value: o };
+}
+
+// An item ('bring') or a task ('tasks') of another celebration, from an admin (who takes it is set apart).
+function checkOItem(body, cur, kind) {
+  if (!isPlainObject(body)) return { error: 'send it as an object' };
+  const x = cur ? Object.assign({}, cur) : kind === 'bring'
+    ? { id: '', group: 'Otros', text: '', qty: '', note: '', by: null }
+    : { id: '', when: 'otros', text: '', note: '', everyone: false, by: null };
+  if (body.text !== undefined || !cur) {
+    if (!str(body.text) || body.text.length > LIMITS.oText * 3) return { error: 'what is it?' };
+    const t = cleanText(body.text, LIMITS.oText);
+    if (!t) return { error: 'what is it?' };
+    x.text = t;
+  }
+  if (body.note !== undefined) { if (!str(body.note) || body.note.length > LIMITS.oNote * 3) return { error: 'a note is a short text' }; x.note = cleanText(body.note, LIMITS.oNote); }
+  if (kind === 'bring') {
+    if (body.group !== undefined) { if (!str(body.group)) return { error: 'group is text' }; x.group = cleanText(body.group, LIMITS.oGroup) || 'Otros'; }
+    if (body.qty !== undefined) { if (!str(body.qty) || body.qty.length > LIMITS.oQty * 3) return { error: 'qty is a short text' }; x.qty = cleanText(body.qty, LIMITS.oQty); }
+  } else {
+    if (body.when !== undefined) { if (!WHEN.includes(body.when)) return { error: 'when is one of ' + WHEN.join(', ') }; x.when = body.when; }
+    if (body.everyone !== undefined) { if (typeof body.everyone !== 'boolean') return { error: 'everyone is true or false' }; x.everyone = body.everyone; }
+    if (x.everyone) x.by = null;
+  }
+  return { value: x };
+}
+
 // ---------------------------------------------------------------
 // The store: one file per edition, atomic writes, a history
 // ---------------------------------------------------------------
@@ -285,7 +347,7 @@ function normalize(ed, d) {
   const fl = d.flyer;
   const flyer = isPlainObject(fl) && str(fl.id) && FLYER_ID.test(fl.id) && FLYER_TYPES[fl.type] ?
     { id: fl.id, type: fl.type, at: str(fl.at) ? fl.at : '', by: str(fl.by) ? fl.by : '' } : null;
-  const doc = { v: 1, id: ed, settings, roles: [], costume: {}, script: [], bring: [], flyer, updatedAt: str(d.updatedAt) ? d.updatedAt : '' };
+  const doc = { v: 1, id: ed, settings, roles: [], costume: {}, script: [], bring: [], flyer, others: [], updatedAt: str(d.updatedAt) ? d.updatedAt : '' };
 
   const roleIds = new Set();
   for (const r of Array.isArray(d.roles) ? d.roles : []) {
@@ -353,11 +415,55 @@ function normalize(ed, d) {
       owner: str(b.owner) && MEMBER_ID.test(b.owner) ? b.owner : null
     });
   }
+
+  const otherIds = new Set();
+  for (const o of Array.isArray(d.others) ? d.others : []) {
+    if (doc.others.length >= LIMITS.others) break;
+    const n = normalizeOther(o);
+    if (!n || otherIds.has(n.id)) continue;
+    otherIds.add(n.id);
+    doc.others.push(n);
+  }
   return doc;
 }
 
+function memberOrNull(v) { return str(v) && MEMBER_ID.test(v) ? v : null; }
+function sText(v, max) { return str(v) ? cleanText(v, max) : ''; }   // only text counts: a number is not a note
+// One other celebration from disk, or null when it can't be read.
+function normalizeOther(o) {
+  if (!isPlainObject(o) || !str(o.id) || !ITEM_ID.test(o.id)) return null;
+  const title = sText(o.title, LIMITS.otherTitle);
+  if (!title) return null;
+  const out = {
+    id: o.id, title,
+    date: E.validDay(o.date) ? o.date : '', time: E.validTime(o.time) ? o.time : '',
+    place: sText(o.place, LIMITS.place), note: sText(o.note, LIMITS.otherNote),
+    bring: [], tasks: []
+  };
+  const bIds = new Set();
+  for (const b of Array.isArray(o.bring) ? o.bring : []) {
+    if (out.bring.length >= LIMITS.otherItems) break;
+    if (!isPlainObject(b) || !str(b.id) || !ITEM_ID.test(b.id) || bIds.has(b.id)) continue;
+    const text = sText(b.text, LIMITS.oText);
+    if (!text) continue;
+    bIds.add(b.id);
+    out.bring.push({ id: b.id, group: sText(b.group, LIMITS.oGroup) || 'Otros', text, qty: sText(b.qty, LIMITS.oQty), note: sText(b.note, LIMITS.oNote), by: memberOrNull(b.by) });
+  }
+  const tIds = new Set();
+  for (const t of Array.isArray(o.tasks) ? o.tasks : []) {
+    if (out.tasks.length >= LIMITS.otherTasks) break;
+    if (!isPlainObject(t) || !str(t.id) || !ITEM_ID.test(t.id) || tIds.has(t.id)) continue;
+    const text = sText(t.text, LIMITS.oText);
+    if (!text) continue;
+    tIds.add(t.id);
+    const everyone = t.everyone === true;
+    out.tasks.push({ id: t.id, when: WHEN.includes(t.when) ? t.when : 'otros', text, note: sText(t.note, LIMITS.oNote), everyone, by: everyone ? null : memberOrNull(t.by) });
+  }
+  return out;
+}
+
 function newDoc(ed, settings) {
-  return { v: 1, id: ed, settings, roles: [], costume: {}, script: [], bring: [], flyer: null, updatedAt: '' };
+  return { v: 1, id: ed, settings, roles: [], costume: {}, script: [], bring: [], flyer: null, others: [], updatedAt: '' };
 }
 
 // ---------------------------------------------------------------
@@ -422,6 +528,7 @@ function create(deps) {
       costume: doc.costume, script: doc.script,
       flyer: doc.flyer && db.findFile(doc.flyer.id) ? '/api/family/navidad/' + doc.id + '/flyer/' + doc.flyer.id : null,
       bring: doc.bring.map(b => Object.assign({}, b, { mine: b.by === me.id, own: b.owner === me.id })),
+      others: doc.others.map(o => Object.assign({}, o, { bring: o.bring.map(b => Object.assign({}, b)), tasks: o.tasks.map(t => Object.assign({}, t)) })),
       people: list
     };
   }
@@ -510,6 +617,139 @@ function create(deps) {
     return send(res, 200, view(doc, me));
   }
 
+  // ---- other celebrations: segs [<year>, 'others', <id>?, 'bring' | 'tasks' | 'import', <item id>?] ----
+  //   POST   others                     an admin adds a celebration { title, date, time, place, note }
+  //   PUT    others/<id>                an admin changes its details, or moves it { pos }
+  //   DELETE others/<id>                an admin removes it
+  //   POST   others/<id>/bring|tasks    an admin adds an item or a task
+  //   POST   others/<id>/import         an admin adds many at once { bring: [...], tasks: [...] } (all or nothing)
+  //   PUT    others/<id>/bring|tasks/<item id>
+  //            { claim: true|false }      anyone signed in, for themselves (true only while nobody has it)
+  //            { by: <member id>|null }   an admin, anyone on the roster
+  //            { everyone, text, group, qty, note, when, pos }   an admin
+  //   DELETE others/<id>/bring|tasks/<item id>   an admin
+  async function others(req, res, ed, segs, me) {
+    const method = req.method, n = segs.length;
+    const oid = segs[2], list = segs[3], iid = segs[4];
+    if (n < 2 || n > 5 || (n >= 4 && !['bring', 'tasks', 'import'].includes(list)) || (list === 'import' && n !== 4)) return send(res, 404, { error: 'not found' });
+    const allowed = n === 2 ? ['POST'] : n === 3 ? ['PUT', 'DELETE'] : n === 4 ? ['POST'] : ['PUT', 'DELETE'];
+    if (!allowed.includes(method)) { req.resume(); return send(res, 405, { error: 'method not allowed' }); }
+    if (n !== 5 && !me.isAdmin) { req.resume(); return send(res, 403, { error: 'only an admin can do this' }); }
+    if (n === 5 && method === 'DELETE' && !me.isAdmin) return send(res, 403, { error: 'only an admin can do this' });
+    let body = {};
+    if (method !== 'DELETE') {
+      const r = await readJsonBody(req);
+      if (r.error) return send(res, r.error, { error: 'bad request' });
+      body = r.body;
+      if (!isPlainObject(body)) return send(res, 400, { error: 'send an object' });
+    }
+
+    // From here on, one synchronous step: read, change, write.
+    const doc = db.read(ed);
+    if (!doc) return send(res, 404, { error: 'no such Christmas' });
+    const done = (msg) => {
+      db.write(ed, doc);
+      log('[family] navidad ' + ed + ': ' + msg + ' by ' + me.id);
+      return send(res, 200, view(doc, me));
+    };
+
+    if (n === 2) {
+      if (doc.others.length >= LIMITS.others) return send(res, 400, { error: 'at most ' + LIMITS.others + ' celebrations' });
+      const chk = checkOther(body, null);
+      if (chk.error) return send(res, 400, { error: chk.error });
+      doc.others.push(Object.assign({ id: newId('o', new Set(doc.others.map(o => o.id))) }, chk.value, { bring: [], tasks: [] }));
+      return done('a celebration added');
+    }
+    const o = doc.others.find(x => x.id === oid);
+    if (!o) return send(res, 404, { error: 'no such celebration' });
+
+    if (n === 3) {
+      if (method === 'DELETE') { doc.others = doc.others.filter(x => x !== o); return done('a celebration removed'); }
+      if (body.pos !== undefined) {
+        if (!Number.isInteger(body.pos) || body.pos < 0 || body.pos >= doc.others.length) return send(res, 400, { error: 'pos is a place in the list' });
+        doc.others.splice(doc.others.indexOf(o), 1);
+        doc.others.splice(body.pos, 0, o);
+        if (Object.keys(body).length === 1) return done('a celebration moved');
+      }
+      const chk = checkOther(body, o);
+      if (chk.error) return send(res, 400, { error: chk.error });
+      Object.assign(o, chk.value);
+      return done('a celebration changed');
+    }
+
+    const max = (k) => k === 'bring' ? LIMITS.otherItems : LIMITS.otherTasks;
+    const taken = (k) => new Set(o[k].map(x => x.id));
+    if (list === 'import') {
+      const add = { bring: [], tasks: [] };
+      for (const k of ['bring', 'tasks']) {
+        if (body[k] === undefined) continue;
+        if (!Array.isArray(body[k])) return send(res, 400, { error: k + ' is a list' });
+        if (o[k].length + body[k].length > max(k)) return send(res, 400, { error: 'at most ' + max(k) + ' ' + (k === 'bring' ? 'items' : 'tasks') });
+        const ids = taken(k);
+        for (const x of body[k]) {
+          const chk = checkOItem(x, null, k);
+          if (chk.error) return send(res, 400, { error: chk.error });
+          chk.value.id = newId(k === 'bring' ? 'i' : 't', ids);
+          ids.add(chk.value.id);
+          add[k].push(chk.value);
+        }
+      }
+      if (!add.bring.length && !add.tasks.length) return send(res, 400, { error: 'nothing to add' });
+      o.bring.push(...add.bring);
+      o.tasks.push(...add.tasks);
+      return done('a list imported (' + add.bring.length + ' items, ' + add.tasks.length + ' tasks)');
+    }
+    if (n === 4) {
+      if (o[list].length >= max(list)) return send(res, 400, { error: 'at most ' + max(list) });
+      const chk = checkOItem(body, null, list);
+      if (chk.error) return send(res, 400, { error: chk.error });
+      chk.value.id = newId(list === 'bring' ? 'i' : 't', taken(list));
+      if (body.by !== undefined && body.by !== null) {
+        if (!(str(body.by) && people(doc).has(body.by))) return send(res, 400, { error: 'that member is not on the roster' });
+        if (!chk.value.everyone) chk.value.by = body.by;
+      }
+      o[list].push(chk.value);
+      return done(list === 'bring' ? 'an item added' : 'a task added');
+    }
+
+    const x = o[list].find(y => y.id === iid);
+    if (!x) return send(res, 404, { error: 'no such ' + (list === 'bring' ? 'item' : 'task') });
+    if (method === 'DELETE') { o[list] = o[list].filter(y => y !== x); return done(list === 'bring' ? 'an item removed' : 'a task removed'); }
+    const ps = people(doc);
+    const keys = Object.keys(body);
+    if (!me.isAdmin && keys.some(k => k !== 'claim')) return send(res, 403, { error: 'only an admin can do this' });
+    if (body.claim !== undefined) {
+      if (typeof body.claim !== 'boolean') return send(res, 400, { error: 'claim is true or false' });
+      if (x.everyone) return send(res, 400, { error: 'this one is for everyone' });
+      if (body.claim) {
+        if (x.by && x.by !== me.id) return send(res, 409, { error: 'someone else has it' });
+        if (!ps.has(me.id)) return send(res, 400, { error: 'you are not on the roster' });
+        x.by = me.id;
+      } else {
+        if (x.by !== me.id && !me.isAdmin) return send(res, 403, { error: 'only who has it can let it go' });
+        x.by = null;
+      }
+    }
+    if (body.pos !== undefined) {
+      if (!Number.isInteger(body.pos) || body.pos < 0 || body.pos >= o[list].length) return send(res, 400, { error: 'pos is a place in the list' });
+      o[list].splice(o[list].indexOf(x), 1);
+      o[list].splice(body.pos, 0, x);
+    }
+    const edits = {};
+    for (const k of ['text', 'note', 'group', 'qty', 'when', 'everyone']) if (body[k] !== undefined) edits[k] = body[k];
+    if (Object.keys(edits).length) {
+      const chk = checkOItem(edits, x, list);
+      if (chk.error) return send(res, 400, { error: chk.error });
+      Object.assign(x, chk.value);
+    }
+    if (body.by !== undefined) {
+      if (body.by !== null && !(str(body.by) && ps.has(body.by))) return send(res, 400, { error: 'that member is not on the roster' });
+      if (body.by !== null && x.everyone) return send(res, 400, { error: 'this one is for everyone' });
+      x.by = body.by;
+    }
+    return done(list === 'bring' ? 'an item changed' : 'a task changed');
+  }
+
   // ---- routes: segs after /api/family/navidad ----
   async function handle(req, res, segs, me) {
     const method = req.method;
@@ -535,6 +775,7 @@ function create(deps) {
     }
 
     if (what === 'flyer') return flyer(req, res, ed, id, n, me);
+    if (what === 'others') return others(req, res, ed, segs, me);
 
     // what: [segments, methods, admin only]
     const routes = {
@@ -726,4 +967,4 @@ function create(deps) {
   return { handle, next };
 }
 
-module.exports = { create, checkSettings, checkRole, checkLine, normalize, defaults, LIMITS, MAX_FLYER };
+module.exports = { create, checkSettings, checkRole, checkLine, checkOther, checkOItem, normalize, normalizeOther, defaults, LIMITS, MAX_FLYER };

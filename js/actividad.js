@@ -36,7 +36,7 @@
   var DEVICE = { phone: ['Teléfono', 'Phone'], tablet: ['Tableta', 'Tablet'], desktop: ['Computador', 'Computer'] };
   var TAB = {
     afiche: ['Afiche', 'Poster'], reparto: ['Reparto', 'Cast'], guion: ['Guion', 'Script'], ensayar: ['Ensayar', 'Practice'],
-    dia: ['El día', 'The day'], ajustes: ['Ajustes', 'Settings']
+    dia: ['El día', 'The day'], ajustes: ['Ajustes', 'Settings'], otra: ['Otra celebración', 'Another celebration']
   };
   var KIND_HEAD = {
     song: ['Canciones y poemas más abiertos', 'Most opened songs and poems'],

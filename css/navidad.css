@@ -262,6 +262,32 @@
 .nav-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
 .nav-file:focus-within { outline: 3px solid var(--nav-red); outline-offset: 2px; }
 
+/* ---------- another celebration's tab: who brings and does what ---------- */
+.nav-tabs button.other { border-style: dashed; }
+.nav-tabs button.other.on { border-style: solid; }
+.nav-oinfo .fam-h2 { margin-top: 0; }
+.nav-onote { margin: 0 0 8px; color: var(--nav-ink2); font-weight: 600; white-space: pre-line; }
+.nav-opend { display: inline-flex; align-items: center; gap: 4px; margin: 0 0 10px; padding: 4px 14px; border-radius: 99px; background: #FBEDEA; border: 1px solid #E7B7AA; color: var(--nav-red); font-weight: 800; }
+.nav-opend.ok { background: #EEF6EA; border-color: #BFDDB4; color: var(--fam-green-dk); }
+.nav-oppl { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
+.nav-oppl li { padding: 8px 12px; background: #fff; border: 1px solid var(--border-subtle); border-radius: var(--radius-xs); overflow-wrap: anywhere; }
+.nav-oppl li.me { border-color: var(--fam-green); background: #F8FBF6; }
+.nav-ogroup { margin: 14px 0 6px; font-family: var(--font-display); font-size: 1.1rem; color: var(--nav-night); }
+.nav-qty { display: inline-block; margin-left: 4px; padding: 0 8px; border-radius: 99px; background: #EEF2FA; color: var(--nav-night); font-size: .9rem; font-weight: 800; vertical-align: 2px; }
+.nav-orow b { overflow-wrap: anywhere; }
+.nav-bwho.all { color: var(--nav-night); }
+.nav-orow.editing { list-style: none; }
+.nav-oimp summary { min-height: 44px; display: flex; align-items: center; font-weight: 800; color: var(--nav-night); cursor: pointer; }
+.nav-oimp summary:focus-visible { outline: 3px solid var(--fam-clay); outline-offset: 2px; }
+.nav-seg.wide.two { grid-template-columns: 1fr 1fr; }
+.nav-iprev { margin: 10px 0; padding: 10px 12px; background: #fff; border: 1px solid var(--border-subtle); border-radius: var(--radius-xs); }
+.nav-iprev p { margin: 0 0 6px; }
+.nav-iprev ol { margin: 0; padding-left: 22px; display: grid; gap: 4px; max-height: 50vh; overflow: auto; }
+.nav-iprev li { overflow-wrap: anywhere; }
+.nav-iprev small { color: var(--nav-ink2); }
+.nav-ipg { font-size: .85rem; font-weight: 800; color: var(--nav-ink2); }
+.nav-olist { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+
 /* ---------- print: the script (or the cast) on paper ---------- */
 @media print {
   .fam { font-size: 12pt; background: #fff; }

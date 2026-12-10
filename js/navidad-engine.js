@@ -22,6 +22,11 @@
        'closet' means it will be taken from the family's costume closet
        (settings.closet, e.g. the grandparents' house): not done yet, but
        not missing either. Only 'listo' counts as done.
+
+   And the other celebrations' lists (another family lunch, whose
+   organizers hand the family things to bring and tasks): the moments of a
+   task (WHEN), the forgiving reader of a list pasted from a sheet
+   (parseList), and who takes what (shares).
    ================================================================ */
 (function (root) {
   'use strict';
@@ -210,11 +215,126 @@
     return out;
   }
 
+  // ---------------------------------------------------------------
+  // Other celebrations: another lunch the family goes to, whose
+  // organizers hand the family a list (things to bring, tasks), split
+  // among the family here. An item is { id, group, text, qty, note, by };
+  // a task { id, when, text, note, everyone, by } (`by`: a roster id or
+  // null; an `everyone` task is for all and has no `by`).
+  // ---------------------------------------------------------------
+  var WHEN = [
+    { id: 'antes', es: 'Antes', en: 'Before' },
+    { id: 'durante', es: 'Durante', en: 'During' },
+    { id: 'despues', es: 'Después', en: 'After' },
+    { id: 'otros', es: 'Otros', en: 'Other' }
+  ];
+  var WHEN_IDS = WHEN.map(function (w) { return w.id; });
+  var IMPORT_MAX = { group: 30, text: 80, qty: 30, note: 120 };
+
+  // Lower case, no accents, single spaces: how a pasted word is compared.
+  function fold(s) {
+    return String(s == null ? '' : s).toLowerCase().replace(/[áàä]/g, 'a').replace(/[éèë]/g, 'e').replace(/[íìï]/g, 'i')
+      .replace(/[óòö]/g, 'o').replace(/[úùü]/g, 'u').replace(/\s+/g, ' ').trim();
+  }
+  function cell(s, max) { return String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max); }
+  // 'antes' | 'durante' | 'despues' | 'otros' for a pasted moment ("ANTES", "Después", "otro"), or null.
+  function whenOf(s) {
+    var f = fold(s).replace(/[:.]+$/, '');
+    if (f === 'antes' || f === 'before') return 'antes';
+    if (f === 'durante' || f === 'during') return 'durante';
+    if (f === 'despues' || f === 'after') return 'despues';
+    if (f === 'otros' || f === 'otro' || f === 'otras' || f === 'other' || f === 'others') return 'otros';
+    return null;
+  }
+  function isEveryone(s) { var f = fold(s); return f === 'todos' || f === 'todas' || f === 'todo el mundo' || f === 'everyone' || f === 'all'; }
+  var HEADERS = { grupo: 1, group: 1, momento: 1, cuando: 1, when: 1, que: 1, what: 1, item: 1, tarea: 1, task: 1 };
+
+  /**
+   * A list pasted from a sheet, one per line, tab- or '|'-separated:
+   *   kind 'bring': group | text | qty | note
+   *   kind 'tasks': when | text | note   ("TODOS" in any column after the text: for everyone)
+   * Forgiving: blank lines and a header row are skipped; a line with only
+   * one cell is the text (or, for tasks, a moment heading such as "ANTES"
+   * that the next lines belong to); an empty group or moment is the one
+   * above. Returns { rows, skipped } with rows ready to send:
+   *   bring: { group, text, qty, note }; tasks: { when, text, note, everyone }.
+   */
+  function parseList(text, kind, max) {
+    var lines = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n');
+    var rows = [], skipped = 0, group = '', when = 'otros', limit = max || 100;
+    for (var i = 0; i < lines.length; i++) {
+      var raw = lines[i];
+      if (!raw.trim()) continue;
+      var cells = (raw.indexOf('\t') >= 0 ? raw.split('\t') : raw.split('|')).map(function (c) { return cell(c, 400); });
+      while (cells.length && !cells[cells.length - 1]) cells.pop();
+      if (!cells.length) continue;
+      if (rows.length === 0 && HEADERS[fold(cells[0]).replace(/[?¿:]/g, '')] && cells.length > 1) continue;   // a header row
+      if (kind === 'tasks') {
+        var w = null, rest = cells;
+        if (cells.length === 1) {
+          w = whenOf(cells[0]);
+          if (w) { when = w; continue; }                       // a moment heading
+          rest = ['', cells[0]];
+        } else {
+          w = whenOf(cells[0]);
+          if (w) when = w;
+          else if (cells[0]) rest = [''].concat(cells);        // no moment column: the text comes first
+        }
+        var t = cell(rest[1], IMPORT_MAX.text);
+        if (!t) { skipped++; continue; }
+        var everyone = false, notes = [];
+        for (var k = 2; k < rest.length; k++) {
+          if (isEveryone(rest[k])) everyone = true;
+          else if (rest[k]) notes.push(rest[k]);
+        }
+        if (rows.length >= limit) { skipped++; continue; }
+        rows.push({ when: when, text: t, note: cell(notes.join(' · '), IMPORT_MAX.note), everyone: everyone });
+      } else {
+        var c = cells.length === 1 ? ['', cells[0]] : cells;
+        if (c[0]) group = cell(c[0], IMPORT_MAX.group);
+        var it = cell(c[1], IMPORT_MAX.text);
+        if (!it) { skipped++; continue; }
+        if (rows.length >= limit) { skipped++; continue; }
+        rows.push({ group: group || 'Otros', text: it, qty: cell(c[2], IMPORT_MAX.qty), note: cell(c.slice(3).filter(Boolean).join(' · '), IMPORT_MAX.note) });
+      }
+    }
+    return { rows: rows, skipped: skipped };
+  }
+
+  // A celebration's groups of items, in the order they first appear: [{ group, items }].
+  function groupsOf(bring) {
+    var out = [], at = {};
+    (bring || []).forEach(function (b) {
+      var k = fold(b.group);
+      if (!(k in at)) { at[k] = out.length; out.push({ group: b.group, items: [] }); }
+      out[at[k]].items.push(b);
+    });
+    return out;
+  }
+
+  /**
+   * Who takes what in a celebration: { people: [{ member, bring: [items], tasks: [tasks] }],
+   * pending, everyone }. People in the order they first appear (items, then tasks);
+   * `pending` counts the items and tasks nobody has taken yet (an everyone task is taken).
+   */
+  function shares(other) {
+    var out = [], at = {}, pending = 0, everyone = 0;
+    function slot(id) { if (!(id in at)) { at[id] = out.length; out.push({ member: id, bring: [], tasks: [] }); } return out[at[id]]; }
+    ((other && other.bring) || []).forEach(function (b) { if (b.by) slot(b.by).bring.push(b); else pending++; });
+    ((other && other.tasks) || []).forEach(function (t) {
+      if (t.everyone) everyone++;
+      else if (t.by) slot(t.by).tasks.push(t);
+      else pending++;
+    });
+    return { people: out, pending: pending, everyone: everyone };
+  }
+
   var api = {
-    GROUPS: GROUPS, ARTS: ARTS, TYPES: TYPES,
+    GROUPS: GROUPS, ARTS: ARTS, TYPES: TYPES, WHEN: WHEN, WHEN_IDS: WHEN_IDS,
     dayNum: dayNum, validDay: validDay, validTime: validTime, localDay: localDay, ageOn: ageOn,
     progress: progress, summary: summary,
-    rolesOf: rolesOf, isTheirs: isTheirs, whoOf: whoOf, count: count, practice: practice
+    rolesOf: rolesOf, isTheirs: isTheirs, whoOf: whoOf, count: count, practice: practice,
+    parseList: parseList, whenOf: whenOf, groupsOf: groupsOf, shares: shares
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.NavidadEngine = api;
