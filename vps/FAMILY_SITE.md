@@ -592,6 +592,34 @@ guion para ensayar) y el almuerzo (el programa y quién trae qué).*
    on, for everyone; "Cambiar el afiche" replaces it and "Quitar el
    afiche" takes it away (then Navidad opens on Reparto, and members see
    no Afiche tab). Only admins see the tab while there is no poster.
+7. Another celebration (optional): when the family also goes to another
+   Christmas lunch whose organizers hand out a list (things to bring with
+   quantities, and tasks before, during and after), Ajustes → "Otras
+   celebraciones" → "Agregar celebración": its name (the tab's, e.g.
+   "Campo"), date, time, place and a note. In its tab, "Importar lista":
+   choose "Qué llevamos" or "Qué hacemos", paste the rows copied from the
+   organizers' sheet, "Ver cómo queda" (a preview: nothing is saved yet),
+   then "Agregar N". Items and tasks can also be added, edited ("Editar"),
+   moved (the arrows, within their group or moment) and removed one by
+   one, and "Quién lo lleva" / "Quién lo hace" assigns anyone on the
+   roster, guests included, or "Todos" for a task. "Editar datos" and
+   "Quitar celebración" are at the top of the tab. At most 5 celebrations
+   a year, 100 items and 100 tasks each.
+
+   The pasted list, one row per line, columns separated by tabs (as a
+   sheet copies them) or by `|`:
+
+   - Qué llevamos: `group | what | quantity | note`, e.g.
+     `Almuerzo | Pernil | 8 kg`. An empty group keeps the one above; a
+     line with one cell is just the item.
+   - Qué hacemos: `moment | task | note`, the moment being Antes, Durante,
+     Después or Otros (any case, with or without accents). "TODOS" in a
+     column after the task makes it everyone's. A line with only "ANTES"
+     sets the moment of the lines below; a line with no moment column
+     keeps the one above.
+
+   Blank lines and a header row ("Grupo | Qué | Cantidad") are skipped;
+   the preview says how many lines were not read.
 
 The cast and the script can also be written straight into
 `DATA_DIR/_navidad/<year>.json` (format in the header of
@@ -614,6 +642,12 @@ and "Ver mi línea" shows theirs. El día: the details, the program and who
 brings what. There is no RSVP: everyone has already said they are coming
 (it was taken out after the first year's setup; an old file's `rsvp` is
 ignored and dropped at the next write).
+Each other celebration has its own tab, named by its title: the details,
+"Quién lleva y hace qué" (one line per person, «Sofía: Pernil, Armar los
+toldos», and "Faltan 5": how many nobody has taken yet; everyone's tasks
+don't count), "Qué llevamos" by group and "Qué hacemos" by moment. Anyone
+signed in takes a free one ("Lo llevo yo" / "Lo hago yo") or lets go of
+their own ("Ya no lo llevo"). The family's own Christmas tabs don't change.
 
 **Ages** are on the day of the play, from the tree's date of birth
 (none without a birth year); only under-18s show one.
@@ -622,7 +656,10 @@ ignored and dropped at the next write).
 signed in reads everything. A person answers for themselves and their
 own kids, ticks the costume and note of roles played by themselves or
 their own kids, claims or lets go a bring item for themselves, and adds
-items they bring (theirs to change or delete). "Own kids" is Tenis's rule,
+items they bring (theirs to change or delete). In another celebration, a
+person takes an item or task nobody has (not an everyone task) or lets go
+of their own; only admins add, change, move, import, remove and assign
+them (anyone on the roster, guests included) and change the celebration. "Own kids" is Tenis's rule,
 shared in `vps/family-kin.js`: a child in the tree of the person's tree
 person, or a guest whose host they are, under 18 on the day or not
 signing in. Guests play roles and bring things like anyone; the organizer
@@ -638,7 +675,10 @@ the poster in `DATA_DIR/_navidad/files/<32 hex>.<jpg|png|webp>` (mode
 600, its first bytes checked, served with `nosniff` and a sandbox CSP;
 a new upload gets a new name and the old file is deleted).
 Limits: 100 roles (20 costume items each), 600 script items, 100 bring
-items (10 of one's own), 30 program items. "Today" for the hub card is
+items (10 of one's own), 30 program items, 5 other celebrations (100
+items and 100 tasks each). The other celebrations are the year file's
+`others` (format in the header of `vps/family-navidad.js`); a new year
+starts without them. "Today" for the hub card is
 America/Santiago.
 
 ## Canciones y poemas (Cancionero)

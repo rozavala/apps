@@ -20,7 +20,14 @@
      - El día: date, time, place, the program and who brings what
        (everyone has already said they are coming, so there is no RSVP);
      - Ajustes (admins): the day's details and program. Admins also add,
-       edit, move and remove roles and script lines in place.
+       edit, move and remove roles and script lines in place;
+     - one tab per other celebration the family goes to (`others`, named by
+       its title): its details, "Qué llevamos" (items by group, with the
+       quantity) and "Qué hacemos" (tasks by moment), who in the family
+       takes each ("Lo llevo yo" / "Lo hago yo"), a summary by person and
+       how many are still free. Admins add a celebration from Ajustes, edit
+       items and tasks in place, and paste a list copied from a sheet
+       ("Importar lista", previewed before saving).
    Spanish first, English with one tap (saved with the person). Light,
    phone first: it is used at rehearsals. Everything from the server is
    drawn through esc().
@@ -37,7 +44,8 @@
     me: null, editions: [], v: null, err: null, loading: true, tab: null, msg: null, busy: false,
     open: null, notes: {}, roleForm: null, confirm: null,
     who: null, editScript: false, lineForm: null,
-    pr: { who: null, i: 0, shown: false }, set: null, newEd: false, bringText: ''
+    pr: { who: null, i: 0, shown: false }, set: null, newEd: false, bringText: '',
+    oForm: null, iForm: null, imp: null
   };
 
   // ---------------------------------------------------------------
@@ -178,8 +186,12 @@
   ];
   function tabs() {
     var admin = V() && V().admin, flyer = V() && V().flyer;
-    return '<nav class="nav-tabs nav-noprint" aria-label="' + esc(T('Secciones', 'Sections')) + '">' + TABS.filter(function (t) { return (!t.admin || admin) && (!t.flyer || flyer || admin); }).map(function (t) {
-      return '<button type="button" data-act="tab" data-tab="' + t.id + '"' + (S.tab === t.id ? ' aria-current="page" class="on"' : '') + '>' + esc(T(t.es, t.en)) + '</button>';
+    var list = TABS.filter(function (t) { return (!t.admin || admin) && (!t.flyer || flyer || admin); }).map(function (t) { return { id: t.id, name: T(t.es, t.en) }; });
+    // each other celebration is a tab of its own, named by its title, before Ajustes
+    var others = ((V() && V().others) || []).map(function (o) { return { id: 'o:' + o.id, name: o.title, other: 1 }; });
+    if (others.length) { var at = list.length && list[list.length - 1].id === 'ajustes' ? list.length - 1 : list.length; list.splice.apply(list, [at, 0].concat(others)); }
+    return '<nav class="nav-tabs nav-noprint" aria-label="' + esc(T('Secciones', 'Sections')) + '">' + list.map(function (t) {
+      return '<button type="button" data-act="tab" data-tab="' + esc(t.id) + '"' + (S.tab === t.id ? ' aria-current="page" class="on' + (t.other ? ' other' : '') + '"' : t.other ? ' class="other"' : '') + '>' + esc(t.name) + '</button>';
     }).join('') + '</nav>';
   }
   function message() {
@@ -618,6 +630,196 @@
   }
 
   // ---------------------------------------------------------------
+  // Other celebrations: another lunch the family goes to, whose
+  // organizers hand the family a list; who in the family takes what
+  // ---------------------------------------------------------------
+  function other(id) { var v = V(); for (var i = 0; v && i < v.others.length; i++) if (v.others[i].id === id) return v.others[i]; return null; }
+  function tabOther() { return S.tab && S.tab.indexOf('o:') === 0 ? other(S.tab.slice(2)) : null; }
+  // How the family calls someone here: the nickname, else the given name (with the
+  // surname's initial when two on the roster share it).
+  function oName(p) {
+    if (!p) return '';
+    if (p.nick) return p.nick;
+    var g = given(p.name), same = V().people.filter(function (q) { return given(q.name) === g; }).length;
+    var w = String(p.name).trim().split(/\s+/);
+    return same > 1 && w.length > 1 ? g + ' ' + w[1].charAt(0) + '.' : g;
+  }
+  function whenName(id) { for (var i = 0; i < E.WHEN.length; i++) if (E.WHEN[i].id === id) return W(E.WHEN[i]); return id; }
+  var GROUP_HINTS = ['Aperitivo', 'Almuerzo', 'Postres', 'Bebestibles', 'Otros'];
+  function oUrl(o, rest) { return edUrl('/others/' + encodeURIComponent(o.id) + (rest || '')); }
+
+  function otherForm() {
+    var F = S.oForm, k = F.id || 'new';
+    var inp = function (f, type, extra) { return '<input class="fam-input" id="nav-of-' + f + '-' + k + '" type="' + type + '" data-of="' + f + '" value="' + esc(F[f]) + '"' + (extra || '') + '>'; };
+    return '<div class="nav-form" data-form="other"><h3 class="nav-h3">' + esc(F.id ? T('Datos de la celebración', 'The celebration\'s details') : T('Nueva celebración', 'New celebration')) + '</h3>' +
+      field(T('Nombre (es el de la pestaña)', 'Name (the tab\'s)'), inp('title', 'text', ' maxlength="40" placeholder="' + esc(T('Por ejemplo: Almuerzo en el campo', 'For example: Lunch in the country')) + '"'), 'nav-of-title-' + k) +
+      '<div class="nav-grid2">' + field(T('Fecha', 'Date'), inp('date', 'date'), 'nav-of-date-' + k) + field(T('Hora', 'Time'), inp('time', 'time', ' step="300"'), 'nav-of-time-' + k) + '</div>' +
+      field(T('Lugar', 'Place'), inp('place', 'text', ' maxlength="120"'), 'nav-of-place-' + k) +
+      field(T('Nota (opcional)', 'Note (optional)'), '<textarea class="fam-input nav-ta" id="nav-of-note-' + k + '" rows="2" maxlength="200" data-of="note">' + esc(F.note) + '</textarea>', 'nav-of-note-' + k) +
+      '<div class="fam-row"><button class="fam-btn small" type="button" data-act="osave"' + (S.busy ? ' disabled' : '') + '>' + esc(F.id ? T('Guardar', 'Save') : T('Agregar celebración', 'Add celebration')) + '</button>' +
+      '<button class="fam-btn small ghost" type="button" data-act="ocancel">' + esc(T('Cancelar', 'Cancel')) + '</button></div></div>';
+  }
+
+  // The inline form of an item ('bring') or a task ('tasks').
+  function itemForm(o) {
+    var F = S.iForm, k = F.id || 'new', bring = F.list === 'bring';
+    var h = '<div class="nav-form" data-form="oitem"><h3 class="nav-h3">' + esc(F.id ? T('Editar', 'Edit') : bring ? T('Agregar algo que llevar', 'Add something to bring') : T('Agregar una tarea', 'Add a task')) + '</h3>';
+    if (bring) {
+      var groups = E.groupsOf(o.bring).map(function (g) { return g.group; });
+      GROUP_HINTS.forEach(function (g) { if (groups.indexOf(g) < 0) groups.push(g); });
+      h += '<div class="nav-grid2">' + field(T('Grupo', 'Group'), '<input class="fam-input" id="nav-oi-group-' + k + '" type="text" maxlength="30" data-oi="group" list="nav-oi-groups" value="' + esc(F.group) + '"><datalist id="nav-oi-groups">' + groups.map(function (g) { return '<option value="' + esc(g) + '">'; }).join('') + '</datalist>', 'nav-oi-group-' + k) +
+        field(T('Cantidad', 'Quantity'), '<input class="fam-input" id="nav-oi-qty-' + k + '" type="text" maxlength="30" data-oi="qty" value="' + esc(F.qty) + '" placeholder="' + esc(T('Por ejemplo: 6 kg', 'For example: 6 kg')) + '">', 'nav-oi-qty-' + k) + '</div>';
+    } else {
+      h += field(T('Cuándo', 'When'), '<select class="fam-input" id="nav-oi-when-' + k + '" data-oi="when">' + E.WHEN.map(function (w) { return '<option value="' + w.id + '"' + (F.when === w.id ? ' selected' : '') + '>' + esc(W(w)) + '</option>'; }).join('') + '</select>', 'nav-oi-when-' + k);
+    }
+    h += field(bring ? T('Qué', 'What') : T('Tarea', 'Task'), '<input class="fam-input" id="nav-oi-text-' + k + '" type="text" maxlength="80" data-oi="text" value="' + esc(F.text) + '">', 'nav-oi-text-' + k);
+    h += field(T('Nota (opcional)', 'Note (optional)'), '<input class="fam-input" id="nav-oi-note-' + k + '" type="text" maxlength="120" data-oi="note" value="' + esc(F.note) + '">', 'nav-oi-note-' + k);
+    if (!bring) h += '<label class="fam-switch"><input type="checkbox" data-oi-everyone="1"' + (F.everyone ? ' checked' : '') + '><span>' + esc(T('Es para todos', 'It is for everyone')) + '</span></label>';
+    return h + '<div class="fam-row"><button class="fam-btn small" type="button" data-act="oisave"' + (S.busy ? ' disabled' : '') + '>' + esc(T('Guardar', 'Save')) + '</button>' +
+      '<button class="fam-btn small ghost" type="button" data-act="oicancel">' + esc(T('Cancelar', 'Cancel')) + '</button></div></div>';
+  }
+
+  function oRow(o, list, x) {
+    var v = V(), bring = list === 'bring', p = x.by ? person(x.by) : null, mineX = !!x.by && x.by === v.me;
+    var ref = ' data-o="' + esc(o.id) + '" data-list="' + list + '" data-id="' + esc(x.id) + '"';
+    if (S.iForm && S.iForm.oid === o.id && S.iForm.list === list && S.iForm.id === x.id) return '<li class="nav-orow editing">' + itemForm(o) + '</li>';
+    var st = x.everyone ? '<span class="nav-bwho all">' + esc(T('Todos', 'Everyone')) + '</span>'
+      : mineX ? '<span class="nav-bwho me">' + A.icon.check + esc(bring ? T('Lo llevas tú', 'You bring it') : T('Lo haces tú', 'You do it')) + '</span>'
+      : p ? '<span class="nav-bwho">' + esc((bring ? T('Lo lleva ', 'Brought by ') : T('Lo hace ', 'Done by ')) + oName(p)) + guestTag(p) + '</span>'
+      : x.by ? '<span class="nav-bwho">' + esc(T('Alguien que ya no está en la lista', 'Someone no longer on the list')) + '</span>'
+      : '<span class="nav-bwho none">' + esc(T('Nadie todavía', 'Nobody yet')) + '</span>';
+    var acts = '';
+    if (!x.everyone && !x.by && person(v.me)) acts += '<button class="fam-btn small" type="button" data-act="oclaim"' + ref + '>' + esc(bring ? T('Lo llevo yo', 'I\'ll bring it') : T('Lo hago yo', 'I\'ll do it')) + '</button>';
+    if (mineX || (x.by && v.admin)) acts += '<button class="fam-btn small ghost" type="button" data-act="orelease"' + ref + '>' + esc(mineX ? (bring ? T('Ya no lo llevo', 'I can\'t bring it') : T('Ya no lo hago', 'I can\'t do it')) : T('Dejar libre', 'Free it')) + '</button>';
+    var adm = '';
+    if (v.admin) {
+      if (S.confirm === 'oi:' + list + ':' + x.id) {
+        adm = '<div class="nav-confirm" role="group"><p>' + esc(T('¿Quitar «' + x.text + '»?', 'Remove "' + x.text + '"?')) + '</p><div class="fam-row">' +
+          '<button class="fam-btn small danger" type="button" data-act="oidel"' + ref + '>' + esc(T('Sí, quitar', 'Yes, remove')) + '</button>' +
+          '<button class="fam-btn small ghost" type="button" data-act="unconfirm">' + esc(T('No', 'No')) + '</button></div></div>';
+      } else {
+        var sid = 'nav-oby-' + list + '-' + esc(x.id);
+        adm = '<div class="nav-bby"><label class="nav-lbl" for="' + sid + '">' + esc(bring ? T('Quién lo lleva', 'Who brings it') : T('Quién lo hace', 'Who does it')) + '</label>' +
+          '<select class="fam-input" id="' + sid + '" data-oby="1"' + ref + '><option value="">' + esc(T('Nadie todavía', 'Nobody yet')) + '</option>' +
+          (bring ? '' : '<option value="*"' + (x.everyone ? ' selected' : '') + '>' + esc(T('Todos', 'Everyone')) + '</option>') +
+          peopleOptions(x.everyone ? '' : x.by, function (q) { return q.name; }) + '</select></div>' +
+          '<div class="fam-row nav-admin-row"><button class="fam-btn small ghost" type="button" data-act="oiedit"' + ref + '>' + esc(T('Editar', 'Edit')) + '</button>' +
+          '<button class="nav-icon" type="button" data-act="oimove" data-dir="-1"' + ref + ' aria-label="' + esc(T('Subir ', 'Move up ') + x.text) + '">' + A.icon.up + '</button>' +
+          '<button class="nav-icon" type="button" data-act="oimove" data-dir="1"' + ref + ' aria-label="' + esc(T('Bajar ', 'Move down ') + x.text) + '">' + A.icon.down + '</button>' +
+          '<button class="fam-btn small danger" type="button" data-act="oiconfirm"' + ref + '>' + esc(T('Quitar', 'Remove')) + '</button></div>';
+      }
+    }
+    return '<li class="nav-bitem nav-orow' + (x.by || x.everyone ? ' taken' : '') + '" data-oi-row="' + esc(x.id) + '"><div><b>' + esc(x.text) + (x.qty ? ' <span class="nav-qty">' + esc(x.qty) + '</span>' : '') + '</b>' +
+      (x.note ? '<small>' + esc(x.note) + '</small>' : '') + st + '</div>' + (acts ? '<div class="fam-row">' + acts + '</div>' : '') + adm + '</li>';
+  }
+
+  function importBox(o) {
+    var I = S.imp && S.imp.oid === o.id ? S.imp : { oid: o.id, kind: 'bring', text: '', prev: null };
+    var bring = I.kind === 'bring';
+    var h = '<details class="nav-oimp nav-noprint"' + (S.imp && S.imp.oid === o.id && S.imp.open ? ' open' : '') + ' data-more="imp"><summary>' + esc(T('Importar lista', 'Import a list')) + '</summary>';
+    h += '<fieldset class="nav-fs0"><legend class="nav-lbl">' + esc(T('¿Qué lista es?', 'Which list is it?')) + '</legend><div class="nav-seg wide two" role="group">' +
+      '<button type="button" data-act="oimpkind" data-v="bring" aria-pressed="' + bring + '">' + esc(T('Qué llevamos', 'What we bring')) + '</button>' +
+      '<button type="button" data-act="oimpkind" data-v="tasks" aria-pressed="' + !bring + '">' + esc(T('Qué hacemos', 'What we do')) + '</button></div></fieldset>';
+    h += '<p class="fam-note">' + esc(bring
+      ? T('Copia las filas de la planilla y pégalas aquí: una por línea, con las columnas grupo, qué, cantidad y nota (separadas por tabulación o «|»). Si el grupo está vacío, sigue el de arriba.', 'Copy the rows from the sheet and paste them here: one per line, with the columns group, what, quantity and note (separated by tabs or "|"). An empty group keeps the one above.')
+      : T('Copia las filas de la planilla y pégalas aquí: una por línea, con las columnas momento (Antes, Durante, Después, Otros), tarea y nota. «TODOS» en otra columna: es para todos. Una línea con solo «ANTES» vale para las que siguen.', 'Copy the rows from the sheet and paste them here: one per line, with the columns moment (Antes, Durante, Después, Otros), task and note. "TODOS" in another column: it is for everyone. A line with just "ANTES" counts for the ones below.')) + '</p>';
+    h += '<label class="nav-lbl" for="nav-imp-' + esc(o.id) + '">' + esc(T('Lista pegada', 'Pasted list')) + '</label><textarea class="fam-input nav-ta" id="nav-imp-' + esc(o.id) + '" rows="6" data-imp="1" placeholder="' + esc(bring ? 'Almuerzo | Pernil | 8 kg\nPostres | Fruta picada | 3 fuentes' : 'ANTES | Armar los toldos\nDURANTE | Cuidar la piscina (turno 1)\nDESPUÉS | Recoger y ordenar | TODOS') + '">' + esc(I.text) + '</textarea>';
+    h += '<div class="fam-row"><button class="fam-btn small ghost" type="button" data-act="oimpprev">' + esc(T('Ver cómo queda', 'Preview')) + '</button></div>';
+    if (I.prev) {
+      var rows = I.prev.rows;
+      if (!rows.length) h += '<p class="fam-msg err" role="alert">' + esc(T('No se leyó ninguna línea. Revisa las columnas.', 'No line could be read. Check the columns.')) + '</p>';
+      else {
+        h += '<div class="nav-iprev" role="status"><p><b>' + esc(T(rows.length + (rows.length === 1 ? ' línea lista' : ' líneas listas') + ' para agregar', rows.length + (rows.length === 1 ? ' line' : ' lines') + ' ready to add')) + '</b>' +
+          (I.prev.skipped ? ' · ' + esc(T(I.prev.skipped + ' sin leer', I.prev.skipped + ' not read')) : '') + '</p><ol>' + rows.map(function (r) {
+            return '<li>' + (bring ? '<span class="nav-ipg">' + esc(r.group) + '</span> <b>' + esc(r.text) + '</b>' + (r.qty ? ' <span class="nav-qty">' + esc(r.qty) + '</span>' : '')
+              : '<span class="nav-ipg">' + esc(whenName(r.when)) + '</span> <b>' + esc(r.text) + '</b>' + (r.everyone ? ' <span class="nav-qty">' + esc(T('Todos', 'Everyone')) + '</span>' : '')) +
+              (r.note ? ' <small>' + esc(r.note) + '</small>' : '') + '</li>';
+          }).join('') + '</ol></div>' +
+          '<div class="fam-row"><button class="fam-btn small" type="button" data-act="oimpsave"' + (S.busy ? ' disabled' : '') + '>' + esc(T('Agregar ' + rows.length, 'Add ' + rows.length)) + '</button>' +
+          '<button class="fam-btn small ghost" type="button" data-act="oimpcancel">' + esc(T('Cancelar', 'Cancel')) + '</button></div>';
+      }
+    }
+    return h + '</details>';
+  }
+
+  function pageOther(o) {
+    var v = V(), sh = E.shares(o), h = '';
+    // the details
+    h += '<section class="fam-sec nav-info nav-oinfo" aria-labelledby="nav-o-h"><h2 class="fam-h2" id="nav-o-h">' + esc(o.title) + '</h2>';
+    if (S.oForm && S.oForm.id === o.id) h += otherForm();
+    else {
+      var when = [dayLong(o.date), o.time].filter(Boolean).join(' · ');
+      h += '<dl>' + (when ? '<div><dt>' + esc(T('Cuándo', 'When')) + '</dt><dd>' + esc(when) + '</dd></div>' : '') +
+        (o.place ? '<div><dt>' + esc(T('Dónde', 'Where')) + '</dt><dd>' + esc(o.place) + '</dd></div>' : '') + '</dl>' +
+        (o.note ? '<p class="nav-onote">' + esc(o.note) + '</p>' : '');
+      if (v.admin) {
+        h += S.confirm === 'other:' + o.id
+          ? '<div class="nav-confirm" role="group"><p>' + esc(T('¿Quitar «' + o.title + '» con toda su lista?', 'Remove "' + o.title + '" and its whole list?')) + '</p><div class="fam-row">' +
+            '<button class="fam-btn small danger" type="button" data-act="odel" data-o="' + esc(o.id) + '">' + esc(T('Sí, quitar', 'Yes, remove')) + '</button>' +
+            '<button class="fam-btn small ghost" type="button" data-act="unconfirm">' + esc(T('No', 'No')) + '</button></div></div>'
+          : '<div class="fam-row nav-admin-row nav-noprint"><button class="fam-btn small ghost" type="button" data-act="oedit" data-o="' + esc(o.id) + '">' + esc(T('Editar datos', 'Edit details')) + '</button>' +
+            '<button class="fam-btn small danger" type="button" data-act="oconfirm" data-o="' + esc(o.id) + '">' + esc(T('Quitar celebración', 'Remove celebration')) + '</button></div>';
+      }
+    }
+    h += '</section>';
+
+    // who takes what, and how many are still free
+    var total = o.bring.length + o.tasks.length;
+    h += '<section class="fam-sec nav-oshare" aria-labelledby="nav-osum-h"><h2 class="fam-h2" id="nav-osum-h">' + esc(T('Quién lleva y hace qué', 'Who brings and does what')) + '</h2>';
+    if (!total) h += '<p class="fam-empty">' + esc(v.admin ? T('La lista está vacía. Agrega lo que hay que llevar y las tareas, o pega la lista de la planilla con «Importar lista».', 'The list is empty. Add what to bring and the tasks, or paste the sheet\'s list with "Import a list".') : T('Todavía no hay lista. El organizador la está preparando.', 'No list yet. The organizer is getting it ready.')) + '</p>';
+    else {
+      h += '<p class="nav-opend' + (sh.pending ? '' : ' ok') + '">' + (sh.pending ? esc(T('Faltan ' + sh.pending, sh.pending + ' still free')) : A.icon.check + esc(T('¡Todo repartido!', 'All taken!'))) + '</p>';
+      if (sh.people.length) {
+        var ppl = sh.people.slice().sort(function (a, b) { return (a.member === v.me ? -1 : 0) - (b.member === v.me ? -1 : 0); });
+        h += '<ul class="nav-oppl">' + ppl.map(function (s) {
+          var p = person(s.member), what = s.bring.map(function (b) { return b.text; }).concat(s.tasks.map(function (t) { return t.text; }));
+          return '<li' + (s.member === v.me ? ' class="me"' : '') + '><b>' + esc(s.member === v.me ? T('Tú', 'You') : p ? oName(p) : '?') + ':</b> ' + esc(what.join(', ')) + '</li>';
+        }).join('') + '</ul>';
+      }
+      if (sh.everyone) h += '<p class="fam-note">' + esc(T(sh.everyone === 1 ? '1 tarea es de todos.' : sh.everyone + ' tareas son de todos.', sh.everyone === 1 ? '1 task is for everyone.' : sh.everyone + ' tasks are for everyone.')) + '</p>';
+    }
+    h += '</section>';
+
+    // what we bring, by group
+    var addBtn = function (list) {
+      if (!v.admin) return '';
+      if (S.iForm && S.iForm.oid === o.id && S.iForm.list === list && !S.iForm.id) return itemForm(o);
+      return '<div class="fam-row nav-noprint"><button class="fam-btn small ghost" type="button" data-act="oiadd" data-o="' + esc(o.id) + '" data-list="' + list + '">' + esc(list === 'bring' ? T('Agregar algo que llevar', 'Add something to bring') : T('Agregar una tarea', 'Add a task')) + '</button></div>';
+    };
+    h += '<section class="fam-sec nav-obring" aria-labelledby="nav-obring-h"><h2 class="fam-h2" id="nav-obring-h">' + esc(T('Qué llevamos', 'What we bring')) + '</h2>';
+    if (!o.bring.length) h += '<p class="fam-note">' + esc(T('Nada que llevar todavía.', 'Nothing to bring yet.')) + '</p>';
+    E.groupsOf(o.bring).forEach(function (g) {
+      h += '<h3 class="nav-ogroup">' + esc(g.group) + '</h3><ul class="nav-blist">' + g.items.map(function (b) { return oRow(o, 'bring', b); }).join('') + '</ul>';
+    });
+    h += addBtn('bring') + '</section>';
+
+    // what we do, by moment
+    h += '<section class="fam-sec nav-otasks" aria-labelledby="nav-otasks-h"><h2 class="fam-h2" id="nav-otasks-h">' + esc(T('Qué hacemos', 'What we do')) + '</h2>';
+    if (!o.tasks.length) h += '<p class="fam-note">' + esc(T('No hay tareas todavía.', 'No tasks yet.')) + '</p>';
+    E.WHEN.forEach(function (w) {
+      var list = o.tasks.filter(function (t) { return t.when === w.id; });
+      if (list.length) h += '<h3 class="nav-ogroup">' + esc(W(w)) + '</h3><ul class="nav-blist">' + list.map(function (t) { return oRow(o, 'tasks', t); }).join('') + '</ul>';
+    });
+    h += addBtn('tasks') + '</section>';
+
+    if (v.admin) h += '<section class="fam-sec nav-oadmin">' + importBox(o) + '</section>';
+    return h;
+  }
+
+  // In Ajustes: the other celebrations, and "Agregar celebración".
+  function othersSettings() {
+    var v = V(), h = '<section class="fam-sec nav-osettings" aria-labelledby="nav-os-h"><h2 class="fam-h2" id="nav-os-h">' + esc(T('Otras celebraciones', 'Other celebrations')) + '</h2>' +
+      '<p class="fam-note">' + esc(T('Otro almuerzo de Navidad al que va la familia, con la lista que mandan sus organizadores: qué llevar y qué tareas hay. Cada una tiene su pestaña, y la familia se la reparte ahí.', 'Another Christmas lunch the family goes to, with the list its organizers send: what to bring and the tasks. Each gets its own tab, where the family splits it up.')) + '</p>';
+    if (v.others.length) h += '<ul class="nav-olist">' + v.others.map(function (o) {
+      return '<li><button class="fam-btn small ghost" type="button" data-act="tab" data-tab="o:' + esc(o.id) + '">' + esc(o.title) + '</button></li>';
+    }).join('') + '</ul>';
+    if (S.oForm && !S.oForm.id) h += otherForm();
+    else if (v.others.length < 5) h += '<div class="fam-row"><button class="fam-btn small" type="button" data-act="oadd">' + esc(T('Agregar celebración', 'Add a celebration')) + '</button></div>';
+    else h += '<p class="fam-note">' + esc(T('Hasta 5 celebraciones.', 'Up to 5 celebrations.')) + '</p>';
+    return h + '</section>';
+  }
+
+  // ---------------------------------------------------------------
   // Ajustes (admins)
   // ---------------------------------------------------------------
   function setDraft() {
@@ -655,7 +857,7 @@
     h += '<div class="fam-row"><button class="fam-btn" type="button" data-act="ssave"' + (S.busy ? ' disabled' : '') + '>' + esc(creating ? T('Crear', 'Create') : T('Guardar ajustes', 'Save settings')) + '</button>' +
       (creating && v ? '<button class="fam-btn ghost" type="button" data-act="snewcancel">' + esc(T('Cancelar', 'Cancel')) + '</button>' : '') +
       (!creating ? '<button class="fam-btn ghost" type="button" data-act="newed">' + esc(T('Una Navidad nueva (otro año)', 'A new Christmas (another year)')) + '</button>' : '') + '</div>';
-    return h + '</section>';
+    return h + '</section>' + (!creating ? othersSettings() : '');
   }
 
   // ---------------------------------------------------------------
@@ -675,10 +877,19 @@
       return;
     }
     if (S.tab === 'afiche' && !v.flyer && !v.admin) S.tab = 'reparto';
-    // the tab opened, for the site's Actividad (js/family-seen.js): once each time it changes
-    if (S.tab !== S.seenTab) { S.seenTab = S.tab; if (typeof window.zsSeen === 'function') window.zsSeen('navidad', 'tab', S.tab === 'ajustes' && !v.admin ? 'reparto' : S.tab); }
-    var body = S.tab === 'afiche' ? pageFlyer() : S.tab === 'guion' ? pageScript() : S.tab === 'ensayar' ? pagePractice() : S.tab === 'dia' ? pageDay() : S.tab === 'ajustes' && v.admin ? pageSettings() : pageCast();
+    var ot = tabOther();
+    if (S.tab && S.tab.indexOf('o:') === 0 && !ot) S.tab = 'reparto';   // a celebration just removed
+    // the tab opened, for the site's Actividad (js/family-seen.js): once each time it changes;
+    // any other celebration's tab is just "otra" (its title stays here)
+    if (S.tab !== S.seenTab) { S.seenTab = S.tab; if (typeof window.zsSeen === 'function') window.zsSeen('navidad', 'tab', ot ? 'otra' : S.tab === 'ajustes' && !v.admin ? 'reparto' : S.tab); }
+    var body = ot ? pageOther(ot) : S.tab === 'afiche' ? pageFlyer() : S.tab === 'guion' ? pageScript() : S.tab === 'ensayar' ? pagePractice() : S.tab === 'dia' ? pageDay() : S.tab === 'ajustes' && v.admin ? pageSettings() : pageCast();
     root.innerHTML = top() + hero() + tabs() + message() + '<div class="nav-page">' + body + '</div>';
+    // a phone: with a celebration's tab or two the row scrolls; keep the open tab in sight
+    var nav = root.querySelector('.nav-tabs'), on = nav && nav.querySelector('.on');
+    if (on && nav.scrollWidth > nav.clientWidth) {
+      var nb = nav.getBoundingClientRect(), ob = on.getBoundingClientRect();
+      if (ob.right > nb.right || ob.left < nb.left) nav.scrollLeft += ob.left - nb.left - 12;
+    }
   }
 
   function elsewhere() {
@@ -814,6 +1025,82 @@
     }, failed);
   }
 
+  // The other celebrations' buttons; true when `a` was one of them.
+  function otherAction(a, el) {
+    var o = other(el.getAttribute('data-o')) || tabOther(), list = el.getAttribute('data-list'), id = el.getAttribute('data-id');
+    var bring = list === 'bring';
+    var find = function () { var xs = o ? o[list] || [] : []; for (var i = 0; i < xs.length; i++) if (xs[i].id === id) return xs[i]; return null; };
+    var itemUrl = function () { return oUrl(o, '/' + list + '/' + encodeURIComponent(id)); };
+    switch (a) {
+      case 'oadd': S.oForm = { id: null, title: '', date: '', time: '', place: '', note: '' }; render(); refocus('[data-of="title"]'); return true;
+      case 'oedit': S.oForm = { id: o.id, title: o.title, date: o.date, time: o.time, place: o.place, note: o.note }; S.confirm = null; render(); refocus('[data-of="title"]'); return true;
+      case 'ocancel': S.oForm = null; render(); return true;
+      case 'osave': {
+        var F = S.oForm;
+        if (!String(F.title).trim()) { S.msg = { err: 1, text: T('La celebración necesita un nombre.', 'The celebration needs a name.') }; render(); refocus('[data-of="title"]'); return true; }
+        var body = { title: F.title, date: F.date || '', time: F.time || '', place: F.place || '', note: F.note || '' };
+        var req = F.id ? act('PUT', oUrl(o), body, T('Guardado.', 'Saved.')) : act('POST', edUrl('/others'), body, T('Celebración agregada: ', 'Celebration added: ') + String(F.title).trim());
+        req.then(function (nv) {
+          if (!F.id && nv && nv.others && nv.others.length) S.tab = 'o:' + nv.others[nv.others.length - 1].id;
+          S.oForm = null; render(); window.scrollTo(0, 0);
+        }, noop);
+        return true;
+      }
+      case 'oconfirm': S.confirm = 'other:' + o.id; render(); refocus('[data-act="odel"]'); return true;
+      case 'odel': S.confirm = null; act('DELETE', oUrl(o), undefined, T('Celebración quitada.', 'Celebration removed.')).then(function () { S.tab = 'ajustes'; render(); }, noop); return true;
+      case 'oclaim': act('PUT', itemUrl(), { claim: true }, bring ? T('¡Gracias! Lo llevas tú.', 'Thanks! You bring it.') : T('¡Gracias! Lo haces tú.', 'Thanks! You do it.')).then(function () { refocus('[data-oi-row="' + id + '"] button'); }, noop); return true;
+      case 'orelease': act('PUT', itemUrl(), { claim: false }, T('Quedó libre.', 'It is free again.')).then(function () { refocus('[data-oi-row="' + id + '"] button'); }, noop); return true;
+      case 'oiadd': S.iForm = bring ? { oid: o.id, list: list, id: null, group: '', text: '', qty: '', note: '' } : { oid: o.id, list: list, id: null, when: 'antes', text: '', note: '', everyone: false }; S.confirm = null; render(); refocus('[data-oi="' + (bring ? 'group' : 'when') + '"]'); return true;
+      case 'oiedit': {
+        var x = find();
+        if (!x) return true;
+        S.iForm = bring ? { oid: o.id, list: list, id: x.id, group: x.group, text: x.text, qty: x.qty, note: x.note } : { oid: o.id, list: list, id: x.id, when: x.when, text: x.text, note: x.note, everyone: x.everyone };
+        S.confirm = null; render(); refocus('[data-oi="text"]'); return true;
+      }
+      case 'oicancel': S.iForm = null; render(); return true;
+      case 'oisave': {
+        var I = S.iForm, isB = I.list === 'bring', oo = other(I.oid);
+        if (!oo) return true;
+        if (!String(I.text).trim()) { S.msg = { err: 1, text: T('Falta qué es.', 'Say what it is.') }; render(); refocus('[data-oi="text"]'); return true; }
+        var b = isB ? { group: I.group || '', text: I.text, qty: I.qty || '', note: I.note || '' } : { when: I.when, text: I.text, note: I.note || '', everyone: !!I.everyone };
+        var u = oUrl(oo, '/' + I.list + (I.id ? '/' + encodeURIComponent(I.id) : ''));
+        act(I.id ? 'PUT' : 'POST', u, b, I.id ? T('Guardado.', 'Saved.') : T('Agregado: ', 'Added: ') + String(I.text).trim()).then(function () { S.iForm = null; render(); }, noop);
+        return true;
+      }
+      case 'oimove': {
+        var xs = o[list], cur = find(), i = xs.indexOf(cur), dir = +el.getAttribute('data-dir'), j = i + dir;
+        if (!cur) return true;
+        var same = function (y) { return bring ? String(y.group).toLowerCase() === String(cur.group).toLowerCase() : y.when === cur.when; };
+        while (j >= 0 && j < xs.length && !same(xs[j])) j += dir;   // the next one in the same group or moment
+        if (j < 0 || j >= xs.length) return true;
+        act('PUT', itemUrl(), { pos: j }).then(function () { refocus('[data-oi-row="' + id + '"] [data-act="oimove"][data-dir="' + dir + '"]'); }, noop);
+        return true;
+      }
+      case 'oiconfirm': S.confirm = 'oi:' + list + ':' + id; render(); refocus('[data-act="oidel"]'); return true;
+      case 'oidel': S.confirm = null; act('DELETE', itemUrl(), undefined, T('Quitado de la lista.', 'Removed from the list.')).catch(noop); return true;
+      case 'oimpkind': S.imp = { oid: o.id, kind: el.getAttribute('data-v'), text: S.imp && S.imp.oid === o.id ? S.imp.text : '', prev: null, open: true }; render(); refocus('[data-act="oimpkind"][data-v="' + S.imp.kind + '"]'); return true;
+      case 'oimpprev': {
+        if (!S.imp || S.imp.oid !== o.id) S.imp = { oid: o.id, kind: 'bring', text: '', prev: null, open: true };
+        var ta = root.querySelector('[data-imp]');
+        if (ta) S.imp.text = ta.value;
+        var room = 100 - o[S.imp.kind].length;
+        S.imp.prev = E.parseList(S.imp.text, S.imp.kind, Math.max(0, room));
+        S.imp.open = true; render(); refocus('[data-act="oimpsave"]'); return true;
+      }
+      case 'oimpcancel': S.imp = { oid: o.id, kind: S.imp ? S.imp.kind : 'bring', text: '', prev: null, open: false }; render(); return true;
+      case 'oimpsave': {
+        var P = S.imp && S.imp.prev;
+        if (!P || !P.rows.length) return true;
+        var payload = {}; payload[S.imp.kind] = P.rows;
+        var n = P.rows.length;
+        act('POST', oUrl(o, '/import'), payload, T(n === 1 ? '1 línea agregada.' : n + ' líneas agregadas.', n === 1 ? '1 line added.' : n + ' lines added.'))
+          .then(function () { S.imp = { oid: o.id, kind: S.imp.kind, text: '', prev: null, open: false }; render(); }, noop);
+        return true;
+      }
+    }
+    return false;
+  }
+
   root.addEventListener('click', function (ev) {
     var el = ev.target.closest ? ev.target.closest('[data-act]') : null;
     if (!el || !root.contains(el) || el.tagName === 'SELECT' || el.type === 'checkbox') return;
@@ -827,7 +1114,7 @@
       act('DELETE', edUrl('/flyer'), undefined, T('Afiche quitado.', 'Poster removed.')).catch(noop);
       return;
     }
-    if (a === 'tab') { S.tab = el.getAttribute('data-tab'); S.msg = null; S.confirm = null; render(); window.scrollTo(0, 0); return; }
+    if (a === 'tab') { S.tab = el.getAttribute('data-tab'); S.msg = null; S.confirm = null; S.iForm = null; S.oForm = null; render(); window.scrollTo(0, 0); return; }
     if (a === 'unconfirm') { S.confirm = null; render(); return; }
     // cast and costumes
     if (a === 'ropen') { S.open = S.open === id ? null : id; S.roleForm = null; S.confirm = null; render(); refocus('[data-act="ropen"][data-id="' + id + '"]'); return; }
@@ -888,6 +1175,8 @@
       act('POST', edUrl('/bring'), { text: txt }, T('Agregado.', 'Added.')).then(function () { S.bringText = ''; render(); }, noop);
       return;
     }
+    // other celebrations
+    if (a.charAt(0) === 'o' && otherAction(a, el)) return;
     // settings
     if (a === 'padd') { setDraft().program.push({ time: '', text: '' }); render(); return; }
     if (a === 'pdel') { setDraft().program.splice(+el.getAttribute('data-i'), 1); render(); return; }
@@ -899,6 +1188,9 @@
   root.addEventListener('input', function (ev) {
     var t = ev.target;
     if (!t || !t.getAttribute) return;
+    if (t.hasAttribute('data-of') && S.oForm) { S.oForm[t.getAttribute('data-of')] = t.value; return; }
+    if (t.hasAttribute('data-oi') && S.iForm) { S.iForm[t.getAttribute('data-oi')] = t.value; return; }
+    if (t.hasAttribute('data-imp') && S.imp) { S.imp.text = t.value; return; }
     if (t.hasAttribute('data-note')) { S.notes[t.getAttribute('data-note')] = t.value; return; }
     if (t.hasAttribute('data-rf') && S.roleForm) { S.roleForm[t.getAttribute('data-rf')] = t.value; return; }
     if (t.hasAttribute('data-rfc') && S.roleForm) { S.roleForm.costume[+t.getAttribute('data-rfc')].text = t.value; return; }
@@ -932,6 +1224,17 @@
       S.lineForm.groups = G; t.parentNode.classList.toggle('on', t.checked); return;
     }
     if (t.hasAttribute('data-s-copy')) { setDraft().copy = !!t.checked; return; }
+    if (t.hasAttribute('data-oi-everyone') && S.iForm) { S.iForm.everyone = !!t.checked; return; }
+    if (t.hasAttribute('data-oby')) {
+      var oo = other(t.getAttribute('data-o')), ol = t.getAttribute('data-list'), oi = t.getAttribute('data-id'), val = t.value;
+      if (!oo) return;
+      var body = val === '*' ? { everyone: true } : { everyone: false, by: val || null };
+      if (ol === 'bring') delete body.everyone;
+      var w = val && val !== '*' ? person(val) : null;
+      act('PUT', oUrl(oo, '/' + ol + '/' + encodeURIComponent(oi)), body, val === '*' ? T('Es para todos.', 'It is for everyone.') : w ? (ol === 'bring' ? T('Lo lleva ', 'Brought by ') : T('Lo hace ', 'Done by ')) + oName(w) + '.' : T('Quedó libre.', 'It is free again.'))
+        .then(function () { refocus('#nav-oby-' + ol + '-' + oi); }, noop);
+      return;
+    }
     if (t.hasAttribute('data-bby')) {
       var bid = t.getAttribute('data-bby'), by = t.value || null, who = by ? person(by) : null;
       act('PUT', edUrl('/bring/' + encodeURIComponent(bid)), { by: by }, who ? T('Lo lleva ', 'Brought by ') + who.name + '.' : T('Quedó libre.', 'It is free again.')).then(function () { refocus('#nav-bby-' + bid); }, noop);
@@ -943,11 +1246,21 @@
     if (ev.key !== 'Enter' || !t || !t.getAttribute) return;
     if (t.getAttribute('data-rf') === 'newItem') { ev.preventDefault(); var b = root.querySelector('[data-act="rfcadd"]'); if (b) b.click(); }
     else if (t.hasAttribute('data-bring')) { ev.preventDefault(); var c = root.querySelector('[data-act="badd"]'); if (c) c.click(); }
+    else if (t.tagName === 'INPUT' && (t.hasAttribute('data-oi') || t.hasAttribute('data-of'))) {
+      ev.preventDefault();
+      var sb = root.querySelector(t.hasAttribute('data-oi') ? '[data-act="oisave"]' : '[data-act="osave"]');
+      if (sb) sb.click();
+    }
   });
   root.addEventListener('toggle', function (ev) {
     var t = ev.target;
     if (t && t.getAttribute && t.getAttribute('data-more') === 'missing') S.missingOpen = t.open;
     if (t && t.getAttribute && t.getAttribute('data-more') === 'closet') S.closetOpen = t.open;
+    if (t && t.getAttribute && t.getAttribute('data-more') === 'imp') {
+      var io = tabOther();
+      if (io && (!S.imp || S.imp.oid !== io.id)) S.imp = { oid: io.id, kind: 'bring', text: '', prev: null };
+      if (S.imp) S.imp.open = t.open;
+    }
   }, true);
 
   // ---------------------------------------------------------------
@@ -957,10 +1270,12 @@
   var me = typeof zsFamilyMe === 'function' ? zsFamilyMe() : null;
   if (!me) { S.err = 1; S.loading = false; render(); return; }
   S.me = { id: me.id, name: me.name, lang: me.lang || 'es', isAdmin: !!me.isAdmin };
-  var want = /[?&]tab=(afiche|reparto|guion|ensayar|dia)\b/.exec(location.search);
+  var want = /[?&]tab=(afiche|reparto|guion|ensayar|dia|otra)\b/.exec(location.search);
   render();
   api('GET', '/api/family/navidad').then(function (d) {
     S.loading = false; S.editions = d.editions || []; S.v = d.view || null;
+    // ?tab=otra: the first other celebration
+    if (want && want[1] === 'otra') want = S.v && S.v.others && S.v.others.length ? [0, 'o:' + S.v.others[0].id] : null;
     if (!S.tab) S.tab = want ? want[1] : S.v && S.v.flyer ? 'afiche' : 'reparto';
     render();
   }, function () { S.loading = false; S.err = 1; render(); });
