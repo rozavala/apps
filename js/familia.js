@@ -499,7 +499,7 @@
   // ---------------------------------------------------------------
   // Members (admins)
   // ---------------------------------------------------------------
-  // «Hugo · invitado»: the small tag a guest carries wherever people are listed
+  // «Bruno · invitado»: the small tag a guest carries wherever people are listed
   function guestTag() { return ' <span class="fam-guest">' + esc(T('invitado', 'guest')) + '</span>'; }
   function hostOf(p) { return p && p.guest && p.host ? findPerson(p.host) : null; }
   function memberRow(p) {

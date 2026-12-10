@@ -158,28 +158,28 @@ test.describe('guests on the family site', () => {
     let r = await S.json('POST', '/api/family/members', { as: ADMIN, body: { treeId: 'T10', email: COUSIN, guest: true, host: ids.pedro } });
     expect(r.status).toBe(200);
     ids.raul = r.body.id;
-    r = await S.json('POST', '/api/family/members', { as: ADMIN, body: { name: 'Hugo Visita', nick: 'Huguito', guest: true, host: ids.raul } });
-    ids.hugo = r.body.id;
+    r = await S.json('POST', '/api/family/members', { as: ADMIN, body: { name: 'Bruno Visita', nick: 'Brunito', guest: true, host: ids.raul } });
+    ids.bruno = r.body.id;
     r = await S.json('POST', '/api/family/members', { as: ADMIN, body: { name: 'Andrés Visita', guest: true, host: ids.raul } });
     ids.andres = r.body.id;
     const list = await people(DAD);
-    expect(list.map(p => p.name)).toEqual(['Organiza', 'Pedro Prueba', 'Sofía Prueba', 'Andrés Visita', 'Hugo Visita', 'Raúl Visita']);
+    expect(list.map(p => p.name)).toEqual(['Organiza', 'Pedro Prueba', 'Sofía Prueba', 'Andrés Visita', 'Bruno Visita', 'Raúl Visita']);
     const by = Object.fromEntries(list.map(p => [p.id, p]));
-    expect(by[ids.hugo]).toEqual({ id: ids.hugo, name: 'Hugo Visita', signsIn: false, nick: 'Huguito', guest: true, host: ids.raul });
+    expect(by[ids.bruno]).toEqual({ id: ids.bruno, name: 'Bruno Visita', signsIn: false, nick: 'Brunito', guest: true, host: ids.raul });
     expect(by[ids.raul]).toMatchObject({ guest: true, host: ids.pedro, treeId: 'T10', birthday: { m: 12, d: 5, y: 1982 } });
     expect(by[ids.pedro].guest).toBeUndefined();
     expect(by[ids.pedro].host).toBeUndefined();
-    expect(JSON.parse(fs.readFileSync(path.join(S.dataDir, '_members.json'), 'utf8')).members[ids.hugo]).toMatchObject({ guest: true, host: ids.raul });
+    expect(JSON.parse(fs.readFileSync(path.join(S.dataDir, '_members.json'), 'utf8')).members[ids.bruno]).toMatchObject({ guest: true, host: ids.raul });
   });
 
   test('a bad guest or host is refused, and back to the family drops the host', async () => {
     const put = (id, body) => S.json('PUT', '/api/family/members/' + id, { as: ADMIN, body });
-    expect((await put(ids.hugo, { host: ids.hugo })).status).toBe(400);
-    expect((await put(ids.hugo, { host: 'p999999999999' })).status).toBe(400);
-    expect((await put(ids.hugo, { host: '../x' })).status).toBe(400);
-    expect((await put(ids.hugo, { guest: 'yes' })).status).toBe(400);
+    expect((await put(ids.bruno, { host: ids.bruno })).status).toBe(400);
+    expect((await put(ids.bruno, { host: 'p999999999999' })).status).toBe(400);
+    expect((await put(ids.bruno, { host: '../x' })).status).toBe(400);
+    expect((await put(ids.bruno, { guest: 'yes' })).status).toBe(400);
     expect((await put(ids.sofia, { host: ids.pedro })).status).toBe(400);   // only a guest has a host
-    expect((await S.req('PUT', '/api/family/members/' + ids.hugo, { as: DAD, body: { guest: false } })).status).toBe(403);
+    expect((await S.req('PUT', '/api/family/members/' + ids.bruno, { as: DAD, body: { guest: false } })).status).toBe(403);
     // someone who signs in may host (they need no member entry of their own)
     expect((await put(ids.andres, { host: ids.admin })).status).toBe(200);
     let r = await put(ids.andres, { guest: false });
@@ -199,15 +199,15 @@ test.describe('guests on the family site', () => {
     expect((await S.req('PUT', '/api/family/config', { as: ADMIN, body: { apps: { navidad: true, tenis: true, cancionero: true } } })).status).toBe(200);
     const N = '/api/family/navidad/2026';
     expect((await S.json('PUT', N + '/settings', { as: ADMIN, body: { title: 'Navidad de prueba', date: '2026-12-24', time: '13:00', place: 'Casa', mapUrl: '', closet: '', program: [] } })).status).toBe(200);
-    let r = await S.json('POST', N + '/roles', { as: ADMIN, body: { name: 'Pastor 1', group: 'pastores', art: 'pastor', member: ids.hugo, costume: [{ text: 'bastón' }] } });
+    let r = await S.json('POST', N + '/roles', { as: ADMIN, body: { name: 'Pastor 1', group: 'pastores', art: 'pastor', member: ids.bruno, costume: [{ text: 'bastón' }] } });
     expect(r.status).toBe(200);
     const role = r.body.roles.find(x => x.name === 'Pastor 1');
-    expect(role).toMatchObject({ member: ids.hugo, who: 'Hugo Visita', nick: 'Huguito', guest: true });
+    expect(role).toMatchObject({ member: ids.bruno, who: 'Bruno Visita', nick: 'Brunito', guest: true });
     const view = r.body;
     // the people: the family first, then the guests, marked
     const names = view.people.map(p => p.name);
     expect(names.indexOf('Sofía Prueba')).toBeLessThan(names.indexOf('Andrés Visita'));
-    expect(view.people.filter(p => p.guest).map(p => p.id).sort()).toEqual([ids.andres, ids.hugo, ids.raul].sort());
+    expect(view.people.filter(p => p.guest).map(p => p.id).sort()).toEqual([ids.andres, ids.bruno, ids.raul].sort());
     // who brings it: the organizer names a guest
     r = await S.json('POST', N + '/bring', { as: ADMIN, body: { text: 'Pan de pascua' } });
     const item = r.body.bring.find(b => b.text === 'Pan de pascua');
@@ -218,7 +218,7 @@ test.describe('guests on the family site', () => {
     r = await S.json('POST', N + '/bring', { as: ADMIN, body: { text: 'Hielo' } });
     const ice = r.body.bring.find(b => b.text === 'Hielo');
     expect((await S.json('PUT', N + '/bring/' + ice.id, { as: COUSIN, body: { claim: true } })).body.bring.find(b => b.id === ice.id).by).toBe(ids.raul);
-    // Raúl hosts Hugo: he may tick Hugo's costume; Pedro hosts Raúl, not Hugo
+    // Raúl hosts Bruno: he may tick Bruno's costume; Pedro hosts Raúl, not Bruno
     const itemId = role.costume[0].id;
     expect((await S.json('GET', '/api/family/navidad', { as: COUSIN })).body.view.roles.find(x => x.id === role.id).edit).toBe(true);
     expect((await S.req('PUT', N + '/costume/' + role.id, { as: COUSIN, body: { items: { [itemId]: 'listo' } } })).status).toBe(200);
@@ -230,22 +230,22 @@ test.describe('guests on the family site', () => {
     const T = '/api/family/tenis';
     expect((await S.json('PUT', T + '/2026/settings', { as: ADMIN, body: { name: 'Campeonato de prueba', first: '2026-12-27', last: '2027-01-01' } })).status).toBe(200);
     let v = (await S.json('GET', T, { as: COUSIN })).body.view;
-    let hugo = v.players.find(p => p.id === ids.hugo);
-    expect(hugo).toMatchObject({ cat: 'unknown', auto: true, guest: true, edit: true, kid: true });
+    let bruno = v.players.find(p => p.id === ids.bruno);
+    expect(bruno).toMatchObject({ cat: 'unknown', auto: true, guest: true, edit: true, kid: true });
     expect(v.players.find(p => p.id === ids.raul)).toMatchObject({ cat: 'adult', guest: true });
     expect(v.players.find(p => p.id === ids.sofia).guest).toBeUndefined();
     // the family first, then the guests
     const order = v.players.map(p => !!p.guest);
     expect(order.indexOf(true)).toBeGreaterThan(order.lastIndexOf(false));
-    // the host signs Hugo up; Pedro (the host's host) cannot
-    expect((await S.json('PUT', T + '/2026/players/' + ids.hugo, { as: COUSIN, body: { status: 'yes', level: 2 } })).status).toBe(200);
-    expect((await S.json('PUT', T + '/2026/players/' + ids.hugo, { as: DAD, body: { status: 'no' } })).status).toBe(403);
+    // the host signs Bruno up; Pedro (the host's host) cannot
+    expect((await S.json('PUT', T + '/2026/players/' + ids.bruno, { as: COUSIN, body: { status: 'yes', level: 2 } })).status).toBe(200);
+    expect((await S.json('PUT', T + '/2026/players/' + ids.bruno, { as: DAD, body: { status: 'no' } })).status).toBe(403);
     // only the organizer sets a category
-    expect((await S.json('PUT', T + '/2026/players/' + ids.hugo, { as: COUSIN, body: { cat: 'kid' } })).status).toBe(403);
-    expect((await S.json('PUT', T + '/2026/players/' + ids.hugo, { as: ADMIN, body: { cat: 'kid' } })).status).toBe(200);
+    expect((await S.json('PUT', T + '/2026/players/' + ids.bruno, { as: COUSIN, body: { cat: 'kid' } })).status).toBe(403);
+    expect((await S.json('PUT', T + '/2026/players/' + ids.bruno, { as: ADMIN, body: { cat: 'kid' } })).status).toBe(200);
     v = (await S.json('GET', T, { as: COUSIN })).body.view;
-    hugo = v.players.find(p => p.id === ids.hugo);
-    expect(hugo).toMatchObject({ cat: 'kid', auto: false, status: 'yes', level: 2, guest: true });
+    bruno = v.players.find(p => p.id === ids.bruno);
+    expect(bruno).toMatchObject({ cat: 'kid', auto: false, status: 'yes', level: 2, guest: true });
     expect(v.counts.kid.yes).toBe(1);
   });
 
@@ -269,18 +269,18 @@ test.describe('Recuerdos: a guest on a memory', () => {
   test('a guest not in the tree shows by name with a guest mark and no person page; one in the tree is the tree\'s', () => {
     const roster = [
       { id: ID(1), name: 'Sofía Prueba', treeId: 'I3' },
-      { id: ID(2), name: 'Hugo Visita', nick: 'Huguito', guest: true },
+      { id: ID(2), name: 'Bruno Visita', nick: 'Brunito', guest: true },
       { id: ID(3), name: 'Raúl Visita', guest: true, treeId: 'I10' }
     ];
     const person = (id) => ({ I3: { name: 'Sofía Prueba', short: 'Sofía Prueba' }, I10: { name: 'Raúl Visita', short: 'Raúl Visita' } })[id] || null;
     const ctx = RC.peopleContext(roster, person, () => {}, new Map());
-    const shown = ctx.people([{ name: 'Sofi', tree: 'I3' }, { name: 'Hugo', member: ID(2) }, { name: 'Raúl', tree: 'I10' }], 'test');
+    const shown = ctx.people([{ name: 'Sofi', tree: 'I3' }, { name: 'Bruno', member: ID(2) }, { name: 'Raúl', tree: 'I10' }], 'test');
     expect(shown).toEqual([
       { key: 't:I3', name: 'Sofía Prueba', unsure: false },
-      { name: 'Huguito', unsure: false, guest: true },
+      { name: 'Brunito', unsure: false, guest: true },
       { key: 't:I10', name: 'Raúl Visita', unsure: false }
     ]);
-    expect(ctx.members([ID(2), ID(1)])).toEqual([{ name: 'Huguito', unsure: false, guest: true }, { key: 't:I3', name: 'Sofía Prueba', unsure: false }]);
+    expect(ctx.members([ID(2), ID(1)])).toEqual([{ name: 'Brunito', unsure: false, guest: true }, { key: 't:I3', name: 'Sofía Prueba', unsure: false }]);
     // no person page for the guest: only the family's (and the tree's) are kept
     expect([...ctx.persons.keys()].sort()).toEqual(['t:I10', 't:I3']);
   });

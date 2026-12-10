@@ -52,7 +52,7 @@ test('"today" is California\'s: late on the 24th there is still the 24th', async
 test('the hub\'s birthdays are the family\'s: a guest\'s is left out', async ({ page }) => {
   const list = [
     { id: 'p000000000001', name: 'Sofía Prueba', birthday: { m: 12, d: 9 } },
-    { id: 'p000000000002', name: 'Hugo Visita', guest: true, birthday: { m: 12, d: 8 } },
+    { id: 'p000000000002', name: 'Bruno Visita', guest: true, birthday: { m: 12, d: 8 } },
     { id: 'p000000000003', name: 'Pedro Prueba', birthday: { m: 3, d: 4 } }
   ];
   const r = await page.evaluate((l) => {
@@ -62,5 +62,5 @@ test('the hub\'s birthdays are the family\'s: a guest\'s is left out', async ({ 
   }, list);
   expect(r.fam).toEqual(['Sofía Prueba', 'Pedro Prueba']);
   expect(r.soon).toEqual(['Sofía Prueba']);
-  expect(r.all).toEqual(['Hugo Visita', 'Sofía Prueba']);
+  expect(r.all).toEqual(['Bruno Visita', 'Sofía Prueba']);
 });

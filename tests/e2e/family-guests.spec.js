@@ -126,8 +126,8 @@ test.describe('guests (invitados)', () => {
     await expect(guests).toContainText('Invitado por Pedro Prueba');
     await page.getByRole('button', { name: 'Agregar invitado' }).click();
     await expect(page.getByRole('heading', { name: 'Un invitado nuevo' })).toBeVisible();
-    await page.locator('#fam-mname').fill('Hugo Visita');
-    await page.locator('#fam-mnick').fill('Huguito');
+    await page.locator('#fam-mname').fill('Bruno Visita');
+    await page.locator('#fam-mnick').fill('Brunito');
     // who invited him: Raúl, himself a guest (the "Invitados" group of the picker)
     await expect(page.locator('#fam-mhost optgroup[label="Familia"] option')).toHaveText(['Organiza', 'Pedro Prueba', 'Sofía Prueba']);
     await expect(page.locator('#fam-mhost optgroup[label="Invitados"] option')).toHaveText(['Raúl Visita']);
@@ -135,48 +135,48 @@ test.describe('guests (invitados)', () => {
     await page.locator('.fam-mform [data-act="msave"]').click();
     await expect(page.locator('.fam-members .fam-msg')).toHaveText('Invitado guardado.');
     await expect(guests.locator('.fam-mrow')).toHaveCount(2);
-    const hugo = guests.locator('.fam-mrow', { hasText: 'Hugo Visita' });
-    await expect(hugo.locator('.fam-guest')).toHaveText('invitado');
-    await expect(hugo).toContainText('Invitado por Raúl Visita');
-    const id = Object.keys(S.members()).find(k => S.members()[k].name === 'Hugo Visita');
-    expect(S.members()[id]).toMatchObject({ name: 'Hugo Visita', nick: 'Huguito', guest: true, host: S.ids.raul });
+    const bruno = guests.locator('.fam-mrow', { hasText: 'Bruno Visita' });
+    await expect(bruno.locator('.fam-guest')).toHaveText('invitado');
+    await expect(bruno).toContainText('Invitado por Raúl Visita');
+    const id = Object.keys(S.members()).find(k => S.members()[k].name === 'Bruno Visita');
+    expect(S.members()[id]).toMatchObject({ name: 'Bruno Visita', nick: 'Brunito', guest: true, host: S.ids.raul });
     // the family's list does not have him
-    await expect(page.locator('.fam-members > .fam-mlist:not(.fam-glist)')).not.toContainText('Hugo');
+    await expect(page.locator('.fam-members > .fam-mlist:not(.fam-glist)')).not.toContainText('Bruno');
     // an existing member switches between Familia and Invitado
-    await hugo.getByRole('button', { name: 'Editar' }).click();
+    await bruno.getByRole('button', { name: 'Editar' }).click();
     await expect(page.locator('.fam-seg [data-guest="1"]')).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: 'Cancelar' }).click();
     // the hub (outside the admins' settings) still lists no guest
-    await expect(page.locator('.fam-bdlist')).not.toContainText('Hugo');
+    await expect(page.locator('.fam-bdlist')).not.toContainText('Bruno');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
     await shot(page.locator('.fam-members'), 'guests-1-admin-360.png');
   });
 
   test('Navidad: the guest is picked for a role and to bring something, under "Invitados", with the tag', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 780 });
-    await S.call('POST', '/api/family/members', ADMIN, { name: 'Hugo Visita', guest: true, host: S.ids.raul });
-    const hugo = Object.keys(S.members()).find(k => S.members()[k].name === 'Hugo Visita');
+    await S.call('POST', '/api/family/members', ADMIN, { name: 'Bruno Visita', guest: true, host: S.ids.raul });
+    const bruno = Object.keys(S.members()).find(k => S.members()[k].name === 'Bruno Visita');
     await S.open(page, ADMIN, '/navidad.html?tab=reparto');
     // a role: "Quién lo hace" has the family, then the guests
     await page.locator('.nav-poster .nav-rbtn', { hasText: 'Pastor 1' }).click();
     await page.getByRole('button', { name: 'Editar papel' }).click();
     const who = page.locator('[data-rf="member"]');
     await expect(who.locator('optgroup[label="Familia"] option')).toHaveText(['Organiza', 'Pedro Prueba', 'Sofía Prueba (9)']);
-    await expect(who.locator('optgroup[label="Invitados"] option')).toHaveText(['Hugo Visita · invitado', 'Raúl Visita · invitado']);
-    await who.selectOption(hugo);
+    await expect(who.locator('optgroup[label="Invitados"] option')).toHaveText(['Bruno Visita · invitado', 'Raúl Visita · invitado']);
+    await who.selectOption(bruno);
     await page.getByRole('button', { name: 'Guardar papel' }).click();
-    await expect(page.locator('.nav-rfull')).toContainText('Hugo Visita');
+    await expect(page.locator('.nav-rfull')).toContainText('Bruno Visita');
     await expect(page.locator('.nav-rfull .fam-guest')).toHaveText('invitado');
-    expect(S.doc().roles.find(r => r.name === 'Pastor 1').member).toBe(hugo);
+    expect(S.doc().roles.find(r => r.name === 'Pastor 1').member).toBe(bruno);
     // who brings what: the organizer names a guest
     await page.getByRole('button', { name: 'El día' }).click();
     const item = page.locator('.nav-bitem', { hasText: 'Pan de pascua' });
     const by = item.locator('select[data-bby]');
-    await expect(by.locator('optgroup[label="Invitados"] option')).toHaveText(['Hugo Visita · invitado', 'Raúl Visita · invitado']);
-    await by.selectOption(hugo);
-    await expect(item.locator('.nav-bwho')).toContainText('Lo lleva Hugo Visita');
+    await expect(by.locator('optgroup[label="Invitados"] option')).toHaveText(['Bruno Visita · invitado', 'Raúl Visita · invitado']);
+    await by.selectOption(bruno);
+    await expect(item.locator('.nav-bwho')).toContainText('Lo lleva Bruno Visita');
     await expect(item.locator('.nav-bwho .fam-guest')).toHaveText('invitado');
-    expect(S.doc().bring.find(b => b.text === 'Pan de pascua').by).toBe(hugo);
+    expect(S.doc().bring.find(b => b.text === 'Pan de pascua').by).toBe(bruno);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
     await shot(page.locator('.nav-bring'), 'guests-2-navidad-bring-360.png');
   });
