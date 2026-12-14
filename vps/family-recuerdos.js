@@ -30,6 +30,7 @@
                       { "name": "Hugo", "member": "p0123456789ab", "unsure": true }],
            "tags": ["verano"],
            "aparte": "viajes-papas" (optional, see "Set apart" below),
+           "birthdayOf": ["I1"] (optional, see "Sus cumpleaños" below),
            "clip": "cinta-04-01.mp4", "poster": "cinta-04-01.jpg" }] }
      DATA_DIR/_recuerdos/clips/<clip>       the moment's mp4 (H.264 + AAC plays everywhere)
      DATA_DIR/_recuerdos/posters/<poster>   its picture (jpg)
@@ -75,7 +76,7 @@
    when an admin approves or dismisses it. At most 30 a person in a day.
 
    The admin's edits: a tape's moment (title, date, place, summary, tags,
-   people) is written back to its tape file, checked exactly as the reader
+   people, birthdayOf) is written back to its tape file, checked exactly as the reader
    checks it; the file it replaces is kept first in
    DATA_DIR/_recuerdos/history/<tape id>/<time>.json (the last 30), and the
    new file is written next to it and renamed over it (never half
@@ -100,6 +101,20 @@
    Santiago's): an exact date on that day and month in an earlier year,
    else the nearest within 3 days, else the same month, else one of the
    day (js/recuerdos-engine.js pickToday).
+
+   "Sus cumpleaños" and "Primera vez en cinta" (a person's page): the list
+   (GET) gives each tree person in persons a cumples list [{ id, y, age?,
+   aparte? }] and each linked person a first { id, y, age?, approx?,
+   aparte? } (js/recuerdos-engine.js cumplesOf, firstOnTape). A tape moment
+   is a person's birthday when they are linked in it (not "por confirmar"),
+   it has a tag cumpleaños / cumple / birthday (or its title says so) and
+   its date is within 10 days of their birthday in the tree (BIRT, as the
+   hub's "Próximos cumpleaños" reads it; a date with a month and no day: the
+   same month). An admin's "birthdayOf" on the moment overrides that: the
+   tree ids whose birthday it is ([]: nobody's). One card a birthday (the
+   first part of a split moment). The birthday itself is never sent; an
+   age only from an exact birth year. Guests, roster-only people and
+   people without a birthday in the tree get no list.
 
    "Dichos y brindis": toasts, speeches, sayings, poems and songs, each a
    stretch [t0, t1] (seconds into a tape moment's clip) with its words, in
@@ -379,6 +394,11 @@ function peopleContext(roster, person, say, names) {
     if (nick) info.nick = true;
     if (named) info.named = named;
     if (m && m.guest) info.guest = true;
+    const b = t.birthday;   // for "Sus cumpleaños" only: never sent
+    if (b && Number.isInteger(b.m) && Number.isInteger(b.d) && b.m >= 1 && b.m <= 12 && b.d >= 1 && b.d <= 31) {
+      info.bday = { m: b.m, d: b.d };
+      if (Number.isInteger(b.y) && b.y >= MIN_YEAR) info.bday.y = b.y;
+    }
     return info;
   }
   function ofMember(id) {
@@ -495,11 +515,22 @@ function checkTape(d, fileId, thisYear) {
       if (R.isGroup(s.aparte)) aparte = s.aparte;
       else problems.push(where + ': aparte ' + (str(s.aparte) ? '"' + cleanText(s.aparte, 40) + '"' : 'that is not text') + ' is not a known group (' + Object.keys(R.APARTE).join(', ') + '); ignored, shown as any other moment');
     }
+    let birthdayOf = null;
+    if (s.birthdayOf !== undefined && s.birthdayOf !== null) {
+      if (!Array.isArray(s.birthdayOf)) problems.push(where + ': birthdayOf is not a list of tree ids; ignored');
+      else {
+        birthdayOf = [];
+        for (const t of s.birthdayOf.slice(0, LIMITS.people)) {
+          if (str(t) && TREE_REF.test(t)) { if (birthdayOf.indexOf(t) < 0) birthdayOf.push(t); }
+          else problems.push(where + ': birthdayOf: ' + (str(t) ? '"' + cleanText(t, 20) + '"' : 'something') + ' is not a tree id; left out');
+        }
+      }
+    }
     ids.add(s.id);
     tape.segments.push({
       id: s.id, start, end, date: dt.value,
       title: cleanText(s.title, LIMITS.title), place: cleanText(s.place, LIMITS.place), summary: cleanText(s.summary, LIMITS.summary),
-      people, tags, clip: str(s.clip) && s.clip ? s.clip : null, poster, aparte
+      people, tags, clip: str(s.clip) && s.clip ? s.clip : null, poster, aparte, birthdayOf
     });
   });
   tape.segments.sort((a, b) => a.start - b.start);
@@ -533,6 +564,7 @@ function titleLead(seg, tape) {
  */
 function buildAll(input) {
   const out = [];
+  const over = {};   // memory id -> an admin's birthdayOf (tree ids)
   const ctx = peopleContext(input.roster, input.person, input.say, input.names);
   const hasPoster = input.hasPoster || (() => false);
   for (const tape of input.tapes || []) {
@@ -554,6 +586,7 @@ function buildAll(input) {
         }
       };
       if (s.aparte) mem.aparte = s.aparte;
+      if (s.birthdayOf) over[mem.id] = s.birthdayOf;
       out.push(mem);
     });
   }
@@ -591,6 +624,13 @@ function buildAll(input) {
     persons[k] = { name: v.name, full: v.full, by: v.by, dy: v.dy, tree: v.tree, member: v.member };
     if (v.nick) persons[k].nick = true;
     if (v.named) persons[k].named = v.named;
+    // "Sus cumpleaños" (tree people of the family) and "Primera vez en cinta"
+    if (v.tree && !v.guest) {
+      const c = R.cumplesOf(memories, k, v.bday || null, over);
+      if (c.length) persons[k].cumples = c;
+    }
+    const f = R.firstOnTape(memories, k, v.tree && !v.guest ? v.bday || null : null);
+    if (f) persons[k].first = f;
   }
   return { memories, persons, dichos };
 }
@@ -1200,6 +1240,7 @@ function create(deps) {
     return {
       id: s.id, memory: 'v-' + s.id, tape: t.id, tapeTitle: t.title,
       title: s.title, date: Object.assign({}, s.date), place: s.place, summary: s.summary, tags: s.tags.slice(),
+      birthdayOf: s.birthdayOf ? s.birthdayOf.slice() : null,
       people: s.people.map(p => {
         const info = p.tree || p.member ? ctx.resolve(p) : null;
         const o = { name: p.name, unsure: !!p.unsure };
@@ -1249,6 +1290,20 @@ function create(deps) {
         if (!seen.has(R.fold(c))) { seen.add(R.fold(c)); tags.push(c); }
       }
       seg.tags = tags;
+    }
+    // an admin's "birthdayOf": null takes it away (the rule decides), [] nobody's, else tree ids
+    if (body.birthdayOf !== undefined) {
+      if (body.birthdayOf === null) delete seg.birthdayOf;
+      else {
+        if (!Array.isArray(body.birthdayOf) || body.birthdayOf.length > LIMITS.people) return { error: 'birthdayOf is null or a list of tree ids' };
+        const ids = [];
+        for (const t of body.birthdayOf) {
+          if (!str(t) || !TREE_REF.test(t)) return { error: 'birthdayOf: a bad tree id' };
+          if (!ctx.ofTree(t)) return { error: 'tree person ' + t + ' is not there' };
+          if (ids.indexOf(t) < 0) ids.push(t);
+        }
+        seg.birthdayOf = ids;
+      }
     }
     if (body.people !== undefined) {
       if (!Array.isArray(body.people) || body.people.length > LIMITS.people) return { error: 'at most ' + LIMITS.people + ' people' };

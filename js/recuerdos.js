@@ -32,7 +32,13 @@
      - a person's page: ?persona=t:<tree id> (or m:<roster id>) shows who
        they are (name, years, "Ver en el Árbol") over their memories, with
        the other filters still there. Every linked name on a card or a
-       sheet leads there;
+       sheet leads there. Under the name, "Aparece por primera vez en
+       1991, a los 3 años" (their earliest dated tape moment; the age only
+       when it can be told for sure), and "Sus cumpleaños": their birthdays
+       on tape, oldest first, a small card each ("Cumple 7 años", the
+       date, a tap opens the moment); the server finds both (persons'
+       first and cumples). Admins say whose birthday a moment is, or
+       nobody's, in "Editar este momento" → Cumpleaños;
      - a tap on a card opens it in a sheet: a video plays its clip
        (<video playsinline>, the server gives byte ranges), with the
        moments before and after it on the same tape and the tape in Google
@@ -446,7 +452,33 @@
       (showFull ? '<p class="rc-full">' + esc(p.full) + '</p>' : '') +
       (y ? '<p class="rc-years">' + esc(y) + '</p>' : '') +
       '<p class="rc-small">' + esc(n ? plural(n, T('recuerdo', 'memory'), T('recuerdos', 'memories')) : T('Todavía sin recuerdos', 'No memories yet')) + '</p>' +
+      firstHtml(p) +
       (tree ? '<p class="rc-add">' + tree + '</p>' : '') + renameHtml(key, p) + adminEntry() + '</div></section>';
+  }
+  // "Primera vez en cinta": the earliest dated tape moment they are in (the server finds it)
+  function firstHtml(p) {
+    var f = p && p.first, m = f && S.byId[f.id];
+    if (!m || typeof f.y !== 'number' || E.isApart(m, onNow())) return '';
+    var y = (f.approx ? T('hacia ', 'about ') : '') + f.y;
+    var age = typeof f.age !== 'number' ? '' : f.age === 0 ? T(', de guagua', ', as a baby') : f.age === 1 ? T(', con 1 año', ', aged 1') : T(', a los ' + f.age + ' años', ', aged ' + f.age);
+    return '<p class="rc-first">' + A.icon.first + '<span>' + esc(T('Aparece por primera vez en ', 'First on tape in ') + y + age) + ' · ' +
+      '<a class="rc-plain rc-open" href="#' + esc(m.id) + '" data-id="' + esc(m.id) + '">' + esc(T('Verlo', 'Watch it')) + '<span class="rc-sr">: ' + esc(m.title) + '</span></a></span></p>';
+  }
+  // "Sus cumpleaños": their birthdays on tape, oldest first (the server finds them; the moments
+  // set apart follow the page: all of them on a person's page)
+  function personCumples() {
+    var p = S.persons[S.f.person], on = onNow();
+    var list = (p && p.cumples || []).map(function (c) { return { c: c, m: S.byId[c.id] }; }).filter(function (x) { return x.m && !E.isApart(x.m, on); });
+    if (!list.length) return '';
+    return '<section class="rc-pcumples" aria-labelledby="rc-pch"><h2 class="rc-dsh" id="rc-pch">' + A.icon.cake + '<span>' + esc(T('Sus cumpleaños', 'Their birthdays')) + '</span><small>' + list.length + '</small></h2>' +
+      '<ul class="rc-clist">' + list.map(function (x) {
+        var c = x.c, m = x.m;
+        var head = typeof c.age === 'number' ? T('Cumple ' + plural(c.age, 'año', 'años'), 'Turns ' + c.age)
+          : typeof c.y === 'number' ? T('Cumpleaños de ' + c.y, 'Birthday ' + c.y) : T('Cumpleaños', 'Birthday');
+        return '<li><article class="rc-cumple" data-id="' + esc(m.id) + '"><span class="rc-cpic">' + picture(m) + '</span>' +
+          '<a class="rc-open rc-ctitle" href="#' + esc(m.id) + '" data-id="' + esc(m.id) + '">' + esc(head) + '<span class="rc-sr">: ' + esc(m.title) + '</span></a>' +
+          '<span class="rc-when">' + esc(dateText(m.date)) + '</span></article></li>';
+      }).join('') + '</ul></section>';
   }
   // an admin's display name for this person (for a tree name that is wrong or too long)
   function renameHtml(key, p) {
@@ -487,7 +519,7 @@
   function pageHtml() {
     if (S.view === 'queue') return top() + queueHtml();
     if (S.view === 'dichos') return top() + dichosPage();
-    var h = top() + (personPage() ? personHero() + personDichos() : intro());
+    var h = top() + (personPage() ? personHero() + personCumples() + personDichos() : intro());
     if (!S.list.length) {
       return h + '<section class="fam-sec"><h2 class="fam-h2">' + esc(T('Todavía no hay recuerdos', 'No memories yet')) + '</h2><p class="fam-empty">' +
         esc(T('Aquí van a aparecer los videos de la familia (cuando estén cargados), los álbumes de fotos que agreguen (arriba: «Agregar un álbum») y las grabaciones con fecha de Canciones y poemas.', 'The family\'s videos (once they are loaded), the photo albums you add (above: "Add an album") and the dated recordings of Songs & poems will show here.')) + '</p></section>' + albumAdmin();
@@ -1389,6 +1421,7 @@
         d: {
           title: mo.title || '', label: dt.label || '', y: dt.y || '', m: dt.m || '', dd: dt.d || '', approx: !!dt.approx,
           place: mo.place || '', summary: mo.summary || '', tags: (mo.tags || []).join(', '),
+          bmode: !Array.isArray(mo.birthdayOf) ? 'auto' : mo.birthdayOf.length ? 'of' : 'none', bof: Array.isArray(mo.birthdayOf) ? mo.birthdayOf.slice() : [],
           people: (mo.people || []).map(function (p) { return { name: p.name || '', unsure: !!p.unsure, tree: p.tree || null, member: p.member || null, key: p.key || null, shown: p.shown || '', full: p.full || '', broken: !!p.broken }; })
         },
         link: null, q: '', results: null, text: ''
@@ -1455,7 +1488,7 @@
       '<input id="rc-e-tags" class="fam-input" data-f="tags" value="' + esc(D.tags) + '" autocomplete="off">' +
       '<fieldset class="rc-efs"><legend>' + esc(T('Personas', 'People')) + '</legend>' +
       (D.people.length ? '<ul class="rc-epeople">' + D.people.map(personRow).join('') + '</ul>' : '<p class="fam-note">' + esc(T('Nadie todavía.', 'Nobody yet.')) + '</p>') +
-      editFindHtml() + '</fieldset>' +
+      editFindHtml() + '</fieldset>' + bdayEditHtml(D) +
       (X.err ? '<p class="fam-msg err" role="alert">' + esc(X.err) + '</p>' : '') +
       '<div class="fam-row rc-esave"><button type="button" class="fam-btn" data-act="esave"' + (X.busy ? ' disabled' : '') + '>' + esc(X.busy ? T('Guardando…', 'Saving…') : T('Guardar', 'Save')) + '</button>' +
       '<button type="button" class="fam-btn ghost" data-act="ecancel">' + esc(T('Cancelar', 'Cancel')) + '</button></div>' +
@@ -1463,9 +1496,33 @@
       '</form>';
     return h + '</div>';
   }
+  // "Sus cumpleaños" on a person's page: by the rule (a birthday tag or title, near their birthday),
+  // or an admin says whose birthday this moment is (birthdayOf), or that it is nobody's
+  function bdayEditHtml(D) {
+    var radio = function (v, es, en) {
+      return '<label class="rc-echk"><input type="radio" name="rc-e-bmode" data-f="bmode" value="' + v + '"' + (D.bmode === v ? ' checked' : '') + '> <span>' + esc(T(es, en)) + '</span></label>';
+    };
+    var tree = D.people.filter(function (p) { return p.tree && !p.broken; });
+    var h = '<fieldset class="rc-efs rc-ebday"><legend>' + esc(T('Cumpleaños', 'Birthday')) + '</legend>' +
+      radio('auto', 'Automático (tema «cumpleaños» y la fecha cerca del cumpleaños de alguien del momento)', 'Automatic (a “cumpleaños” tag and the date near someone\'s birthday)') +
+      radio('of', 'Es el cumpleaños de…', 'It is the birthday of…') +
+      radio('none', 'No es el cumpleaños de nadie', 'It is nobody\'s birthday');
+    if (D.bmode === 'of') {
+      h += tree.length ? '<div class="rc-ebof">' + tree.map(function (p) {
+        return '<label class="rc-echk"><input type="checkbox" data-f="bof" data-t="' + esc(p.tree) + '"' + (D.bof.indexOf(p.tree) >= 0 ? ' checked' : '') + '> <span>' + esc(p.shown || p.name || '?') + '</span></label>';
+      }).join('') + '</div>' : '<p class="fam-note">' + esc(T('Primero vincula a la persona con el árbol (arriba).', 'First link the person to the family tree (above).')) + '</p>';
+    }
+    return h + '</fieldset>';
+  }
   function editField(t, f, type) {
     var X = S.edit, D = X && X.d;
     if (!D) return;
+    if (f === 'bmode') { if (t.checked && D.bmode !== t.value) { D.bmode = t.value; rerenderEdit('input[data-f="bmode"][value="' + t.value + '"]'); } return; }
+    if (f === 'bof') {
+      var id = t.getAttribute('data-t'), at = D.bof.indexOf(id);
+      if (t.checked && at < 0) D.bof.push(id); else if (!t.checked && at >= 0) D.bof.splice(at, 1);
+      return;
+    }
     if (f === 'unsure') { var i = +t.getAttribute('data-i'); if (D.people[i]) D.people[i].unsure = t.checked; return; }
     if (f === 'approx') { D.approx = t.checked; return; }
     if (f === 'q') {
@@ -1530,6 +1587,8 @@
       title: D.title, place: D.place, summary: D.summary,
       tags: String(D.tags || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean),
       date: y || mo || dd || D.label ? { y: y, m: mo, d: dd, approx: !!D.approx, label: D.label } : null,
+      // whose birthday: the rule (null), nobody's ([]) or the tree people ticked who are still in the moment
+      birthdayOf: D.bmode === 'none' ? [] : D.bmode === 'of' ? D.bof.filter(function (id) { return D.people.some(function (p) { return p.tree === id && !p.broken; }); }) : null,
       people: D.people.map(function (p) {
         if (p.tree) return p.unsure ? { name: p.name, tree: p.tree, unsure: true } : { name: p.name, tree: p.tree };
         if (p.member) return p.unsure ? { name: p.name, member: p.member, unsure: true } : { name: p.name, member: p.member };

@@ -149,9 +149,9 @@ test('linked people: who they are and the name they show; unknown links shown as
   // albums: the members are linked people (one no longer on the roster left out)
   expect(out.memories.find(m => m.id === 'a-paseo').people).toEqual([{ key: 't:I2', name: 'Feña', unsure: false }, { key: 'm:p00000000000b', name: 'Hugo Muestra', unsure: false }]);
   // who everyone linked is, for the person pages
-  expect(out.persons['t:I1']).toEqual({ name: 'Fernando José Ejemplo', full: 'Fernando José Ejemplo Prueba', by: 1931, dy: 2010, tree: 'I1', member: null });
-  expect(out.persons['t:I2']).toEqual({ name: 'Feña', full: 'Fernando Andrés Ejemplo Muestra', by: 1958, dy: null, tree: 'I2', member: 'p00000000000a', nick: true });
-  expect(out.persons['m:p00000000000b']).toEqual({ name: 'Hugo Muestra', full: 'Hugo Muestra', by: null, dy: null, tree: null, member: 'p00000000000b' });
+  expect(out.persons['t:I1']).toEqual({ name: 'Fernando José Ejemplo', full: 'Fernando José Ejemplo Prueba', by: 1931, dy: 2010, tree: 'I1', member: null, first: { id: 'v-s1', y: 1994 } });
+  expect(out.persons['t:I2']).toEqual({ name: 'Feña', full: 'Fernando Andrés Ejemplo Muestra', by: 1958, dy: null, tree: 'I2', member: 'p00000000000a', nick: true, first: { id: 'v-s1', y: 1994 } });
+  expect(out.persons['m:p00000000000b']).toEqual({ name: 'Hugo Muestra', full: 'Hugo Muestra', by: null, dy: null, tree: null, member: 'p00000000000b', first: { id: 'v-s1', y: 1994 } });
   expect(Object.keys(out.persons).sort()).toEqual(['m:p00000000000b', 't:I1', 't:I2', 't:I4']);
   // without a tree, tree links read as names; the member stays linked by the roster
   const bare = RC.buildAll({ tapes: [tape], roster, person: () => null, say: () => {} }).memories[0].people;
@@ -191,7 +191,7 @@ test('display names (people.json): checked; the roster nickname first, then this
     { key: 'm:p00000000000b', name: 'Tío Hugo', unsure: false }, // a roster member's own
     { key: 'm:p00000000000d', name: 'Rosa Muestra', unsure: false }
   ]);
-  expect(out.persons['t:I1']).toEqual({ name: 'Fernando Ejemplo', full: 'Alfredo Fernando Ejemplo Prueba', by: 1931, dy: 2010, tree: 'I1', member: null, named: 'Fernando Ejemplo' });
+  expect(out.persons['t:I1']).toEqual({ name: 'Fernando Ejemplo', full: 'Alfredo Fernando Ejemplo Prueba', by: 1931, dy: 2010, tree: 'I1', member: null, named: 'Fernando Ejemplo', first: { id: 'v-s1', y: 1994 } });
   expect(out.persons['t:I2']).toMatchObject({ name: 'Feña', nick: true, named: 'Fernando hijo' });
   // a name kept under the member's id counts for the tree person they are tied to
   const viaMember = RC.buildAll({ tapes: [tape], roster: [{ id: 'p00000000000a', name: 'F', treeId: 'I2' }], person: (id) => tree[id] || null, say: () => {}, names: new Map([['p00000000000a', 'Fer chico']]) });
@@ -243,7 +243,8 @@ test.describe('people, suggestions and edits on the family site', () => {
     await S.json('GET', R, { as: LUIS });
     expect(S.logs.filter(l => l.includes('tree person I404 is not there')).length).toBe(1);   // once
     expect(r.body.memories.find(x => x.id === 'a-navidad-2022').people).toEqual([{ key: 't:I5', name: 'Anita', unsure: false }]);
-    expect(r.body.persons['t:I1']).toEqual({ name: 'Fernando José Ejemplo', full: 'Fernando José Ejemplo Prueba', by: 1931, dy: 2010, tree: 'I1', member: null });
+    // first on tape: 7 December 1994, at 63 (born 3 March 1931); no birthday moment, so no cumples
+    expect(r.body.persons['t:I1']).toEqual({ name: 'Fernando José Ejemplo', full: 'Fernando José Ejemplo Prueba', by: 1931, dy: 2010, tree: 'I1', member: null, first: { id: 'v-c1-01', y: 1994, age: 63 } });
     expect(r.body.persons['t:I5']).toMatchObject({ name: 'Anita', tree: 'I5', member: ids.ana });
     expect(r.body.sources.arbol).toBe(true);
     expect(r.body.suggestions).toBeUndefined();
@@ -454,7 +455,7 @@ test.describe('people, suggestions and edits on the family site', () => {
     const one = R + '/moments/c1-02';
     let r = await S.json('GET', one, { as: ADMIN });
     expect(r.body.moment).toEqual({
-      id: 'c1-02', memory: 'v-c1-02', tape: 'cinta-01', tapeTitle: 'Cinta 1', title: '', date: { y: 1995, m: null, d: null, approx: false, label: '' }, place: '', summary: 'La Nochebuena.', tags: [],
+      id: 'c1-02', memory: 'v-c1-02', tape: 'cinta-01', tapeTitle: 'Cinta 1', title: '', date: { y: 1995, m: null, d: null, approx: false, label: '' }, place: '', summary: 'La Nochebuena.', tags: [], birthdayOf: null,
       people: [{ name: 'la Ita', unsure: false, tree: 'I4', key: 't:I4', shown: 'Rosa Muestra', full: 'Rosa Muestra' }, { name: 'Fer', unsure: false, tree: 'I1', key: 't:I1', shown: 'Fernando José Ejemplo', full: 'Fernando José Ejemplo Prueba' }]
     });
     expect((await S.req('GET', R + '/moments/no-hay', { as: ADMIN })).status).toBe(404);
