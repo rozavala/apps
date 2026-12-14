@@ -217,15 +217,16 @@ test.describe('Recuerdos: moments set apart', () => {
     await S.open(page, ANA, '/familia.html');
     const card = page.locator('a.fam-dia');
     await expect(card).toBeVisible();
+    // the switch off: nothing shown within 3 days of 7 December, so this month's
     await expect(card.locator('.fam-tmeta')).toHaveText('Un mes como este · hace 32 años');
     await expect(card.locator('h2')).toHaveText('Asado de verano en el campo');
-    expect(S.asked).toContain('today');
+    expect(S.asked).toContain('today?date=2026-12-07');
     await page.goto('/recuerdos.html');
     await page.getByRole('checkbox', { name: /Incluir viajes/ }).check();
     await page.goto('/familia.html');
     await expect(card.locator('.fam-tmeta')).toHaveText('Un día como hoy · hace 35 años');
     await expect(card.locator('h2')).toHaveText('Los papás pasean por el puerto de Lisboa');
-    expect(S.asked).toContain('today?aparte=viajes-papas');
+    expect(S.asked).toContain('today?date=2026-12-07&aparte=viajes-papas');
     // and it opens there, the switch on or not
     await card.click();
     await expect(page.locator('dialog.rc-sheet h2')).toHaveText('Los papás pasean por el puerto de Lisboa');

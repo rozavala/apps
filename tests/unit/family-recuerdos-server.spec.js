@@ -363,23 +363,33 @@ test.describe('Recuerdos on the family site', () => {
     expect((await S.req('POST', R, { as: ADMIN, body: {} })).status).toBe(405);
   });
 
-  test('the hub: a memory of this day in a past year, else this month, else one of the day', async () => {
-    let t = (await S.json('GET', R + '/today', { as: ANA })).body;
-    expect(t).toEqual({ show: true, day: '2026-12-07', mode: 'day', years: 32,
-      memory: { id: 'v-cinta-01-01', kind: 'video', title: 'Asado en el campo', date: { y: 1994, m: 12, d: 7, approx: false, label: '7 de diciembre de 1994' }, place: 'Ñipas', cover: R + '/poster/cinta-01-01.jpg', length: 560 } });
-    // the family's clock is Santiago's, like the other hub cards (UTC-3 in December):
-    // 23:30 there is still the 7th; half past midnight is the 8th, though California is still on the 7th
+  test('the hub: an exact date on the viewer\'s day in an earlier year, else the nearest within 3 days, else the month, else one of the day', async () => {
+    const mem = { id: 'v-cinta-01-01', kind: 'video', title: 'Asado en el campo', date: { y: 1994, m: 12, d: 7, approx: false, label: '7 de diciembre de 1994' }, place: 'Ñipas', cover: R + '/poster/cinta-01-01.jpg', length: 560 };
+    let t = (await S.json('GET', R + '/today?date=2026-12-07', { as: ANA })).body;
+    expect(t).toEqual({ show: true, day: '2026-12-07', mode: 'day', offset: 0, years: 32, match: '2026-12-07', md: '12-07', more: 0, memory: mem });
+    // without the viewer's day: the family's (Santiago's, UTC-3 in December); 23:30 there is still the 7th
+    expect((await S.json('GET', R + '/today', { as: ANA })).body).toMatchObject({ day: '2026-12-07', offset: 0 });
     S.clock.now = new Date('2026-12-08T02:30:00Z');
-    expect((await S.json('GET', R + '/today', { as: ANA })).body).toMatchObject({ day: '2026-12-07', mode: 'day' });
+    expect((await S.json('GET', R + '/today', { as: ANA })).body).toMatchObject({ day: '2026-12-07', offset: 0 });
+    // half past midnight in Santiago is the 8th: "Un día como ayer"; but in California it is still the
+    // 7th, and the page there sends its own day, which counts
     S.clock.now = new Date('2026-12-08T03:30:00Z');
-    expect((await S.json('GET', R + '/today', { as: ANA })).body).toMatchObject({ day: '2026-12-08', mode: 'month' });
-    S.clock.now = new Date('2026-12-09T20:00:00Z');
-    t = (await S.json('GET', R + '/today', { as: ANA })).body;
-    expect(t.mode).toBe('month');
+    expect((await S.json('GET', R + '/today', { as: ANA })).body).toMatchObject({ day: '2026-12-08', mode: 'near', offset: -1, years: 32, match: '2026-12-07', more: 0, memory: { id: 'v-cinta-01-01' } });
+    expect((await S.json('GET', R + '/today?date=2026-12-07', { as: ANA })).body).toMatchObject({ day: '2026-12-07', offset: 0 });
+    // the album of 24 December 2022, the day after the viewer's 23rd ("Un día como mañana")
+    t = (await S.json('GET', R + '/today?date=2026-12-23', { as: ANA })).body;
+    expect(t).toMatchObject({ show: true, offset: 1, years: 4, md: '12-24', more: 0, memory: { id: 'a-navidad-2022', kind: 'album' } });
+    // 4 days off: one of December in a past year, as before
+    t = (await S.json('GET', R + '/today?date=2026-12-11', { as: ANA })).body;
+    expect(t).toMatchObject({ show: true, day: '2026-12-11', mode: 'month', offset: null, match: null, md: null, more: 0 });
     expect(['a-navidad-2022', 'v-cinta-01-01', 'v-cinta-01-02']).toContain(t.memory.id);
-    S.clock.now = new Date('2027-03-02T20:00:00Z');
-    t = (await S.json('GET', R + '/today', { as: ANA })).body;
-    expect(t.mode).toBe('any');
+    // nothing of March: one of the day from all of them, as before
+    t = (await S.json('GET', R + '/today?date=2027-03-02', { as: ANA })).body;
+    expect(t).toMatchObject({ show: true, mode: 'any', offset: null });
+    // a date that is not a day: the family's
+    for (const bad of ['2026-02-30', '12-07', 'x', '07-12-2026']) {
+      expect((await S.json('GET', R + '/today?date=' + encodeURIComponent(bad), { as: ANA })).body.day, bad).toBe('2026-12-08');
+    }
     S.clock.now = new Date('2026-12-07T20:00:00Z');
   });
 

@@ -108,37 +108,79 @@ test('people: an entry is linked (a key) or free text; two people with one name 
 test('the filters in the address, and back', () => {
   const q = R.writeQuery({ q: ' asado ', kind: 'video', person: 'Diego', place: 'Ñipas', tag: '' });
   expect(q).toBe('?q=asado&tipo=videos&persona=Diego&lugar=%C3%91ipas');
-  expect(R.readQuery(q)).toEqual({ q: 'asado', kind: 'video', person: 'Diego', place: 'Ñipas', tag: '' });
+  expect(R.readQuery(q)).toEqual({ q: 'asado', kind: 'video', person: 'Diego', place: 'Ñipas', tag: '', day: '' });
   expect(R.readQuery('?tipo=nada&persona=' + 'x'.repeat(200))).toMatchObject({ kind: '', person: 'x'.repeat(80) });
   expect(R.writeQuery({})).toBe('');
 });
 
-test('"Un día como hoy": the same day, else the same month, else one of the day', () => {
+test('"Un día como hoy": an exact date on this day in an earlier year, else the nearest within 3 days, else the month, else one of the day', () => {
   const list = [
     mem('v-dia', 'video', d(1994, 12, 7)),
-    mem('v-dia-aprox', 'video', d(1990, 12, 7, true)),
-    mem('a-mes', 'album', d(2001, 12)),
+    mem('v-dia-aprox', 'video', d(1990, 12, 7, true)),   // approximate: never
+    mem('a-mes', 'album', d(2001, 12)),                  // no day: never
     mem('v-otro', 'video', d(1999, 6, 1)),
-    mem('v-hoy', 'video', d(2026, 12, 7)),     // this year: not a memory of "a day like today"
+    mem('v-hoy', 'video', d(2026, 12, 7)),               // this year: not a memory of "a day like today"
     mem('v-nada', 'video', d(null))
   ];
-  expect(R.pickToday(list, '2026-12-07')).toEqual({ id: 'v-dia', mode: 'day', years: 32 });
-  // an approximate day only counts for the month
-  const month = R.pickToday(list, '2026-12-08');
-  expect(month.mode).toBe('month');
-  expect(['v-dia', 'v-dia-aprox', 'a-mes']).toContain(month.id);
-  // the same pick all day, another on another day
-  const picks = new Set();
-  for (let i = 1; i <= 3; i++) picks.add(R.pickToday(list, '2026-12-1' + i).id);
-  expect(picks.size).toBeGreaterThan(1);
-  expect(R.pickToday(list, '2026-12-08')).toEqual(R.pickToday(list.slice().reverse(), '2026-12-08'));
-  // no memory of March: one of the day from all of them
+  expect(R.pickToday(list, '2026-12-07')).toEqual({ id: 'v-dia', mode: 'day', offset: 0, years: 32, day: '2026-12-07', md: '12-07', count: 1 });
+  // the nearest day within 3, said as such: the day before (8 Dec), 3 days before (10 Dec), the day after (6 Dec)
+  expect(R.pickToday(list, '2026-12-08')).toMatchObject({ id: 'v-dia', mode: 'near', offset: -1, years: 32, day: '2026-12-07', md: '12-07' });
+  expect(R.pickToday(list, '2026-12-10')).toMatchObject({ id: 'v-dia', offset: -3 });
+  expect(R.pickToday(list, '2026-12-06')).toMatchObject({ id: 'v-dia', offset: 1 });
+  expect(R.pickToday(list, '2026-12-04')).toMatchObject({ id: 'v-dia', offset: 3 });
+  // 4 days off, and nothing else near: one of this month in a past year (an approximate day or a month counts here)
+  for (const day of ['2026-12-11', '2026-12-03']) {
+    const month = R.pickToday(list, day);
+    expect(month, day).toMatchObject({ mode: 'month', offset: null, count: 3 });
+    expect(['v-dia', 'v-dia-aprox', 'a-mes']).toContain(month.id);
+    expect(month.years).toBe(2026 - list.find(m => m.id === month.id).date.y);
+  }
+  // no memory of March: one of the day from all of them, so there is always a card
   const any = R.pickToday(list, '2027-03-02');
-  expect(any.mode).toBe('any');
+  expect(any).toMatchObject({ mode: 'any', offset: null, count: list.length });
   expect(list.map(m => m.id)).toContain(any.id);
-  // 29 February is remembered on the 28th in other years
-  expect(R.pickToday([mem('v-bis', 'video', d(1996, 2, 29)), mem('v-feb', 'video', d(1997, 2, 10))], '2027-02-28')).toEqual({ id: 'v-bis', mode: 'day', years: 31 });
+  // the day before wins over the day after, and both lose to the day itself
+  const near = [mem('v-ayer', 'video', d(1990, 5, 9)), mem('v-manana', 'video', d(1991, 5, 11))];
+  expect(R.pickToday(near, '2026-05-10')).toMatchObject({ id: 'v-ayer', offset: -1 });
+  expect(R.pickToday(near.concat([mem('v-hoy2', 'video', d(2000, 5, 10))]), '2026-05-10')).toMatchObject({ id: 'v-hoy2', offset: 0 });
+  // several of the day: one, the same all day whatever the order, another on another day; the count of that day
+  const many = ['v-a', 'v-b', 'v-c', 'v-d'].map((id, i) => mem(id, 'video', d(1990 + i, 8, 15)));
+  const first = R.pickToday(many, '2026-08-15');
+  expect(first).toMatchObject({ offset: 0, count: 4 });
+  expect(R.pickToday(many.slice().reverse(), '2026-08-15')).toEqual(first);
+  const picks = new Set([2026, 2027, 2028, 2029, 2030].map(y => R.pickToday(many, y + '-08-15').id));
+  expect(picks.size).toBeGreaterThan(1);
   expect(R.pickToday([], '2026-12-07')).toBeNull();
+  for (const bad of ['', '2026-13-01', '2026-02-30', '7/12/2026', null]) expect(R.pickToday(list, bad), String(bad)).toBeNull();
+});
+
+test('"Un día como hoy" across the year\'s end and on 29 February', () => {
+  // 1 January looks back at 31 December of the year before; that December's memory must be of an earlier year still
+  const eve = [mem('v-31', 'video', d(1995, 12, 31)), mem('v-anio', 'video', d(2026, 12, 31))];
+  expect(R.pickToday(eve, '2027-01-01')).toEqual({ id: 'v-31', mode: 'near', offset: -1, years: 31, day: '2026-12-31', md: '12-31', count: 1 });
+  // 30 December looks ahead to 2 January of the next year
+  expect(R.pickToday([mem('v-2', 'video', d(1999, 1, 2))], '2026-12-30')).toEqual({ id: 'v-2', mode: 'near', offset: 3, years: 28, day: '2027-01-02', md: '01-02', count: 1 });
+  // 29 February: on the 28th in a year without one; on its own day in a leap year
+  const bis = [mem('v-bis', 'video', d(1996, 2, 29)), mem('v-feb', 'video', d(1997, 2, 10))];
+  expect(R.pickToday(bis, '2027-02-28')).toEqual({ id: 'v-bis', mode: 'day', offset: 0, years: 31, day: '2027-02-28', md: '02-28', count: 1 });
+  expect(R.pickToday(bis, '2028-02-29')).toMatchObject({ id: 'v-bis', offset: 0, years: 32, md: '02-29' });
+  expect(R.pickToday(bis, '2028-02-28')).toMatchObject({ id: 'v-bis', offset: 1, md: '02-29' });
+  expect(R.pickToday(bis, '2027-03-01')).toMatchObject({ id: 'v-bis', offset: -1, md: '02-28' });
+  // the device's own day
+  expect(R.localDay(new Date(2026, 11, 7, 23, 59))).toBe('2026-12-07');
+  expect(R.localDay(new Date(2027, 0, 1, 0, 0))).toBe('2027-01-01');
+});
+
+test('the day filter (?dia=MM-DD): exact dates of that day in any year', () => {
+  const list = [mem('v-a', 'video', d(1994, 12, 7)), mem('v-b', 'video', d(1990, 12, 7, true)), mem('v-c', 'video', d(1994, 12)), mem('v-bis', 'video', d(1996, 2, 29)), mem('v-d', 'video', d(2001, 12, 7))];
+  const of = (day) => list.filter(m => R.matches(m, R.normFilters({ day }))).map(m => m.id);
+  expect(of('12-07')).toEqual(['v-a', 'v-d']);
+  expect(of('02-28')).toEqual(['v-bis']);
+  expect(of('02-29')).toEqual(['v-bis']);
+  expect(of('13-01')).toEqual(list.map(m => m.id));   // not a day: no filter
+  expect(R.readQuery('?dia=12-07')).toMatchObject({ day: '12-07' });
+  expect(R.readQuery('?dia=12-32').day).toBe('');
+  expect(R.writeQuery({ day: '12-07', q: 'x' })).toBe('?q=x&dia=12-07');
 });
 
 test('clock and minutes', () => {

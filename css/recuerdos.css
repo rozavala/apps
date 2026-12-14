@@ -350,3 +350,57 @@ a.rc-sug-mem:focus-visible { outline: 3px solid var(--fam-clay); outline-offset:
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
 }
+
+/* ---------- "Dichos y brindis": a stretch of a moment with its words (js/recuerdos.js dichoCard) ---------- */
+.rc-dlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.rc-dicho {
+  position: relative; background: var(--rc-paper); border: 1px solid var(--rc-line); border-left: 6px solid var(--rc-red);
+  border-radius: 14px; padding: 12px 14px 10px; min-width: 0;
+}
+.rc-dicho.k-discurso { border-left-color: #2E5E73; }
+.rc-dicho.k-dicho { border-left-color: #8A6A1F; }
+.rc-dicho.k-poema { border-left-color: #5B4A8B; }
+.rc-dicho.k-cancion { border-left-color: #2C6B41; }
+.rc-dhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 4px; }
+.rc-dbadge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px 2px 6px; border-radius: 99px; background: #F3E2D6; color: var(--rc-rust-dk); font-weight: 800; font-size: .85rem; }
+.rc-dbadge .rc-ico { width: 16px; height: 16px; }
+.rc-dhead .rc-when { color: var(--rc-muted); font-weight: 700; font-size: .9rem; }
+.rc-dtitle { margin: 0 0 4px; font-family: var(--font-display); font-weight: 800; font-size: 1.2rem; line-height: 1.15; color: var(--rc-rust-dk); overflow-wrap: anywhere; }
+.rc-dwho { margin: 2px 0 6px; }
+.rc-dtext {
+  margin: 6px 0 8px; padding: 6px 0 6px 14px; border-left: 3px solid #E7CDB9; white-space: pre-line; overflow-wrap: anywhere;
+  font-size: 1.04rem; line-height: 1.45; color: #3E2E26; font-style: italic;
+}
+.rc-dnote { margin: 0 0 6px; color: var(--rc-muted); font-size: .9rem; font-weight: 700; }
+.rc-dacts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.rc-dacts .fam-btn { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.rc-dacts .fam-btn .rc-ico { fill: currentColor; stroke-width: 1.5; }
+.rc-dacts .rc-plain { background: none; border: 0; padding: 0 2px; font: inherit; font-weight: 800; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.rc-dplay[aria-pressed="true"] { background: var(--rc-rust-dk); }
+.rc-dplayer { margin: 10px 0 2px; }
+.rc-dplayer video { display: block; width: 100%; max-height: 50vh; border-radius: 10px; background: #000; }
+.rc-dhero h1 { overflow-wrap: anywhere; }
+.rc-dsh { display: flex; align-items: center; gap: 8px; margin: 16px 0 10px; font-family: var(--font-display); font-weight: 800; font-size: 1.2rem; color: var(--rc-rust-dk); }
+.rc-dsh small { color: #A08F80; font-family: var(--font-body); font-size: .95rem; }
+.rc-pdichos { margin: 0 0 18px; }
+/* in a moment's sheet: compact, a tap moves the clip there */
+.rc-dichos { margin: 14px 0 0; padding-top: 4px; border-top: 1px dashed var(--rc-line); }
+.rc-dsheet .rc-dicho { padding: 10px 12px 8px; }
+.rc-dsheet .rc-dtitle { font-size: 1.05rem; }
+.rc-dsheet .rc-dtext { font-size: .98rem; }
+.rc-dsaved { display: flex; align-items: center; gap: 6px; color: #2C6B41; font-weight: 800; margin: 10px 0 0; }
+.rc-dform { margin: 12px 0 0; padding: 12px; border: 2px solid var(--rc-line); border-radius: 14px; background: #fff; }
+.rc-dform h4 { margin: 0; font-family: var(--font-display); font-size: 1.15rem; color: var(--rc-rust-dk); }
+.rc-dtimes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 12px; }
+@media (min-width: 520px) { .rc-dtimes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.rc-dtime .rc-lbl { margin-top: 4px; }
+.rc-dtime .fam-btn, .rc-dform [data-act="dtry"] { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.rc-dform [data-act="dtry"] { margin-top: 4px; }
+.rc-dform [data-act="dtry"] .rc-ico { fill: currentColor; stroke-width: 1.5; }
+.rc-dpeople { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.rc-dform .fam-btn.danger { background: #fff; color: var(--red, #B3261E); border: 2px solid #F0CACA; }
+.rc-dform .fam-row .fam-btn { min-height: 48px; }
+/* the hub's "y N más de ese día" leads here: the day, every year */
+.rc-daychip { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 4px 4px 4px 14px; border-radius: 99px; background: #F3E2D6; color: var(--rc-rust-dk); font-weight: 800; width: fit-content; max-width: 100%; }
+.rc-daychip .rc-x { width: 44px; height: 44px; }
+@media (min-width: 760px) { .rc-wrap .rc-dlist { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rc-dsheet.rc-dlist { grid-template-columns: minmax(0, 1fr); } }

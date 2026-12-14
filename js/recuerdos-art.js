@@ -46,7 +46,10 @@
     edit: ico('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
     ask: ico('<path d="M4 5h16v11H9l-5 4z"/><path d="M10 9a2 2 0 113 1.7c-.6.4-1 .8-1 1.5"/><path d="M12 14.3v.1"/>'),
     check: ico('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
-    inbox: ico('<path d="M4 13l2.5-7h11L20 13v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/>')
+    inbox: ico('<path d="M4 13l2.5-7h11L20 13v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/>'),
+    quote: ico('<path d="M5 18c2.5-1 4-3.2 4-6V7H4v5h4"/><path d="M15 18c2.5-1 4-3.2 4-6V7h-5v5h4"/>'),
+    stop: ico('<rect x="7" y="7" width="10" height="10" rx="1"/>'),
+    time: ico('<circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 2"/>')
   };
 
   function logo(px) {

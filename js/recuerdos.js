@@ -47,6 +47,17 @@
        and cover, then the date, place, occasions, who was there and a
        note. The old albumes.html addresses land here (the server sends
        them on; #/nuevo and #/a/<id>/editar are turned into these);
+     - "Dichos y brindis" (?dichos=1, from "Dichos y brindis (N)" at the
+       top): toasts, speeches, sayings, poems and songs, each a stretch of
+       a tape moment's clip with its words (written by an admin). Cards
+       with the kind, title, who, date and the words; "Escuchar" plays
+       just that stretch in the card; "Ver el momento completo" opens the
+       moment. Filters by kind and person (&clase=&quien=). A person's
+       page lists theirs; a video's sheet lists "En este momento" (a tap
+       moves the clip there). Admins: "Agregar dicho" on a video's sheet
+       (the start where the video is), "Editar" and "Borrar";
+     - ?dia=MM-DD (the hub's "y N más de ese día"): the memories of that
+       day in every year, with a chip to take it away;
      - "¿Nos ayudas?" on a sheet: anyone signed in may say who a name
        nobody has confirmed is (searching the tree and the family, or
        typing it), who else was in an album, or leave a short note
@@ -74,7 +85,7 @@
     me: null, list: null, byId: {}, persons: {}, sources: {}, nsug: 0, err: null, loading: true,
     aparte: [],   // the groups of moments set apart there are: [{ id, es, en, n }]
     on: [],       // the ones this person turned on (kept in this browser: E.apartStored)
-    f: { q: '', kind: '', person: '', place: '', tag: '' },
+    f: { q: '', kind: '', person: '', place: '', tag: '', day: '' },
     view: 'list', queue: null, qmsg: null, qbusy: null,
     open: null, fromPage: false, back: null,
     help: null,   // the "¿Nos ayudas?" panel on the open sheet
@@ -87,7 +98,10 @@
     pmsg: null,      // said over the timeline once (an album deleted, restored)
     dicho: null,     // the search by what is said: { key, q, results: [{ id, at }] | null, at: { <id>: [..] }, pending }
     startAt: null,   // a video sheet opened at a time in its clip: { id, t, done }
-    editAfter: null  // an old albumes.html#/a/<id>/editar: open that album's editor when it is here
+    editAfter: null, // an old albumes.html#/a/<id>/editar: open that album's editor when it is here
+    // "Dichos y brindis": the list (GET gives them, each with its moment's date, place and clip),
+    // the view's filters (?dichos=1&clase=<kind>&quien=<key or name>) and an admin's form on a sheet
+    dichos: [], dById: {}, df: { kind: '', who: '' }, dform: null, dmsg: null, songs: null
   };
 
   // ---------------------------------------------------------------
@@ -196,7 +210,7 @@
   // ---------------------------------------------------------------
   // Filters
   // ---------------------------------------------------------------
-  function active() { var f = S.f; return !!(String(f.q).trim() || f.kind || f.person || f.place || f.tag); }
+  function active() { var f = S.f; return !!(String(f.q).trim() || f.kind || f.person || f.place || f.tag || f.day); }
   function personPage() { return isPersonKey(S.f.person); }
   /** The groups set apart shown now: all of them on a person's page, else the ones turned on. */
   function onNow() { return personPage() ? S.aparte.map(function (g) { return g.id; }) : S.on; }
@@ -249,6 +263,11 @@
         kinds.map(function (k) {
           return '<button type="button" class="rc-kind" data-act="kind" data-v="' + k + '" aria-pressed="' + (S.f.kind === k) + '">' + esc(T(KIND_WORDS[k][0], KIND_WORDS[k][1])) + ' <span>' + (fc.kind[k] || 0) + '</span></button>';
         }).join('') + '</div>';
+    }
+    var md = E.parseMd(S.f.day);
+    if (md) {
+      h += '<p class="rc-daychip"><span>' + esc(T('Del ' + md.d + ' de ' + MONTHS[md.m - 1] + ', todos los años', MONTHS_EN[md.m - 1] + ' ' + md.d + ', every year')) + '</span>' +
+        '<button type="button" class="rc-x small" data-act="noday" aria-label="' + esc(T('Quitar el día', 'Remove the day')) + '">' + A.icon.close + '</button></p>';
     }
     h += '<div class="rc-sels">';
     if (fc.person.length || S.f.person) h += personSelect(fc.person, S.f.person);
@@ -371,7 +390,7 @@
     if (!S.dicho || !S.dicho.results || !S.dicho.results.length) return [];
     var shown = {};
     list.forEach(function (m) { shown[m.id] = 1; });
-    var nf = E.normFilters({ q: '', kind: S.f.kind, person: S.f.person, place: S.f.place, tag: S.f.tag });
+    var nf = E.normFilters({ q: '', kind: S.f.kind, person: S.f.person, place: S.f.place, tag: S.f.tag, day: S.f.day });
     var on = onNow();
     return S.dicho.results.map(function (r) { return S.byId[r.id]; }).filter(function (m) { return m && !shown[m.id] && !E.isApart(m, on) && E.matches(m, nf); });
   }
@@ -403,7 +422,7 @@
       '<p>' + esc(T('Los videos de la familia, los álbumes de fotos y las grabaciones, en una sola línea del tiempo: de lo más nuevo a lo más antiguo.', 'The family\'s home videos, photo albums and recordings on one timeline, newest first.')) + '</p>' +
       '<p class="rc-small" id="rc-icount"' + (counts ? '' : ' hidden') + '>' + esc(counts) + '</p>' +
       (S.sources.albumes && AF ? '<p class="rc-add"><a class="rc-plain rc-aladd" href="#' + NEW_ALBUM + '" data-act="aladd">' + A.icon.plus + '<span>' + esc(T('Agregar un álbum', 'Add an album')) + '</span></a></p>' : '') +
-      adminEntry() + '</div></section>';
+      dichosEntry() + adminEntry() + '</div></section>';
   }
   function initials(name) {
     var w = String(name || '?').trim().split(/\s+/).filter(function (x) { return /^[\p{L}]/u.test(x); });
@@ -467,7 +486,8 @@
   }
   function pageHtml() {
     if (S.view === 'queue') return top() + queueHtml();
-    var h = top() + (personPage() ? personHero() : intro());
+    if (S.view === 'dichos') return top() + dichosPage();
+    var h = top() + (personPage() ? personHero() + personDichos() : intro());
     if (!S.list.length) {
       return h + '<section class="fam-sec"><h2 class="fam-h2">' + esc(T('Todavía no hay recuerdos', 'No memories yet')) + '</h2><p class="fam-empty">' +
         esc(T('Aquí van a aparecer los videos de la familia (cuando estén cargados), los álbumes de fotos que agreguen (arriba: «Agregar un álbum») y las grabaciones con fecha de Canciones y poemas.', 'The family\'s videos (once they are loaded), the photo albums you add (above: "Add an album") and the dated recordings of Songs & poems will show here.')) + '</p></section>' + albumAdmin();
@@ -484,7 +504,8 @@
   function renderAll() {
     document.documentElement.lang = lang() === 'en' ? 'en' : 'es';
     var p = isPersonKey(S.f.person) ? S.persons[S.f.person] : null;
-    document.title = p ? p.name + ' · ' + T('Recuerdos', 'Memories') : S.view === 'queue' ? T('Sugerencias · Recuerdos', 'Suggestions · Memories') : T('Recuerdos · Familia', 'Memories · Family');
+    document.title = p ? p.name + ' · ' + T('Recuerdos', 'Memories') : S.view === 'queue' ? T('Sugerencias · Recuerdos', 'Suggestions · Memories')
+      : S.view === 'dichos' ? T('Dichos y brindis · Recuerdos', 'Toasts and sayings · Memories') : T('Recuerdos · Familia', 'Memories · Family');
     if (S.err) {
       root.innerHTML = (S.me ? top() : '') + '<section class="fam-hello"><h1>' + esc(T('No se pudo cargar', 'It could not be loaded')) + '</h1><p>' +
         esc(T('Revisa la conexión y recarga la página.', 'Check the connection and reload the page.')) + '</p><button class="fam-btn" type="button" data-act="reload">' + esc(T('Recargar', 'Reload')) + '</button></section>';
@@ -498,6 +519,7 @@
   }
   // after a filter: the filters and the timeline, not the search box (it keeps its focus)
   function update(focusSel) {
+    if (S.view === 'dichos') { updateDichos(focusSel); return; }
     var f = document.getElementById('rc-filters'), it = document.getElementById('rc-items');
     syncDicho();
     if (f) f.innerHTML = filtersHtml();
@@ -509,6 +531,7 @@
   }
   function queryString() {
     if (S.view === 'queue') return '?sugerencias=1';
+    if (S.view === 'dichos') return '?dichos=1' + (S.df.kind ? '&clase=' + encodeURIComponent(S.df.kind) : '') + (S.df.who ? '&quien=' + encodeURIComponent(S.df.who) : '');
     return E.writeQuery(S.f);
   }
   function writeAddress() {
@@ -517,14 +540,348 @@
   }
   /** Go to a person's page (or back to everyone, key ''): the other filters cleared, a new step in history. */
   function goPerson(key, replace) {
-    S.f = { q: '', kind: '', person: key || '', place: '', tag: '' };
+    S.f = { q: '', kind: '', person: key || '', place: '', tag: '', day: '' };
     S.rename = null;
     S.view = 'list';
+    S.df = { kind: '', who: '' };
+    stopDichos();
     var url = location.pathname + E.writeQuery(S.f);
     if (replace) history.replaceState(history.state, '', url); else history.pushState({ rc: 1 }, '', url);
     renderAll();
     window.scrollTo(0, 0);
     var h = root.querySelector('h1'); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
+  }
+
+  // ---------------------------------------------------------------
+  // "Dichos y brindis": toasts, speeches, sayings, poems and songs, each a stretch of a tape's
+  // moment with its words written out by an admin. A card plays just that stretch in place (the
+  // moment's own clip, from t0, stopped at t1); its moment opens with "Ver el momento completo".
+  // ---------------------------------------------------------------
+  function kindWord(k) { var c = E.DICHO_KINDS[k]; return c ? T(c.es, c.en) : ''; }
+  /** The dichos shown in the view: without those of moments set apart (unless turned on). */
+  function dichosShown() { return S.dichos.filter(function (d) { return !E.isApart(d, S.on); }); }
+  function dichosEntry() {
+    var n = dichosShown().length;
+    if (!n) return '';
+    return '<p class="rc-add"><a class="rc-plain rc-dlink" href="recuerdos.html?dichos=1" data-act="dichos">' + A.icon.quote +
+      '<span>' + esc(T('Dichos y brindis', 'Toasts and sayings') + ' (' + n + ')') + '</span></a></p>';
+  }
+  function goDichos() {
+    S.view = 'dichos'; S.df = { kind: '', who: '' };
+    history.pushState({ rc: 1 }, '', location.pathname + '?dichos=1');
+    renderAll(); window.scrollTo(0, 0);
+    var h = root.querySelector('h1'); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
+  }
+  function span(d) { return Math.max(1, Math.round(d.t1 - d.t0)); }
+  function spanText(d) { var s = span(d); return s < 60 ? s + ' s' : E.clock(s); }
+  /** A dicho's card. o.sheet: inside its own moment's sheet (a time that moves the clip; no link to the moment). */
+  function dichoCard(d, o) {
+    o = o || {};
+    var who = (d.who || []).map(chip).join('');
+    var h = '<li><article class="rc-dicho k-' + esc(d.kind) + '" id="rc-dc-' + esc(d.id) + '" data-did="' + esc(d.id) + '">' +
+      '<p class="rc-dhead"><span class="rc-dbadge">' + A.icon.quote + '<span>' + esc(kindWord(d.kind)) + '</span></span>' +
+      (o.sheet ? '' : '<span class="rc-when">' + esc(whenWhere(d)) + '</span>') + '</p>' +
+      '<h3 class="rc-dtitle">' + esc(d.title) + '</h3>' +
+      (who ? '<p class="rc-people rc-dwho">' + who + '</p>' : '');
+    if (d.text) h += '<blockquote class="rc-dtext">' + esc(d.text) + '</blockquote>';
+    if (d.note) h += '<p class="rc-dnote">' + esc(d.note) + '</p>';
+    h += '<div class="rc-dacts">';
+    if (o.sheet) {
+      h += '<button type="button" class="fam-btn small rc-dgo" data-act="dseek" data-t="' + d.t0 + '" aria-label="' + esc(T('Ver desde ' + E.clock(d.t0), 'Watch from ' + E.clock(d.t0)) + ': ' + d.title) + '">' +
+        A.icon.play + '<span>' + esc(E.clock(d.t0) + ' – ' + E.clock(d.t1)) + '</span></button>';
+    } else {
+      if (localUrl(d.clip)) {
+        h += '<button type="button" class="fam-btn small rc-dplay" data-act="dplay" data-did="' + esc(d.id) + '" aria-pressed="false" aria-label="' + esc(T('Escuchar', 'Listen') + ': ' + d.title) + '">' +
+          A.icon.play + '<span>' + esc(T('Escuchar', 'Listen') + ' · ' + spanText(d)) + '</span></button>';
+      }
+      if (S.byId[d.memory]) h += '<a class="rc-plain rc-open rc-dmom" href="#' + esc(d.memory) + '" data-id="' + esc(d.memory) + '">' + A.icon.video + '<span>' + esc(T('Ver el momento completo', 'See the whole moment')) + '</span></a>';
+    }
+    if (d.song && S.sources.cancionero && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(d.song.id || '')) {
+      h += '<a class="rc-plain rc-dsong" href="cancionero.html#/s/' + encodeURIComponent(d.song.id) + '">' + A.icon.recording + '<span>' + esc(T('Ver en Canciones y poemas', 'See in Songs & poems')) + '</span></a>';
+    }
+    if (isAdmin()) h += '<button type="button" class="rc-plain rc-dedit" data-act="dedit" data-did="' + esc(d.id) + '">' + A.icon.edit + '<span>' + esc(T('Editar', 'Edit')) + '</span></button>';
+    h += '</div>' + (o.sheet ? '' : '<div class="rc-dplayer" hidden></div>');
+    return h + '</article></li>';
+  }
+  function dichosFiltered() { return dichosShown().filter(function (d) { return E.dichoMatches(d, S.df); }); }
+  function dichoFiltersHtml() {
+    var base = dichosShown();
+    var kinds = Object.keys(E.DICHO_KINDS).filter(function (k) { return base.some(function (d) { return d.kind === k; }); });
+    var h = '';
+    if (kinds.length > 1) {
+      var byKind = base.filter(function (d) { return E.dichoMatches(d, { who: S.df.who }); });
+      h += '<div class="rc-kinds" role="group" aria-label="' + esc(T('Qué mostrar', 'What to show')) + '">' +
+        '<button type="button" class="rc-kind" data-act="dkind" data-v="" aria-pressed="' + (!S.df.kind) + '">' + esc(T('Todo', 'All')) + ' <span>' + byKind.length + '</span></button>' +
+        kinds.map(function (k) {
+          var n = byKind.filter(function (d) { return d.kind === k; }).length;
+          return '<button type="button" class="rc-kind" data-act="dkind" data-v="' + k + '" aria-pressed="' + (S.df.kind === k) + '">' + esc(kindWord(k)) + ' <span>' + n + '</span></button>';
+        }).join('') + '</div>';
+    }
+    var people = E.dichoPeople(base.filter(function (d) { return E.dichoMatches(d, { kind: S.df.kind }); }));
+    if (people.length || S.df.who) {
+      var has = people.some(function (p) { return p.key === S.df.who; });
+      h += '<div class="rc-sels"><label class="rc-sel" for="rc-dwho"><span>' + esc(T('Quién lo dice', 'Who says it')) + '</span><select id="rc-dwho" data-act="dwho">' +
+        '<option value="">' + esc(T('Todas las personas', 'Everyone')) + '</option>' +
+        (S.df.who && !has ? '<option value="' + esc(S.df.who) + '" selected>' + esc(((S.persons[S.df.who] || {}).name || S.df.who) + ' (0)') + '</option>' : '') +
+        people.map(function (p) { return '<option value="' + esc(p.key) + '"' + (p.key === S.df.who ? ' selected' : '') + '>' + esc(p.name + ' (' + p.n + ')') + '</option>'; }).join('') +
+        '</select></label></div>';
+    }
+    var n = dichosFiltered().length, all = base.length;
+    h += '<div class="rc-countrow"><p class="rc-count" id="rc-count" role="status">' + esc(n === all ? plural(all, T('dicho', 'saying'), T('dichos', 'sayings')) : T(n + ' de ' + all, n + ' of ' + all)) + '</p>' +
+      (S.df.kind || S.df.who ? '<button type="button" class="fam-btn small ghost" data-act="dclear">' + A.icon.clear + '<span>' + esc(T('Quitar filtros', 'Clear filters')) + '</span></button>' : '') + '</div>';
+    return h;
+  }
+  function dichoItemsHtml() {
+    var list = dichosFiltered();
+    if (!list.length) {
+      return '<p class="fam-empty rc-none">' + esc(dichosShown().length ? T('Ninguno con eso.', 'None matches.')
+        : T('Todavía no hay dichos ni brindis.', 'No toasts or sayings yet.') + (isAdmin() ? ' ' + T('Se agregan desde el momento de un video: «Agregar dicho».', 'They are added from a video\'s moment: “Add a saying”.') : '')) + '</p>';
+    }
+    return '<ul class="rc-dlist">' + list.map(function (d) { return dichoCard(d); }).join('') + '</ul>';
+  }
+  function dichosPage() {
+    var h = '<section class="rc-hero rc-dhero">' + A.logo(76) + '<div><p class="rc-small rc-allback"><a class="rc-plain" href="recuerdos.html" data-act="everyone">' + A.icon.back + '<span>' + esc(T('Recuerdos', 'Memories')) + '</span></a></p>' +
+      '<h1>' + esc(T('Dichos y brindis', 'Toasts and sayings')) + '</h1>' +
+      '<p>' + esc(T('Brindis, discursos, dichos, poemas y canciones de la familia, con sus palabras. Toca «Escuchar» para oír solo ese trozo del video.', 'The family\'s toasts, speeches, sayings, poems and songs, with their words. Tap “Listen” to hear just that part of the video.')) + '</p></div></section>';
+    var apart = S.dichos.some(function (d) { return d.aparte; }) ? apartHtml() : '';
+    return h + apart + '<div id="rc-filters" class="rc-filters">' + dichoFiltersHtml() + '</div><div id="rc-items">' + dichoItemsHtml() + '</div>';
+  }
+  function updateDichos(focusSel) {
+    stopDichos();
+    var f = document.getElementById('rc-filters'), it = document.getElementById('rc-items');
+    if (f) f.innerHTML = dichoFiltersHtml();
+    if (it) it.innerHTML = dichoItemsHtml();
+    writeAddress();
+    if (focusSel) { var el = root.querySelector(focusSel); if (el) el.focus(); }
+  }
+  /** A person's page: what they say (all of them: a person's page shows the moments set apart too). */
+  function personDichos() {
+    var key = S.f.person;
+    var list = S.dichos.filter(function (d) { return E.dichoMatches(d, { who: key }); });
+    if (!list.length) return '';
+    var p = S.persons[key];
+    return '<section class="rc-pdichos" aria-labelledby="rc-pdh"><h2 class="rc-dsh" id="rc-pdh">' + A.icon.quote + '<span>' + esc(T('Sus dichos y brindis', 'Their toasts and sayings')) + '</span><small>' + list.length + '</small></h2>' +
+      (p ? '<p class="rc-sr">' + esc(p.name) + '</p>' : '') +
+      '<ul class="rc-dlist">' + list.map(function (d) { return dichoCard(d); }).join('') + '</ul></section>';
+  }
+  // ---- playing just the stretch, in the card ----
+  function stopDichos() {
+    var vs = root.querySelectorAll('.rc-dplayer video');
+    for (var i = 0; i < vs.length; i++) { try { vs[i].pause(); } catch (e) {} }
+  }
+  function playDicho(btn) {
+    var d = S.dById[btn.getAttribute('data-did')], card = btn.closest('.rc-dicho');
+    if (!d || !card || !localUrl(d.clip)) return;
+    var box = card.querySelector('.rc-dplayer'), v = box && box.querySelector('video');
+    if (v && !v.paused) { v.pause(); return; }
+    // one at a time
+    var others = root.querySelectorAll('.rc-dplayer video');
+    for (var i = 0; i < others.length; i++) if (others[i] !== v) { try { others[i].pause(); } catch (e) {} }
+    var label = function (on) {
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.innerHTML = (on ? A.icon.stop : A.icon.play) + '<span>' + esc(on ? T('Detener', 'Stop') : T('Escuchar', 'Listen') + ' · ' + spanText(d)) + '</span>';
+    };
+    if (!v) {
+      // the moment's clip, only this stretch: a media fragment, and a stop at t1 (a phone may ignore the fragment's end)
+      box.innerHTML = '<video controls playsinline preload="metadata"' + (localUrl(d.cover) ? ' poster="' + esc(d.cover) + '"' : '') +
+        ' src="' + esc(d.clip + '#t=' + d.t0 + ',' + d.t1) + '" aria-label="' + esc(d.title) + '"></video>';
+      v = box.querySelector('video');
+      v.addEventListener('timeupdate', function () { if (v.currentTime >= d.t1 - 0.05) { v.pause(); } });
+      v.addEventListener('play', function () {
+        if (v.currentTime >= d.t1 - 0.25 || v.currentTime < d.t0 - 0.5) { try { v.currentTime = d.t0; } catch (e) {} }
+        label(true); seen('play', d.memory);
+      });
+      v.addEventListener('pause', function () { label(false); });
+      v.addEventListener('ended', function () { label(false); });
+      box.hidden = false;
+    }
+    seek(v, d.t0);
+  }
+  // ---- on a video's sheet: "En este momento", and an admin's form ----
+  function sheetDichos(m) {
+    var list = S.dichos.filter(function (d) { return d.memory === m.id; });
+    var F = S.dform && S.dform.memory === m.id ? S.dform : null;
+    if (!list.length && !isAdmin()) return '';
+    var h = '<section class="rc-dichos" aria-labelledby="rc-dsh">';
+    if (list.length) {
+      h += '<h3 class="rc-dsh" id="rc-dsh">' + A.icon.quote + '<span>' + esc(T('En este momento', 'In this moment')) + '</span><small>' + list.length + '</small></h3>' +
+        '<ul class="rc-dlist rc-dsheet">' + list.map(function (d) { return F && F.id === d.id ? '' : dichoCard(d, { sheet: true }); }).join('') + '</ul>';
+    } else h += '<h3 class="rc-sr" id="rc-dsh">' + esc(T('Dichos y brindis', 'Toasts and sayings')) + '</h3>';
+    if (S.dmsg) h += '<p class="fam-msg rc-dsaved" role="status">' + A.icon.check + '<span>' + esc(S.dmsg) + '</span></p>';
+    if (F) h += dformHtml(m, F);
+    else if (isAdmin()) h += '<div class="rc-adminbox"><button type="button" class="fam-btn small ghost" data-act="dadd">' + A.icon.plus + '<span>' + esc(T('Agregar dicho', 'Add a saying')) + '</span></button></div>';
+    return h + '</section>';
+  }
+  function rerenderDichos(focusSel) {
+    var m = S.byId[S.open], box = sheet && sheet.querySelector('.rc-dichos');
+    if (!m || !box) { renderSheet(); }
+    else box.outerHTML = sheetDichos(m);
+    if (focusSel) { var el = sheet.querySelector(focusSel); if (el) el.focus(); }
+  }
+  /** "1:23", "83", "1:02:03.5" -> seconds; NaN if not a time. */
+  function parseClock(s) {
+    var t = String(s || '').trim().replace(',', '.');
+    if (!/^\d+(?::\d{1,2}){0,2}(?:\.\d+)?$/.test(t)) return NaN;
+    return t.split(':').reduce(function (acc, x) { return acc * 60 + parseFloat(x); }, 0);
+  }
+  function clockTenth(sec) { var s = Math.max(0, Math.round(sec * 10) / 10), whole = Math.floor(s), f = Math.round((s - whole) * 10); return E.clock(whole) + (f ? '.' + f : ''); }
+  function sheetTime() { var v = sheet && sheet.querySelector('.rc-player video'); return v && isFinite(v.currentTime) ? v.currentTime : 0; }
+  // whose words: the moment's people (ticked), anyone already on the dicho, and names typed
+  function dformRows(m, d) {
+    var rows = [], at = {};
+    var add = function (raw, on) {
+      var p = E.personOf(raw), k = p.key || 'n:' + E.fold(p.name);
+      if (!p.name && !p.key) return;
+      if (at[k]) { if (on) at[k].on = true; return; }
+      at[k] = { k: k, key: p.key || null, name: p.name, on: !!on };
+      rows.push(at[k]);
+    };
+    (d ? d.who : []).forEach(function (p) { add(p, true); });
+    (m.people || []).forEach(function (p) { add(p, false); });
+    return rows;
+  }
+  function startDform(m, d) {
+    var len = m.open && typeof m.open.length === 'number' ? m.open.length : null;
+    var t0 = d ? d.t0 : Math.floor(sheetTime() * 10) / 10;
+    var t1 = d ? d.t1 : (len !== null ? Math.min(t0 + 30, len) : t0 + 30);
+    S.dmsg = null;
+    S.dform = {
+      memory: m.id, id: d ? d.id : null, busy: false, err: null,
+      d: { kind: d ? d.kind : 'brindis', title: d ? d.title : '', t0: clockTenth(t0), t1: clockTenth(t1), text: d ? d.text : '', note: d ? d.note || '' : '', song: d && d.song ? d.song.id : '', others: '' },
+      rows: dformRows(m, d)
+    };
+    if (S.sources.cancionero && !S.songs) {
+      S.songs = [];
+      api('GET', '/api/family/cancionero').then(function (r) {
+        S.songs = (Array.isArray(r.songs) ? r.songs : []).filter(function (x) { return x && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(x.id || ''); }).map(function (x) { return { id: x.id, title: String(x.title || x.id) }; });
+        if (S.dform) { var sel = sheet && sheet.querySelector('#rc-df-song'); if (sel) sel.outerHTML = songSelect(S.dform.d.song); }
+      }, function () {});
+    }
+  }
+  function songSelect(cur) {
+    var list = S.songs || [];
+    if (!list.length && !cur) return '<span id="rc-df-song" hidden></span>';
+    return '<label class="rc-lbl" for="rc-df-song-s" id="rc-df-song"><span>' + esc(T('Es una versión de (Canciones y poemas, opcional)', 'A rendition of (Songs & poems, optional)')) + '</span>' +
+      '<select id="rc-df-song-s" class="fam-input" data-df="song"><option value="">' + esc(T('(ninguna)', '(none)')) + '</option>' +
+      (cur && !list.some(function (x) { return x.id === cur; }) ? '<option value="' + esc(cur) + '" selected>' + esc(cur) + '</option>' : '') +
+      list.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === cur ? ' selected' : '') + '>' + esc(x.title) + '</option>'; }).join('') + '</select></label>';
+  }
+  function dformHtml(m, F) {
+    var D = F.d;
+    var kinds = Object.keys(E.DICHO_KINDS).map(function (k) { return '<option value="' + k + '"' + (D.kind === k ? ' selected' : '') + '>' + esc(kindWord(k)) + '</option>'; }).join('');
+    var len = m.open && typeof m.open.length === 'number' ? m.open.length : null;
+    var h = '<form class="rc-dform" novalidate aria-labelledby="rc-dfh"><h4 id="rc-dfh">' + esc(F.id ? T('Editar el dicho', 'Edit the saying') : T('Agregar dicho', 'Add a saying')) + '</h4>' +
+      '<label class="rc-lbl" for="rc-df-kind">' + esc(T('Qué es', 'What it is')) + '</label>' +
+      '<select id="rc-df-kind" class="fam-input" data-df="kind">' + kinds + '</select>' +
+      '<label class="rc-lbl" for="rc-df-title">' + esc(T('Título', 'Title')) + '</label>' +
+      '<input id="rc-df-title" class="fam-input" data-df="title" maxlength="80" value="' + esc(D.title) + '" autocomplete="off" placeholder="' + esc(T('Por ejemplo: El brindis del Tata', 'For example: Grandpa\'s toast')) + '">' +
+      '<fieldset class="rc-efs"><legend>' + esc(T('Dónde está en el video', 'Where it is in the video')) + (len !== null ? ' <small>(0:00 – ' + esc(E.clock(len)) + ')</small>' : '') + '</legend><div class="rc-dtimes">' +
+      ['t0', 't1'].map(function (w) {
+        return '<div class="rc-dtime"><label class="rc-lbl" for="rc-df-' + w + '">' + esc(w === 't0' ? T('Empieza', 'Starts') : T('Termina', 'Ends')) + '</label>' +
+          '<div class="rc-hrow"><input id="rc-df-' + w + '" class="fam-input" data-df="' + w + '" inputmode="decimal" value="' + esc(D[w]) + '" autocomplete="off">' +
+          '<button type="button" class="fam-btn small ghost" data-act="dnow" data-w="' + w + '" aria-label="' + esc((w === 't0' ? T('Empieza', 'Starts') : T('Termina', 'Ends')) + ': ' + T('ahora', 'now')) + '">' + A.icon.time + '<span>' + esc(T('Ahora', 'Now')) + '</span></button></div></div>';
+      }).join('') + '</div><p class="fam-note">' + esc(T('Minutos y segundos del video de este momento (1:23). «Ahora» toma donde está el video.', 'Minutes and seconds into this moment\'s video (1:23). “Now” takes where the video is.')) + '</p>' +
+      '<button type="button" class="fam-btn small ghost" data-act="dtry">' + A.icon.play + '<span>' + esc(T('Probar el trozo', 'Try the stretch')) + '</span></button></fieldset>' +
+      '<label class="rc-lbl" for="rc-df-text">' + esc(T('Las palabras', 'The words')) + '</label>' +
+      '<textarea id="rc-df-text" class="fam-input rc-ta" data-df="text" maxlength="1500" rows="6">' + esc(D.text) + '</textarea>' +
+      '<p class="fam-note" id="rc-df-count">' + esc(T(D.text.length + ' de 1500', D.text.length + ' of 1500')) + '</p>' +
+      '<fieldset class="rc-efs"><legend>' + esc(T('Quién lo dice', 'Who says it')) + '</legend>' +
+      (F.rows.length ? '<div class="rc-dpeople">' + F.rows.map(function (r, i) {
+        return '<label class="rc-echk"><input type="checkbox" data-df="who" data-i="' + i + '"' + (r.on ? ' checked' : '') + '> <span>' + esc(r.name) + '</span></label>';
+      }).join('') + '</div>' : '') +
+      '<label class="rc-lbl" for="rc-df-others">' + esc(T('Otros nombres, separados por comas', 'Other names, separated by commas')) + '</label>' +
+      '<input id="rc-df-others" class="fam-input" data-df="others" value="' + esc(D.others) + '" autocomplete="off"></fieldset>' +
+      '<label class="rc-lbl" for="rc-df-note">' + esc(T('Nota (opcional)', 'Note (optional)')) + '</label>' +
+      '<input id="rc-df-note" class="fam-input" data-df="note" maxlength="300" value="' + esc(D.note) + '" autocomplete="off">' +
+      songSelect(D.song) +
+      (F.err ? '<p class="fam-msg err" role="alert">' + esc(F.err) + '</p>' : '') +
+      '<div class="fam-row rc-esave"><button type="button" class="fam-btn" data-act="dsave"' + (F.busy ? ' disabled' : '') + '>' + esc(F.busy ? T('Guardando…', 'Saving…') : T('Guardar', 'Save')) + '</button>' +
+      '<button type="button" class="fam-btn ghost" data-act="dcancel">' + esc(T('Cancelar', 'Cancel')) + '</button>' +
+      (F.id ? '<button type="button" class="fam-btn ghost danger" data-act="ddel"' + (F.busy ? ' disabled' : '') + '>' + esc(T('Borrar', 'Delete')) + '</button>' : '') + '</div>' +
+      '<p class="fam-note">' + esc(T('Se guarda en dichos.json; antes se guarda una copia del archivo anterior.', 'Saved in dichos.json; a copy of the file before is kept first.')) + '</p></form>';
+    return h;
+  }
+  function dformField(t, f) {
+    var F = S.dform, D = F.d;
+    if (f === 'who') { var r = F.rows[+t.getAttribute('data-i')]; if (r) r.on = t.checked; return; }
+    D[f] = t.value;
+    if (f === 'text') { var c = sheet.querySelector('#rc-df-count'); if (c) c.textContent = T(t.value.length + ' de 1500', t.value.length + ' of 1500'); }
+  }
+  /** Read what is typed now (the inputs keep it, but a rerender reads S.dform). */
+  function dformBody(m) {
+    var F = S.dform, D = F.d;
+    var t0 = parseClock(D.t0), t1 = parseClock(D.t1);
+    if (!(t0 >= 0)) return { err: T('«Empieza» no es una hora del video (por ejemplo 1:23).', '“Starts” is not a time in the video (for example 1:23).') };
+    if (!(t1 > t0)) return { err: T('«Termina» tiene que ser después de «Empieza».', '“Ends” must be after “Starts”.') };
+    if (!String(D.title || '').trim()) return { err: T('Falta el título.', 'The title is missing.') };
+    var who = F.rows.filter(function (r) { return r.on; }).map(function (r) { var ref = r.key ? refOf(r.key) : null; return ref ? Object.assign({ name: r.name }, ref) : r.name; });
+    String(D.others || '').split(',').forEach(function (x) { x = x.replace(/\s+/g, ' ').trim(); if (x) who.push(x.slice(0, 60)); });
+    return { body: { seg: m.id.slice(2), t0: Math.round(t0 * 10) / 10, t1: Math.round(t1 * 10) / 10, kind: D.kind, title: D.title, text: D.text, who: who, note: D.note, song: D.song || null } };
+  }
+  function dformDone(text) {
+    var keep = S.open;
+    api('GET', BASE).then(function (r) {
+      take(r);
+      S.dform = null; S.dmsg = text;
+      root.innerHTML = pageHtml();
+      S.open = keep;
+      rerenderDichos();
+      var f = sheet && sheet.querySelector('.rc-dsaved'); if (f) f.scrollIntoView({ block: 'center' });
+      var b = sheet && sheet.querySelector('[data-act="dadd"]'); if (b) b.focus({ preventScroll: true });
+    }, function () { S.dform = null; S.dmsg = text; rerenderDichos(); });
+  }
+  function dformClick(a, el, m) {
+    if (a === 'dadd' && isAdmin() && m.kind === 'video') { startDform(m, null); rerenderDichos('#rc-df-kind'); return true; }
+    if (a === 'dedit') { editDicho(el.getAttribute('data-did')); return true; }
+    var F = S.dform;
+    if (!F || F.memory !== m.id) return false;
+    if (a === 'dcancel') { S.dform = null; rerenderDichos('[data-act="dadd"]'); return true; }
+    if (a === 'dnow') {
+      var w = el.getAttribute('data-w'), i = sheet.querySelector('#rc-df-' + w);
+      F.d[w] = clockTenth(sheetTime());
+      if (i) i.value = F.d[w];
+      return true;
+    }
+    if (a === 'dtry') {
+      var t0 = parseClock(F.d.t0), t1 = parseClock(F.d.t1), v = sheet.querySelector('.rc-player video');
+      if (!v || !(t0 >= 0) || !(t1 > t0)) return true;
+      var stop = function () { if (v.currentTime >= t1) { v.pause(); v.removeEventListener('timeupdate', stop); } };
+      v.addEventListener('timeupdate', stop);
+      seek(v, t0);
+      return true;
+    }
+    if (a === 'dsave' || a === 'ddel') {
+      if (F.busy) return true;
+      var del = a === 'ddel';
+      if (del && !window.confirm(T('¿Borrar este dicho? Se guarda una copia del archivo antes.', 'Delete this saying? A copy of the file is kept first.'))) return true;
+      var b = del ? null : dformBody(m);
+      if (b && b.err) { F.err = b.err; rerenderDichos('.rc-dform .fam-msg.err'); return true; }
+      F.busy = true; F.err = null; rerenderDichos();
+      var req = del ? api('DELETE', BASE + '/dichos/' + encodeURIComponent(F.id))
+        : F.id ? api('PUT', BASE + '/dichos/' + encodeURIComponent(F.id), b.body) : api('POST', BASE + '/dichos', b.body);
+      req.then(function () { dformDone(del ? T('Borrado.', 'Deleted.') : T('Guardado.', 'Saved.')); }, function (e) {
+        F.busy = false; F.err = T('No se pudo guardar: ', 'It could not be saved: ') + (e && e.message || '');
+        rerenderDichos('.rc-dform .fam-msg.err');
+      });
+      return true;
+    }
+    return false;
+  }
+  /** "Editar" on a dicho's card: its moment's sheet with the form, the clip at its start. */
+  function editDicho(did) {
+    var d = S.dById[did], m = d && S.byId[d.memory];
+    if (!d || !m || !isAdmin()) return;
+    stopDichos();
+    if (S.open !== m.id) {
+      S.back = null; S.fromPage = true;
+      S.startAt = { id: m.id, t: d.t0, done: true };
+      history.pushState({ rc: 1 }, '', location.pathname + location.search + '#' + m.id);
+      show(m.id);
+      var v = sheet.querySelector('.rc-player video');
+      if (v) { var go = function () { try { v.currentTime = d.t0; } catch (e) {} }; if (v.readyState >= 1) go(); else v.addEventListener('loadedmetadata', go, { once: true }); }
+    }
+    startDform(m, d);
+    rerenderDichos('#rc-df-title');
   }
 
   // ---------------------------------------------------------------
@@ -735,6 +1092,7 @@
     if (m.summary && m.kind !== 'video' && m.summary !== m.lead) h += '<p class="rc-stext">' + esc(m.summary) + '</p>';
     if ((m.people || []).length) h += '<p class="rc-people rc-speople">' + A.icon.people + m.people.map(chip).join('') + '</p>';
     if ((m.tags || []).length) h += '<p class="rc-tags">' + m.tags.map(function (t) { return '<span class="rc-tag">' + esc(t) + '</span>'; }).join('') + '</p>';
+    if (m.kind === 'video') h += sheetDichos(m);
     if (m.kind === 'video') {
       if (o.prev || o.next) {
         h += '<div class="rc-nav">' +
@@ -815,7 +1173,7 @@
   /** Open a memory. step: a move to the moment before or after (the address is replaced, not added to). */
   function show(id, step) {
     if (!S.byId[id]) return;
-    if (S.open !== id || S.adding) { S.help = null; S.edit = null; if (aform) aform.stop(); }
+    if (S.open !== id || S.adding) { S.help = null; S.edit = null; S.dform = null; S.dmsg = null; if (aform) aform.stop(); }
     if (S.startAt && S.startAt.id !== id) S.startAt = null;
     S.adding = false;
     S.open = id;
@@ -845,7 +1203,8 @@
   function hide() {
     var d = sheet;
     var wasAdding = S.adding;
-    S.open = null; S.help = null; S.edit = null; S.adding = false; S.amsg = null; S.startAt = null;
+    S.open = null; S.help = null; S.edit = null; S.adding = false; S.amsg = null; S.startAt = null; S.dform = null; S.dmsg = null;
+    stopDichos();
     if (aform) aform.stop();
     if (!d) return;
     var v = d.querySelector('video');
@@ -956,6 +1315,8 @@
     }
     var f = t.getAttribute('data-f');
     if (f && S.edit) editField(t, f, ev.type);
+    var dfl = t.getAttribute('data-df');
+    if (dfl && S.dform) dformField(t, dfl);
   }
   function sheetClick(ev) {
     if (ev.target === sheet) { close(); return; }   // the backdrop
@@ -976,8 +1337,9 @@
     var a = el.getAttribute('data-act'), m = S.byId[S.open];
     if (a === 'close') { close(); return; }
     if (a === 'go') { var id = el.getAttribute('data-id'); if (S.byId[id]) show(id, true); return; }
-    if (a === 'dseek') { var sv = sheet.querySelector('video'), stt = +el.getAttribute('data-t'); if (sv && stt >= 0) seek(sv, stt); return; }
+    if (a === 'dseek') { var sv = sheet.querySelector('.rc-player video'), stt = +el.getAttribute('data-t'); if (sv && stt >= 0) seek(sv, stt); return; }
     if (!m) return;
+    if (dformClick(a, el, m)) return;
     if (a === 'who') { S.help = { id: m.id, mode: 'who', name: el.getAttribute('data-name') || '', key: el.getAttribute('data-key') || null, q: el.getAttribute('data-name') || '' }; rerenderHelp('#rc-hfind'); if (S.help.q) find(S.help, helpResults); return; }
     if (a === 'whoalbum') { S.help = { id: m.id, mode: 'album', q: '' }; rerenderHelp('#rc-hfind'); return; }
     if (a === 'note') { S.help = { id: m.id, mode: 'note', text: '' }; rerenderHelp('#rc-hnote'); return; }
@@ -1254,6 +1616,10 @@
       show(did);
       return;
     }
+    if (a === 'dichos') { if (!plain) return; ev.preventDefault(); goDichos(); return; }
+    if (a === 'dplay') { playDicho(el); return; }
+    if (a === 'dkind') { S.df.kind = v || ''; update('[data-act="dkind"][data-v="' + (v || '') + '"]'); return; }
+    if (a === 'dedit') { editDicho(el.getAttribute('data-did')); return; }
     if (a === 'lang') return setLang(el.getAttribute('data-lang'));
     if (a === 'reload') return location.reload();
     if (a === 'everyone') { if (!plain) return; ev.preventDefault(); goPerson(''); return; }
@@ -1272,9 +1638,11 @@
     if (a === 'sdismiss') return act(el.getAttribute('data-sid'), 'dismiss');
     if (a === 'snote') return act(el.getAttribute('data-sid'), 'note');
     if (a === 'kind') { S.f.kind = v || ''; update('[data-act="kind"][data-v="' + (v || '') + '"]'); return; }
+    if (a === 'noday') { S.f.day = ''; update('#rc-q'); return; }
+    if (a === 'dclear') { S.df = { kind: '', who: '' }; update('[data-act="dkind"][data-v=""]'); return; }
     if (a === 'clear') {
       var wasPerson = isPersonKey(S.f.person);
-      S.f = { q: '', kind: '', person: '', place: '', tag: '' };
+      S.f = { q: '', kind: '', person: '', place: '', tag: '', day: '' };
       if (wasPerson) { renderAll(); writeAddress(); var q0 = document.getElementById('rc-q'); if (q0) q0.focus(); return; }
       var q = document.getElementById('rc-q'); if (q) q.value = '';
       update('#rc-q'); return;
@@ -1304,6 +1672,7 @@
       return;
     }
     if (a === 'place' || a === 'tag') { S.f[a] = t.value; update('#rc-' + a); return; }
+    if (a === 'dwho') { S.df.who = t.value; update('#rc-dwho'); return; }
     if (a === 'aparte') {
       var g = t.getAttribute('data-g');
       if (!E.isGroup(g)) return;
@@ -1332,16 +1701,27 @@
   // Back and Forward: the address's filters and view, then its # (a memory, or none)
   function fromAddress() {
     var f = E.readQuery(location.search), view = readView();
-    var same = view === S.view && ['q', 'kind', 'person', 'place', 'tag'].every(function (k) { return String(f[k] || '') === String(S.f[k] || ''); });
+    var df = readDf();
+    var same = view === S.view && ['q', 'kind', 'person', 'place', 'tag', 'day'].every(function (k) { return String(f[k] || '') === String(S.f[k] || ''); }) &&
+      df.kind === S.df.kind && df.who === S.df.who;
     if (!same && S.list) {
-      S.f = f; S.view = view;
+      S.f = f; S.view = view; S.df = df;
       if (S.open || S.adding) hide();
       renderAll();
       if (view === 'queue') loadQueue();
     }
     fromHash();
   }
-  function readView() { return isAdmin() && /[?&]sugerencias=1(?:&|$)/.test(location.search) ? 'queue' : 'list'; }
+  function readView() {
+    if (isAdmin() && /[?&]sugerencias=1(?:&|$)/.test(location.search)) return 'queue';
+    return /[?&]dichos=1(?:&|$)/.test(location.search) ? 'dichos' : 'list';
+  }
+  /** The dichos view's filters from the address: ?clase=<kind>&quien=<a person's key or a name>. */
+  function readDf() {
+    var p = new URLSearchParams(location.search.replace(/^\?/, ''));
+    var k = p.get('clase') || '';
+    return { kind: Object.prototype.hasOwnProperty.call(E.DICHO_KINDS, k) ? k : '', who: (p.get('quien') || '').slice(0, 80) };
+  }
   window.addEventListener('popstate', fromAddress);
   window.addEventListener('hashchange', fromHash);
 
@@ -1354,6 +1734,12 @@
     S.aparte = (Array.isArray(d.aparte) ? d.aparte : []).filter(function (g) { return g && E.isGroup(g.id) && typeof g.n === 'number' && g.n > 0; })
       .map(function (g) { var c = E.APARTE[g.id]; return { id: g.id, es: c.es, en: c.en, n: Math.floor(g.n) }; });
     if (typeof d.suggestions === 'number') S.nsug = d.suggestions;
+    S.dichos = (Array.isArray(d.dichos) ? d.dichos : []).filter(function (x) {
+      return x && /^[a-z0-9-]{1,40}$/.test(x.id || '') && E.MEMORY_ID.test(x.memory || '') && Object.prototype.hasOwnProperty.call(E.DICHO_KINDS, x.kind) &&
+        typeof x.t0 === 'number' && typeof x.t1 === 'number' && x.t1 > x.t0;
+    });
+    S.dById = {};
+    S.dichos.forEach(function (x) { S.dById[x.id] = x; });
   }
   function load() {
     oldAlbumAddress();
@@ -1507,6 +1893,7 @@
   try { S.on = E.apartStored(window.localStorage, me.id); } catch (e) { S.on = []; }
   S.f = E.readQuery(location.search);
   S.view = readView();
+  S.df = readDf();
   renderAll();
   load();
 })();
