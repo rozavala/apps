@@ -8,9 +8,10 @@
    Canciones y poemas (vps/family-songs.js). This puts them on one
    timeline, by event, newest first.
 
-   It reads, and writes only three things (see "Suggestions" and "The
+   It reads, and writes only four things (see "Suggestions" and "The
    admin's edits" below): the family's suggestions, an admin's edit of a
-   tape's moment (or a suggestion an admin approves), and an album's
+   tape's moment (or a suggestion an admin approves), an admin's dichos
+   (dichos.json), and an album's
    "quiénes estaban" through Álbumes' own store when an admin approves
    someone there.
 
@@ -87,13 +88,35 @@
    Set apart: a moment with aparte: "<group>" (a group of the catalog in
    js/recuerdos-engine.js, APARTE; today "viajes-papas", the parents'
    trips on their own) is left out of the hub's "Un día como hoy" (GET
-   today) and of "¿Dónde se dice…?" (GET dicho) unless the request turns
+   today; and so are the dichos of such a moment on the page) and of "¿Dónde se dice…?" (GET dicho) unless the request turns
    its group on (?aparte=viajes-papas; several: comma-separated), and the
    page leaves it out of the timeline, its filters and its search the same
    way (the switch "Incluir viajes de los papás"). The list (GET) still
    gives every memory, with its aparte, and which groups there are with
    how many: a person's page and a link to a moment show them always. An
    unknown group is logged and ignored (the moment is like any other).
+
+   "Un día como hoy" (GET today?date=YYYY-MM-DD, the viewer's own day; else
+   Santiago's): an exact date on that day and month in an earlier year,
+   else the nearest within 3 days, else none (js/recuerdos-engine.js
+   pickToday).
+
+   "Dichos y brindis": toasts, speeches, sayings, poems and songs, each a
+   stretch [t0, t1] (seconds into a tape moment's clip) with its words, in
+   one file read again when it changes (no restart):
+
+     DATA_DIR/_recuerdos/dichos.json
+       { "v": 1, "dichos": [{ "id": "brindis-1", "seg": "cinta-04-03", "t0": 65, "t1": 92.5,
+           "kind": "brindis" | "discurso" | "dicho" | "poema" | "cancion",
+           "title": "…" (1-80), "text": "…" (up to 1500, line breaks kept),
+           "who": [ as a moment's people ], "note": "…", "song": "<song id>" (optional),
+           "addedBy", "addedAt", "updatedBy", "updatedAt" }] }
+
+   normalizeDichos(data) checks a file (exported: check one before loading
+   it by hand). A dicho of a moment not there is hidden; it takes its
+   moment's date, place, clip and aparte. The list (GET) gives them to
+   everyone; admins add, change and delete one (POST dichos, PUT / DELETE
+   dichos/<id>), written as people.json is (history/_dichos/).
 
    "¿Dónde se dice…?" (GET dicho?q=): a moment found by what is said in
    it, from the tapes' transcripts (DATA_DIR/_recuerdos/transcripts/<tape
@@ -129,15 +152,24 @@ const TREE_REF = /^I\d{1,7}$/;                  // a person in the family tree (
 const MEMBER_ID = /^p[a-f0-9]{12}$/;             // a roster id (vps/family-site.js)
 const SUGGESTION_ID = /^[a-f0-9]{16}$/;
 const SUGGESTION_KINDS = ['person', 'album', 'note'];
+const DICHO_ID = /^[a-z0-9-]{1,40}$/;            // a dicho's id (dichos.json; new ones: d-<8 hex>)
+const DICHO_KINDS = Object.keys(R.DICHO_KINDS);  // brindis, discurso, dicho, poema, cancion
 const MIN_YEAR = 1850;
 const LIMITS = {
   tapes: 500, segments: 1000, title: 100, collection: 100, place: 80, summary: 3000, label: 60, people: 40, person: 60, tags: 12, tag: 30, seconds: 100 * 3600,
-  note: 300, perDay: 30, open: 2000, history: 30, find: 12, names: 5000
+  note: 300, perDay: 30, open: 2000, history: 30, find: 12, names: 5000,
+  dichos: 500, dichoTitle: 80, dichoText: 1500, dichoNote: 300, dichoWho: 20, dichoSpan: 1800
 };
 const TYPES = { mp4: 'video/mp4', jpg: 'image/jpeg' };
 
 function cleanText(v, max) {
   return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+/** Text of several lines (a dicho's words): line breaks kept (at most two empty lines in a row), each line's spaces tidied. */
+function cleanBlock(v, max) {
+  return String(v == null ? '' : v).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029]/g, ' ')
+    .split('\n').map(l => l.replace(/\s+/g, ' ').trim()).join('\n')
+    .replace(/\n{4,}/g, '\n\n\n').replace(/^\n+|\n+$/g, '').slice(0, max);
 }
 function isPlainObject(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
 function str(v) { return typeof v === 'string'; }
@@ -218,6 +250,103 @@ function rawPerson(p) {
   const o = { name: p.name };
   if (p.tree) o.tree = p.tree; else o.member = p.member;
   if (p.unsure) o.unsure = true;
+  return o;
+}
+
+// ---------------------------------------------------------------
+// "Dichos y brindis": DATA_DIR/_recuerdos/dichos.json
+// ---------------------------------------------------------------
+/**
+ * One dicho as a file has it, checked. strict (an admin's edit): a limit passed is an error;
+ * else (reading the file) a title or text too long is cut, and said. Returns
+ * { dicho: { id, seg, t0, t1, kind, title, text, who, note, song, addedBy, addedAt, updatedBy, updatedAt }, problems }
+ * or { error } (nothing kept).
+ */
+function checkDicho(e, strict) {
+  const problems = [];
+  if (!isPlainObject(e)) return { error: 'not an object' };
+  if (!str(e.id) || !DICHO_ID.test(e.id)) return { error: 'a bad id (1-40 of a-z, 0-9, -)' };
+  if (!str(e.seg) || !SEG_ID.test(e.seg)) return { error: 'a bad seg (a tape moment\'s id)' };
+  const t0 = seconds(e.t0), t1 = seconds(e.t1);
+  if (t0 === null) return { error: 't0 is not seconds in the clip' };
+  if (t1 === null || t1 <= t0) return { error: 't1 is not after t0' };
+  if (t1 - t0 > LIMITS.dichoSpan) return { error: 'longer than ' + LIMITS.dichoSpan / 60 + ' minutes' };
+  if (!DICHO_KINDS.includes(e.kind)) return { error: 'kind is ' + DICHO_KINDS.join(', ') };
+  if (e.title !== undefined && e.title !== null && !str(e.title)) return { error: 'the title is text' };
+  let title = cleanText(e.title, 1000);
+  if (!title) return { error: 'no title' };
+  if (title.length > LIMITS.dichoTitle) {
+    if (strict) return { error: 'the title is at most ' + LIMITS.dichoTitle + ' characters' };
+    title = title.slice(0, LIMITS.dichoTitle).trim(); problems.push('its title is cut at ' + LIMITS.dichoTitle + ' characters');
+  }
+  if (e.text !== undefined && e.text !== null && !str(e.text)) return { error: 'the text is text' };
+  let text = cleanBlock(e.text, 20000);
+  if (text.length > LIMITS.dichoText) {
+    if (strict) return { error: 'the words are at most ' + LIMITS.dichoText + ' characters' };
+    text = text.slice(0, LIMITS.dichoText).trim(); problems.push('its text is cut at ' + LIMITS.dichoText + ' characters');
+  }
+  if (e.note !== undefined && e.note !== null && !str(e.note)) return { error: 'the note is text' };
+  let note = cleanText(e.note, 1000);
+  if (note.length > LIMITS.dichoNote) {
+    if (strict) return { error: 'the note is at most ' + LIMITS.dichoNote + ' characters' };
+    note = note.slice(0, LIMITS.dichoNote).trim(); problems.push('its note is cut at ' + LIMITS.dichoNote + ' characters');
+  }
+  if (e.who !== undefined && e.who !== null && !Array.isArray(e.who)) return { error: 'who is a list' };
+  const whoIn = Array.isArray(e.who) ? e.who : [];
+  if (strict && whoIn.length > LIMITS.dichoWho) return { error: 'at most ' + LIMITS.dichoWho + ' people' };
+  const who = [], seen = new Set();
+  for (const p of whoIn) {
+    if (who.length >= LIMITS.dichoWho) { problems.push('more than ' + LIMITS.dichoWho + ' people; the rest left out'); break; }
+    if (strict && ((str(p) && p.length > LIMITS.person + 20) || (isPlainObject(p) && str(p.name) && p.name.length > LIMITS.person + 20))) return { error: 'a name is at most ' + LIMITS.person + ' characters' };
+    const c = checkPerson(p);
+    if (c.problem) { if (strict) return { error: c.problem }; problems.push(c.problem); }
+    if (!c.person || seen.has(slotOf(c.person))) continue;
+    seen.add(slotOf(c.person)); who.push(c.person);
+  }
+  let song = null;
+  if (e.song !== undefined && e.song !== null && e.song !== '') {
+    if (str(e.song) && SONG_ID.test(e.song)) song = e.song;
+    else if (strict) return { error: 'a bad song id' };
+    else problems.push('a bad song id; left out');
+  }
+  const when = (v) => str(v) && v.length <= 40 && !isNaN(Date.parse(v)) ? v : '';
+  const by = (v) => str(v) && MEMBER_ID.test(v) ? v : null;
+  return {
+    dicho: { id: e.id, seg: e.seg, t0, t1, kind: e.kind, title, text, who, note, song, addedBy: by(e.addedBy), addedAt: when(e.addedAt), updatedBy: by(e.updatedBy), updatedAt: when(e.updatedAt) },
+    problems
+  };
+}
+/**
+ * dichos.json, checked (exported: check a file before loading it by hand):
+ *   normalizeDichos(data) -> { dichos: [checked dichos, in the file's order], problems: [text] }
+ * Never throws. A bad entry is left out (its problem said), an id used twice keeps the first,
+ * and only the first LIMITS.dichos are read. Whether each moment (seg) is still there is
+ * checked on every request, not here (a dicho of a moment not there is hidden).
+ */
+function normalizeDichos(d) {
+  const dichos = [], problems = [];
+  if (!isPlainObject(d)) return { dichos, problems: ['not a JSON object'] };
+  if (d.v !== undefined && d.v !== 1) return { dichos, problems: ['format v' + cleanText(d.v, 10) + ' is not read (v 1 is)'] };
+  if (!Array.isArray(d.dichos)) return { dichos, problems: ['no dichos list'] };
+  const ids = new Set();
+  d.dichos.forEach((e, i) => {
+    const where = 'dicho ' + (i + 1) + (isPlainObject(e) && str(e.id) ? ' (' + cleanText(e.id, 50) + ')' : '');
+    if (dichos.length >= LIMITS.dichos) { if (dichos.length === LIMITS.dichos && i === LIMITS.dichos) problems.push('more than ' + LIMITS.dichos + ' dichos; the rest left out'); return; }
+    const c = checkDicho(e, false);
+    if (c.error) { problems.push(where + ': ' + c.error + '; left out'); return; }
+    if (ids.has(c.dicho.id)) { problems.push(where + ': its id is used twice; left out'); return; }
+    for (const p of c.problems) problems.push(where + ': ' + p);
+    ids.add(c.dicho.id);
+    dichos.push(c.dicho);
+  });
+  return { dichos, problems };
+}
+/** A checked dicho back as the file writes it. */
+function rawDicho(x) {
+  const o = { id: x.id, seg: x.seg, t0: x.t0, t1: x.t1, kind: x.kind, title: x.title, text: x.text, who: x.who.map(rawPerson) };
+  if (x.note) o.note = x.note;
+  if (x.song) o.song = x.song;
+  for (const k of ['addedBy', 'addedAt', 'updatedBy', 'updatedAt']) if (x[k]) o[k] = x[k];
   return o;
 }
 
@@ -455,13 +584,41 @@ function buildAll(input) {
       });
     }
   }
+  const memories = R.sortMemories(out);
+  const dichos = buildDichos(input.dichos || [], memories, ctx, input.songTitles || new Map(), input.say);
   const persons = {};
   for (const [k, v] of ctx.persons) {
     persons[k] = { name: v.name, full: v.full, by: v.by, dy: v.dy, tree: v.tree, member: v.member };
     if (v.nick) persons[k].nick = true;
     if (v.named) persons[k].named = v.named;
   }
-  return { memories: R.sortMemories(out), persons };
+  return { memories, persons, dichos };
+}
+/**
+ * The dichos as the page shows them: those of a tape moment that is there (any other is hidden,
+ * said once), by their moment's place on the timeline, then their time. Each inherits its
+ * moment's date, place, clip, picture and aparte; its end is cut to the clip's length, and one
+ * that starts after the clip's end is hidden. song: a song's { id, title } while it is there.
+ */
+function buildDichos(list, memories, ctx, songTitles, say) {
+  const at = new Map();
+  memories.forEach((m, i) => { if (m.kind === 'video') at.set(m.id, i); });
+  const out = [];
+  for (const d of list) {
+    const mid = 'v-' + d.seg, i = at.get(mid);
+    if (i === undefined) { if (say) say('dichos.json: ' + d.id + ': moment ' + d.seg + ' is not there; hidden'); continue; }
+    const m = memories[i], len = m.open.length;
+    if (len !== null && d.t0 >= len) { if (say) say('dichos.json: ' + d.id + ': it starts after its moment\'s clip ends; hidden'); continue; }
+    const v = {
+      id: d.id, memory: mid, t0: d.t0, t1: len !== null ? Math.min(d.t1, len) : d.t1, kind: d.kind, title: d.title, text: d.text,
+      who: ctx.people(d.who, 'dichos.json: ' + d.id), note: d.note,
+      date: m.date, place: m.place, moment: m.title, cover: m.cover, clip: m.open.clip
+    };
+    if (m.aparte) v.aparte = m.aparte;
+    if (d.song && songTitles.has(d.song)) v.song = { id: d.song, title: songTitles.get(d.song) };
+    out.push({ v, i });
+  }
+  return out.sort((a, b) => a.i - b.i || a.v.t0 - b.v.t0).map(x => x.v);
 }
 /** The memories alone, newest first (see buildAll). */
 function buildMemories(input) { return buildAll(input).memories; }
@@ -613,6 +770,31 @@ function namesStore(dataDir, say) {
   return { get, set, file, histDir };
 }
 
+/** dichos.json: get() the checked dichos (read again when the file changes), raw(), write(data). */
+function dichosStore(dataDir, say) {
+  const file = path.join(dataDir, '_recuerdos', 'dichos.json');
+  const histDir = path.join(dataDir, '_recuerdos', 'history', '_dichos');
+  let cache = null;   // { mtimeMs, size, dichos }
+  function get() {
+    let st;
+    try { st = fs.statSync(file); } catch { cache = null; return []; }
+    if (!cache || cache.mtimeMs !== st.mtimeMs || cache.size !== st.size) {
+      const d = readJson(file);
+      const r = d === null ? { dichos: [], problems: ['not readable JSON'] } : normalizeDichos(d);
+      for (const p of r.problems) say('dichos.json: ' + p);
+      cache = { mtimeMs: st.mtimeMs, size: st.size, dichos: r.dichos };
+    }
+    return cache.dichos;
+  }
+  /** The file as it is (its list, every entry as written), or an empty one. */
+  function raw() {
+    const d = readJson(file);
+    return isPlainObject(d) && Array.isArray(d.dichos) ? d : { v: 1, dichos: [] };
+  }
+  function write(data) { writeWithHistory(file, histDir, data); cache = null; }
+  return { get, raw, write, file, histDir };
+}
+
 // ---------------------------------------------------------------
 // Suggestions: one small file each, open or archived
 // ---------------------------------------------------------------
@@ -717,6 +899,7 @@ function create(deps) {
   const tapes = tapeStore(dataDir, log, thisYear);
   const suggestions = suggestionStore(dataDir);
   const names = namesStore(dataDir, tapes.say);
+  const dichos = dichosStore(dataDir, tapes.say);
   const transcripts = DICHO.store(dataDir, tapes.say);
   const dichoAllowed = DICHO.limiter(now, 40, 60 * 1000);   // searches a person may make a minute
   const clipsDir = path.join(dataDir, '_recuerdos', 'clips');
@@ -743,14 +926,17 @@ function create(deps) {
   // all: every store whether its app is on or not (for Actividad's titles)
   function build(all) {
     const on = (id) => all || deps.enabled(id);
+    const sl = on('cancionero') ? songs() : [];
     return buildAll({
       tapes: tapes.all(),
       albums: on('albumes') ? albums() : [],
-      songs: on('cancionero') ? songs() : [],
+      songs: sl,
       roster: deps.roster(),
       person, say: tapes.say, names: names.get(),
       hasPoster: (name) => isFile(path.join(postersDir, name)),
-      hasCover: coverOf
+      hasCover: coverOf,
+      dichos: dichos.get(),
+      songTitles: new Map(sl.map(x => [x.id, x.title]))
     });
   }
   function memories(all) { return build(all).memories; }
@@ -767,15 +953,23 @@ function create(deps) {
     return Object.keys(R.APARTE).filter(id => n[id]).map(id => ({ id, es: R.APARTE[id].es, en: R.APARTE[id].en, n: n[id] }));
   }
 
-  /** The hub's "Un día como hoy"; on: the groups of moments set apart the person turned on. */
-  function today(on) {
+  /**
+   * The hub's "Un día como hoy"; on: the groups of moments set apart the person turned on;
+   * date: the viewer's own day ('YYYY-MM-DD', the page sends it: the family is in two time
+   * zones), else the family's (Santiago's). Gives { show: false } or { show, day, offset,
+   * years, match (the day matched), md, more (other memories of that day), mode, memory }.
+   */
+  function today(on, date) {
+    const day = R.parseDay(date) ? date : N.localDay(TZ, now());
     const list = R.apart(memories(false), on || []);
-    if (!list.length) return { show: false };
-    const day = N.localDay(TZ, now());
-    const pick = R.pickToday(list, day);
-    if (!pick) return { show: false };
+    const pick = list.length ? R.pickToday(list, day) : null;
+    if (!pick) return { show: false, day };
     const m = list.find(x => x.id === pick.id);
-    return { show: true, day, mode: pick.mode, years: pick.years, memory: { id: m.id, kind: m.kind, title: m.title, date: m.date, place: m.place, cover: m.cover, length: m.open.length || null } };
+    return {
+      show: true, day, offset: pick.offset, years: pick.years, match: pick.day, md: pick.md, more: pick.count - 1,
+      mode: pick.offset === 0 ? 'day' : 'near',   // what the hub before this one read
+      memory: { id: m.id, kind: m.kind, title: m.title, date: m.date, place: m.place, cover: m.cover, length: m.open.length || null }
+    };
   }
 
   /** Titles of memory ids, for Actividad: a function (id) -> title | null, built once when first asked. */
@@ -1105,13 +1299,14 @@ function create(deps) {
     me = me || {};
     const reads = method === 'GET' || method === 'HEAD';
     // only these read a body (and only when the person may): anything else's is drained here
-    const writes = (n === 1 && a === 'suggestions' && method === 'POST') || (n === 2 && (a === 'moments' || a === 'names') && method === 'PUT' && me.isAdmin);
+    const writes = (n === 1 && a === 'suggestions' && method === 'POST') || (n === 2 && (a === 'moments' || a === 'names') && method === 'PUT' && me.isAdmin) ||
+      (a === 'dichos' && me.isAdmin && ((n === 1 && method === 'POST') || (n === 2 && method === 'PUT')));
     if (!reads && !writes) req.resume();
     if (n === 0) {
       if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
       const b = build(false);
       const out = {
-        memories: b.memories, persons: b.persons, aparte: groupCounts(b.memories),
+        memories: b.memories, persons: b.persons, aparte: groupCounts(b.memories), dichos: b.dichos,
         sources: { tapes: tapes.all().length, albumes: !!deps.enabled('albumes'), cancionero: !!deps.enabled('cancionero'), arbol: !!deps.enabled('arbol') }
       };
       out.sources.dicho = transcripts.count(tapes.all().map(t => t.id));   // tapes searchable by what is said
@@ -1120,7 +1315,8 @@ function create(deps) {
     }
     if (n === 1 && a === 'today') {
       if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
-      return send(res, 200, today(groupsOf(req)));
+      const date = new URL(req.url || '/', 'http://family.invalid').searchParams.get('date');
+      return send(res, 200, today(groupsOf(req), date === null ? '' : String(date).slice(0, 10)));
     }
     if (n === 2 && a === 'clip') {
       if (!CLIP.test(name || '')) return send(res, 404, { error: 'not found' });
@@ -1203,6 +1399,21 @@ function create(deps) {
       const out = editMoment(name, r.body, me);
       return send(res, out.status, out.body);
     }
+    // "Dichos y brindis": an admin adds, changes or deletes one (everyone reads them in the list above)
+    if (a === 'dichos' && (n === 1 || n === 2)) {
+      if (!me.isAdmin) return send(res, 404, { error: 'not found' });
+      if (n === 1 && method !== 'POST') return send(res, 405, { error: 'method not allowed' });
+      if (n === 2 && method !== 'PUT' && method !== 'DELETE') return send(res, 405, { error: 'method not allowed' });
+      if (n === 2 && !DICHO_ID.test(name || '')) return send(res, 404, { error: 'no such dicho' });
+      let b = null;
+      if (method !== 'DELETE') {
+        const r = await body(req);
+        if (r.error) return send(res, r.error, { error: 'bad request' });
+        b = r.body;
+      }
+      const out = saveDicho(n === 2 ? name : null, method === 'DELETE' ? null : b, me);
+      return send(res, out.status, out.body);
+    }
     // an admin's display name for a person (people.json)
     if (a === 'names' && n === 2) {
       if (!me.isAdmin) return send(res, 404, { error: 'not found' });
@@ -1213,6 +1424,58 @@ function create(deps) {
       return send(res, out.status, out.body);
     }
     return send(res, 404, { error: 'not found' });
+  }
+
+  /**
+   * An admin's dicho: id null and a body: a new one; an id and a body: that one changed; an id
+   * and no body: that one deleted. The file is written whole (history first); entries it does not
+   * touch are kept as they were. Returns { status, body }.
+   */
+  function saveDicho(id, b, me) {
+    const file = dichos.raw();
+    const list = file.dichos.slice();
+    const at = id ? list.findIndex(e => isPlainObject(e) && e.id === id) : -1;
+    if (id && at < 0) return { status: 404, body: { error: 'no such dicho' } };
+    let entry = null;
+    if (b !== null) {
+      if (!isPlainObject(b)) return { status: 400, body: { error: 'send { seg, t0, t1, kind, title, text, who, note, song }' } };
+      const old = id ? checkDicho(list[at], false).dicho : null;
+      const stamp = now().toISOString();
+      let nid = id;
+      if (!nid) {
+        if (dichos.get().length >= LIMITS.dichos || list.length >= LIMITS.dichos) return { status: 409, body: { error: 'at most ' + LIMITS.dichos + ' dichos', code: 'full' } };
+        const taken = new Set(list.filter(isPlainObject).map(e => e.id));
+        do { nid = 'd-' + crypto.randomBytes(4).toString('hex'); } while (taken.has(nid));
+      }
+      const c = checkDicho(Object.assign({}, b, {
+        id: nid, addedBy: old ? old.addedBy : me.id, addedAt: old ? old.addedAt : stamp,
+        updatedBy: old ? me.id : null, updatedAt: old ? stamp : null
+      }), true);
+      if (c.error) return { status: 400, body: { error: c.error } };
+      const d = c.dicho;
+      // its moment must be there, and the stretch inside its clip
+      const m = memories(false).find(x => x.id === 'v-' + d.seg);
+      if (!m || m.kind !== 'video') return { status: 400, body: { error: 'no such moment' } };
+      const len = m.open.length;
+      if (len !== null && (d.t0 >= len || d.t1 > len + 0.5)) return { status: 400, body: { error: 'the stretch is not inside the moment\'s clip (0:00 – ' + R.clock(len) + ')' } };
+      const ctx = context();
+      for (const p of d.who) {
+        if ((p.tree || p.member) && !ctx.resolve(p)) return { status: 400, body: { error: (p.tree ? 'tree person ' + p.tree : 'member ' + p.member) + ' is not there' } };
+        if (!p.name) { const info = ctx.resolve(p); p.name = info ? info.name : ''; }
+      }
+      if (d.song && deps.enabled('cancionero') && !songs().some(x => x.id === d.song)) return { status: 400, body: { error: 'no such song' } };
+      entry = rawDicho(d);
+    }
+    if (id && entry) list[at] = entry;
+    else if (id) list.splice(at, 1);
+    else list.push(entry);
+    try { dichos.write(Object.assign({}, file, { v: 1, dichos: list })); } catch (e) {
+      log('[family] recuerdos: dichos.json could not be written: ' + (e && e.code || e));
+      return { status: 500, body: { error: 'the dichos file could not be written' } };
+    }
+    const did = entry ? entry.id : id;
+    log('[family] recuerdos: dicho ' + did + (!id ? ' added' : entry ? ' changed' : ' deleted') + ' by ' + me.id);
+    return { status: 200, body: { ok: true, id: did } };
   }
 
   /** PUT names/<tree id | roster id> { name }: '' takes the display name away. */
@@ -1239,4 +1502,4 @@ function create(deps) {
   return { handle, today, memories, titles, personName };
 }
 
-module.exports = { create, buildMemories, buildAll, checkTape, checkDate, checkPerson, checkNames, checkDisplayName, peopleContext, googleLink, titleLead, serveFile, TZ, LIMITS, CLIP, POSTER };
+module.exports = { create, buildMemories, buildAll, buildDichos, normalizeDichos, checkDicho, cleanBlock, checkTape, checkDate, checkPerson, checkNames, checkDisplayName, peopleContext, googleLink, titleLead, serveFile, TZ, LIMITS, CLIP, POSTER, DICHO_KINDS };

@@ -21,13 +21,18 @@
      dateLabel(date, lang) "4 de enero de 1994" / "enero de 1994" / "1994"
      timeline(list)       [{ decade, years: [{ y, items }] }] and undated
      matches(m, f, skip)  does a memory pass the filters (q, kind, person,
-                          place, tag), one facet left out if asked
+                          place, tag, day 'MM-DD'), one facet left out if asked
      facets(list, f, persons)  the person / place / tag / kind lists with
                           counts (people: the linked ones only)
-     readQuery / writeQuery   the filters in the address (?q=&tipo=…)
-     pickToday(list, day) the hub's "Un día como hoy": the same day and
-                          month in a past year, else the same month, else
-                          one of the day (the same all day)
+     readQuery / writeQuery   the filters in the address (?q=&tipo=…&dia=MM-DD)
+     pickToday(list, day) the hub's "Un día como hoy": an exact date with
+                          the viewer's day and month in an earlier year,
+                          else the nearest within 3 days, else none (one
+                          per day among several, the same all day)
+     localDay(date)       the device's own day, 'YYYY-MM-DD'
+     DICHO_KINDS, dichoMatches(d, f), dichoPeople(list)
+                          "Dichos y brindis": the kinds, the filters (kind,
+                          person) and the people to filter by
      clock(seconds)       "1:19:40" / "4:05"
      APARTE               the groups a tape's moment may be set apart in
                           ({ <id>: { es, en } }; today 'viajes-papas')
@@ -162,8 +167,12 @@
     var linked = PERSON_KEY.test(key);
     return (m.people || []).some(function (p) { var o = personOf(p); return linked ? o.key === key : fold(o.name) === key; });
   }
-  /** f: { q, kind, person, place, tag } (place and tag folded, person a key or a folded name); skip: a facet to leave out. */
+  /**
+   * f: { q, kind, person, place, tag, day } (place and tag folded, person a key or a folded name,
+   * day 'MM-DD': memories of that day in any year, as the hub's card counts them); skip: a facet to leave out.
+   */
   function matches(m, f, skip) {
+    if (f.day) { var md = parseMd(f.day); if (md && !onDay(m, md.m, md.d, false)) return false; }
     if (f.kind && skip !== 'kind' && m.kind !== f.kind) return false;
     if (f.person && skip !== 'person' && !hasPerson(m, f.person)) return false;
     if (f.place && skip !== 'place' && fold(m.place) !== f.place) return false;
@@ -178,7 +187,7 @@
   function normFilters(f) {
     f = f || {};
     var person = String(f.person || '').trim();
-    return { q: String(f.q || ''), kind: KINDS.indexOf(f.kind) >= 0 ? f.kind : '', person: PERSON_KEY.test(person) ? person : fold(person), place: fold(f.place), tag: fold(f.tag) };
+    return { q: String(f.q || ''), kind: KINDS.indexOf(f.kind) >= 0 ? f.kind : '', person: PERSON_KEY.test(person) ? person : fold(person), place: fold(f.place), tag: fold(f.tag), day: parseMd(f.day) ? String(f.day) : '' };
   }
   /**
    * What each filter offers, counted among the memories that pass the other filters:
@@ -226,13 +235,13 @@
   }
 
   // The filters in the address, so a filtered view can be shared or bookmarked
-  var QKEYS = { q: 'q', kind: 'tipo', person: 'persona', place: 'lugar', tag: 'tema' };
+  var QKEYS = { q: 'q', kind: 'tipo', person: 'persona', place: 'lugar', tag: 'tema', day: 'dia' };
   var KIND_WORD = { video: 'videos', album: 'albumes', recording: 'grabaciones' };
   function readQuery(search) {
     var p = new URLSearchParams(String(search || '').replace(/^\?/, ''));
     var kw = p.get(QKEYS.kind) || '', kind = '';
     Object.keys(KIND_WORD).forEach(function (k) { if (KIND_WORD[k] === kw || k === kw) kind = k; });
-    return { q: (p.get(QKEYS.q) || '').slice(0, 100), kind: kind, person: (p.get(QKEYS.person) || '').slice(0, 80), place: (p.get(QKEYS.place) || '').slice(0, 80), tag: (p.get(QKEYS.tag) || '').slice(0, 40) };
+    return { q: (p.get(QKEYS.q) || '').slice(0, 100), kind: kind, person: (p.get(QKEYS.person) || '').slice(0, 80), place: (p.get(QKEYS.place) || '').slice(0, 80), tag: (p.get(QKEYS.tag) || '').slice(0, 40), day: parseMd(p.get(QKEYS.day)) ? p.get(QKEYS.day) : '' };
   }
   function writeQuery(f) {
     var p = new URLSearchParams();
@@ -241,6 +250,7 @@
     if (f.person) p.set(QKEYS.person, f.person);
     if (f.place) p.set(QKEYS.place, f.place);
     if (f.tag) p.set(QKEYS.tag, f.tag);
+    if (f.day && parseMd(f.day)) p.set(QKEYS.day, f.day);
     var s = p.toString();
     return s ? '?' + s : '';
   }
@@ -249,37 +259,107 @@
   // The hub's "Un día como hoy"
   // ---------------------------------------------------------------
   function dayNum(y, m, d) { return Math.round(Date.UTC(y, m - 1, d) / 864e5); }
+  function isLeap(y) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }
   function ofTheDay(ids, n) {
     if (!ids.length) return null;
     var list = ids.slice().sort();
     return list[((n % list.length) + list.length) % list.length];
   }
+  /** 'YYYY-MM-DD' (a real day) -> { y, m, d } or null. */
+  function parseDay(s) {
+    var t = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+    if (!t) return null;
+    var y = +t[1], m = +t[2], d = +t[3], u = new Date(Date.UTC(y, m - 1, d));
+    return u.getUTCFullYear() === y && u.getUTCMonth() === m - 1 && u.getUTCDate() === d ? { y: y, m: m, d: d } : null;
+  }
+  /** A Date's own calendar day where it is read (the device's local day): 'YYYY-MM-DD'. */
+  function localDay(date) {
+    var d = date || new Date(), two = function (x) { return (x < 10 ? '0' : '') + x; };
+    return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
+  }
+  /** Has the memory an exact day (year, month and day; not approximate)? */
+  function exactDay(m) {
+    var dt = m && m.date;
+    return !!(dt && typeof dt.y === 'number' && dt.m && dt.d && !dt.approx);
+  }
   /**
-   * list: memories; today: 'YYYY-MM-DD' (the family's day).
-   * 1. a memory of a past year with this day and month (not an approximate date);
-   * 2. else one of a past year with this month;
-   * 3. else one of the day, from all of them.
-   * Among several, one per day (the same all day). Gives { id, mode: 'day'|'month'|'any', years } or null.
+   * Is memory m of the day `md` ('MM-DD') in some year? 29 February also counts on 28 February
+   * (leap: is the year it is looked at from a leap year; then it has its own day).
+   */
+  function onDay(m, mo, d, leap) {
+    if (!exactDay(m)) return false;
+    var dt = m.date;
+    return dt.m === mo && (dt.d === d || (!leap && mo === 2 && d === 28 && dt.d === 29));
+  }
+  // The days tried, in order: today, then the nearest days around it (the day before first)
+  var NEAR = [0, -1, 1, -2, 2, -3, 3];
+  /**
+   * list: memories (those set apart already left out); today: 'YYYY-MM-DD', the viewer's own day.
+   * A memory with an exact date (year, month and day; not approximate) on today's day and month
+   * in an earlier year; else on the nearest day within 3 days either side (yesterday before
+   * tomorrow), the day counted on the calendar (so 1 January looks back at 31 December). 29
+   * February counts on 28 February in years without one. Among several of that day, one per
+   * day (the same all day for everyone with that list). Gives { id, offset (-3..3), years,
+   * day: 'YYYY-MM-DD' (the day matched), md: 'MM-DD', count (memories of that day) } or null.
    */
   function pickToday(list, today) {
-    var t = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(today || ''));
+    var t = parseDay(today);
     if (!t || !list || !list.length) return null;
-    var ty = +t[1], tm = +t[2], td = +t[3], n = dayNum(ty, tm, td);
-    var leap = (ty % 4 === 0 && ty % 100 !== 0) || ty % 400 === 0;
-    var day = [], month = [];
-    list.forEach(function (m) {
-      var dt = m.date;
-      if (!dt || typeof dt.y !== 'number' || dt.y >= ty || !dt.m) return;
-      if (dt.m !== tm) return;
-      // 29 February: remembered on the 28th in other years
-      if (dt.d && !dt.approx && (dt.d === td || (dt.m === 2 && dt.d === 29 && td === 28 && !leap))) day.push(m);
-      else month.push(m);
+    var n = dayNum(t.y, t.m, t.d);
+    for (var i = 0; i < NEAR.length; i++) {
+      var k = NEAR[i], u = new Date((n + k) * 864e5);
+      var y = u.getUTCFullYear(), mo = u.getUTCMonth() + 1, d = u.getUTCDate(), leap = isLeap(y);
+      var pool = list.filter(function (m) { return onDay(m, mo, d, leap) && m.date.y < y; });
+      if (!pool.length) continue;
+      var id = ofTheDay(pool.map(function (m) { return m.id; }), n);
+      var pick = pool.filter(function (m) { return m.id === id; })[0];
+      var two = function (x) { return (x < 10 ? '0' : '') + x; };
+      return { id: id, offset: k, years: y - pick.date.y, day: y + '-' + two(mo) + '-' + two(d), md: two(mo) + '-' + two(d), count: pool.length };
+    }
+    return null;
+  }
+  /** A day filter's value ('MM-DD', a day some year has) -> { m, d } or null. */
+  function parseMd(s) {
+    var t = /^(\d{2})-(\d{2})$/.exec(String(s || ''));
+    if (!t) return null;
+    var m = +t[1], d = +t[2];
+    return m >= 1 && m <= 12 && d >= 1 && d <= [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1] ? { m: m, d: d } : null;
+  }
+
+  // ---------------------------------------------------------------
+  // "Dichos y brindis": short spoken moments, a stretch of a tape's moment with its words
+  // ---------------------------------------------------------------
+  // The kinds, in the order the page offers them (es / en: the badge's words)
+  var DICHO_KINDS = {
+    brindis: { es: 'Brindis', en: 'Toast' },
+    discurso: { es: 'Discurso', en: 'Speech' },
+    dicho: { es: 'Dicho', en: 'Saying' },
+    poema: { es: 'Poema', en: 'Poem' },
+    cancion: { es: 'Canción', en: 'Song' }
+  };
+  /** The key a person of a dicho is filtered by: their key when linked, else their folded name. */
+  function whoKey(p) { var o = personOf(p); return o.key || fold(o.name); }
+  /** Does a dicho ({ kind, who }) pass f: { kind, who } (who: a person's key or a folded name)? */
+  function dichoMatches(d, f) {
+    f = f || {};
+    if (f.kind && d.kind !== f.kind) return false;
+    if (f.who && !(d.who || []).some(function (p) { return whoKey(p) === f.who; })) return false;
+    return true;
+  }
+  /** Everyone who says a dicho in the list: [{ key, name, n }], most first, then by name. */
+  function dichoPeople(list) {
+    var acc = {};
+    (list || []).forEach(function (d) {
+      var seen = {};
+      (d.who || []).forEach(function (p) {
+        var k = whoKey(p);
+        if (!k || seen[k]) return;
+        seen[k] = 1;
+        (acc[k] = acc[k] || { key: k, name: personOf(p).name, n: 0 }).n++;
+      });
     });
-    var pool = day.length ? day : month.length ? month : list, mode = day.length ? 'day' : month.length ? 'month' : 'any';
-    var id = ofTheDay(pool.map(function (m) { return m.id; }), n);
-    var pick = pool.filter(function (m) { return m.id === id; })[0];
-    var y = pick.date && typeof pick.date.y === 'number' ? pick.date.y : null;
-    return { id: id, mode: mode, years: y !== null && y < ty ? ty - y : 0 };
+    return Object.keys(acc).map(function (k) { return acc[k]; })
+      .sort(function (a, b) { return b.n - a.n || a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }); });
   }
 
   // ---------------------------------------------------------------
@@ -322,7 +402,8 @@
     KINDS: KINDS, MEMORY_ID: MEMORY_ID, PERSON_KEY: PERSON_KEY, fold: fold, parseName: parseName, personKey: personKey, personOf: personOf, hasPerson: hasPerson,
     dateKey: dateKey, dateLabel: dateLabel, fromIso: fromIso, sortMemories: sortMemories, timeline: timeline,
     matches: matches, normFilters: normFilters, facets: facets, readQuery: readQuery, writeQuery: writeQuery,
-    pickToday: pickToday, ofTheDay: ofTheDay, clock: clock, minutes: minutes,
+    pickToday: pickToday, ofTheDay: ofTheDay, parseDay: parseDay, parseMd: parseMd, localDay: localDay, exactDay: exactDay, onDay: onDay, clock: clock, minutes: minutes,
+    DICHO_KINDS: DICHO_KINDS, dichoMatches: dichoMatches, dichoPeople: dichoPeople,
     APARTE: APARTE, APARTE_ID: APARTE_ID, isGroup: isGroup, groups: groups, isApart: isApart, apart: apart,
     apartKey: apartKey, apartStored: apartStored, apartStore: apartStore
   };

@@ -34,10 +34,14 @@
      - the songbook's small card, while Cancionero is on and it has a
        song: the song of the day (the same all day), or on someone's
        birthday a song tagged "cumpleaños" (GET /api/family/cancionero/today);
-     - "Un día como hoy", while Recuerdos is on and it has a memory: one
-       (a home-video moment, an album, a recording) from this very day and
-       month in a past year, else from this month, else one of the day,
-       with its picture; it opens that memory in Recuerdos
+     - "Un día como hoy", while Recuerdos is on and it has a memory with
+       an exact date (a home-video moment, an album, a recording) on this
+       very day and month in an earlier year ("hace N años"), else on the
+       nearest day within 3 days ("Un día como ayer" / "como mañana",
+       "Por estas fechas, el 12 de diciembre de 1994"), else no card;
+       "today" is this device's own day (sent as ?date=). One per day
+       among several, with "y N más de ese día" (recuerdos.html?dia=MM-DD);
+       it opens that memory in Recuerdos
        (recuerdos.html#<id>; GET /api/family/recuerdos/today). Moments set
        apart (the parents' trips) only when the person ticked "Incluir
        viajes de los papás" in Recuerdos (kept in this browser:
@@ -438,32 +442,47 @@
     if (m[2]) return en ? MON_EN[mo] + ' ' + m[1] : MON_ES[mo] + ' de ' + m[1];
     return m[1];
   }
-  // Recuerdos: "Un día como hoy", a memory from this day (or month) in a past year
+  // Recuerdos: "Un día como hoy", a memory of this very day in an earlier year, else of the
+  // nearest day within 3 days, said as it is ("Un día como ayer", "Por estas fechas, el …")
   function unDia() {
     var c = S.dia;
     if (!c || !c.show || !c.memory || !/^(?:v-[a-z0-9-]{1,40}|a-[a-z0-9][a-z0-9_-]{0,39}|r-[a-f0-9]{32})$/.test(c.memory.id || '')) return '';
-    var m = c.memory;
+    var m = c.memory, RE = window.RecuerdosEngine;
     var ago = c.years > 0 ? (c.years === 1 ? T('hace 1 año', 'a year ago') : T('hace ' + c.years + ' años', c.years + ' years ago')) : '';
-    var head = c.mode === 'day' ? T('Un día como hoy', 'On this day') + (ago ? ' · ' + ago : '')
-      : c.mode === 'month' ? T('Un mes como este', 'This month, years ago') + (ago ? ' · ' + ago : '')
+    var off = typeof c.offset === 'number' ? c.offset : c.mode === 'day' ? 0 : null;
+    var exact = m.date && RE ? RE.dateLabel({ y: m.date.y, m: m.date.m, d: m.date.d }, lang() === 'en' ? 'en' : 'es') : '';
+    var head = off === 0 ? T('Un día como hoy', 'On this day') + (ago ? ' · ' + ago : '')
+      : off === -1 ? T('Un día como ayer', 'On this day yesterday') + (ago ? ' · ' + ago : '')
+      : off === 1 ? T('Un día como mañana', 'On this day tomorrow') + (ago ? ' · ' + ago : '')
+      : off !== null && exact ? T('Por estas fechas, el ' + exact, 'Around this time, on ' + exact)
       : T('Un recuerdo de la familia', 'A family memory');
     var pic = m.cover && /^\/api\/family\/[a-z]+\/[A-Za-z0-9_\/.-]+$/.test(m.cover) ? '<img src="' + esc(m.cover) + '" alt="" loading="lazy" decoding="async">'
       : (window.RecuerdosArt ? window.RecuerdosArt.placeholder(m.kind, m.id, '') : APP_ART.recuerdos(56));
     var label = m.date ? (lang() === 'en' && m.date.auto && window.RecuerdosEngine ? window.RecuerdosEngine.dateLabel(m.date, 'en') : m.date.label) : '';
-    var meta = [label, m.place].filter(Boolean).join(' · ');
+    var far = off !== null && Math.abs(off) >= 2 && exact;
+    // "Por estas fechas, el …" says the date already: under it the place and how long ago
+    var meta = (far ? [label !== exact ? label : '', m.place, ago] : [label, m.place]).filter(Boolean).join(' · ');
     var open = m.kind === 'video' ? T('Ver el video', 'Watch the video') + (m.length ? ' · ' + Math.max(1, Math.round(m.length / 60)) + ' min' : '')
       : m.kind === 'album' ? T('Ver el álbum', 'See the album') : T('Escuchar la grabación', 'Listen to the recording');
+    // the other memories of that day: Recuerdos filtered to it (?dia=MM-DD)
+    var more = c.more > 0 && /^\d{2}-\d{2}$/.test(c.md || '') ? '<p class="fam-dmore"><a href="recuerdos.html?dia=' + esc(c.md) + '">' +
+      esc(c.more === 1 ? T('y 1 más de ese día', 'and 1 more from that day') : T('y ' + c.more + ' más de ese día', 'and ' + c.more + ' more from that day')) + '</a></p>' : '';
     return '<section class="fam-sec" aria-labelledby="fam-recu-h"><a class="fam-recu fam-dia" href="recuerdos.html#' + esc(m.id) + '" data-seen="hub:memory:' + esc(m.id) + '">' +
       '<div class="fam-recu-pic">' + pic + '</div><div><p class="fam-tmeta">' + esc(head) + '</p>' +
       '<h2 id="fam-recu-h">' + esc(m.title) + '</h2>' + (meta ? '<p class="fam-rmeta">' + esc(meta) + '</p>' : '') +
-      '<p class="fam-ropen">' + esc(open) + '</p></div></a></section>';
+      '<p class="fam-ropen">' + esc(open) + '</p></div></a>' + more + '</section>';
+  }
+  /** The device's own day, YYYY-MM-DD: "today" is the viewer's (the family is in Chile and California). */
+  function localDay(now) {
+    var d = now || new Date(), two = function(x) { return (x < 10 ? '0' : '') + x; };
+    return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
   }
   function loadRecuerdos() {
     var on = S.cfg && S.cfg.apps.some(function(a) { return a.id === 'recuerdos' && a.enabled; });
     if (!on) { S.dia = null; return false; }
     var E = window.RecuerdosEngine, on = [];
     try { on = E ? E.apartStored(window.localStorage, S.me && S.me.id) : []; } catch (e) { on = []; }
-    api('GET', '/api/family/recuerdos/today' + (on.length ? '?aparte=' + encodeURIComponent(on.join(',')) : '')).then(function(d) { S.dia = d && typeof d === 'object' ? d : null; render(); }, function() {});
+    api('GET', '/api/family/recuerdos/today?date=' + localDay() + (on.length ? '&aparte=' + encodeURIComponent(on.join(',')) : '')).then(function(d) { S.dia = d && typeof d === 'object' ? d : null; render(); }, function() {});
     return true;
   }
   function recuerdos() {

@@ -1049,13 +1049,132 @@ service worker never caches `/api/`. Make clips H.264/AAC MP4 with
 `-movflags +faststart` (phones need it to start playing before the end
 arrives); about 800 px wide is plenty.
 
-**The hub's "Un día como hoy"** (`/api/family/recuerdos/today`): a memory
-of today's day and month (America/Santiago, the same "today" as the other
-hub cards) in a past
-year ("hace N años"; an approximate date or one without a day does not
-count), else of this month in a past year ("Un mes como este"), else one
-picked for the day (the same all day for everyone). 29 February counts on
-the 28th in other years. It links to `recuerdos.html#<id>`.
+**The hub's "Un día como hoy"** (`GET /api/family/recuerdos/today?date=YYYY-MM-DD`):
+
+- "Today" is the viewer's: the hub sends its device's own day (`date`;
+  the family lives in Chile and California, so near midnight the two
+  disagree). Without a valid `date` the server uses Santiago's day.
+- Only memories with an exact date count: year, month and day, not
+  approximate (`approx`); videos, albums and dated recordings alike
+  (they are all in the list already). The memory's year must be earlier
+  than the day it matches.
+- A memory of this very day and month: "Un día como hoy · hace N años".
+  Else the nearest day within 3 days either side, tried in the order
+  −1, +1, −2, +2, −3, +3 on the calendar (so 1 January looks back at
+  31 December, 30 December looks ahead to 2 January): "Un día como ayer"
+  / "Un día como mañana · hace N años", and from 2 days away "Por estas
+  fechas, el 12 de diciembre de 1994" (the place and "hace N años" under
+  the title). Nothing within 3 days: **no card at all** (the hub before
+  this fell back to the same month, then to any memory; not any more).
+- 29 February counts on 28 February in a year without one (and on its own
+  day in a leap year).
+- Several memories of that day: one, the same all day for everyone
+  (picked by the day from their ids). The others: "y N más de ese día"
+  under the card, a link to `recuerdos.html?dia=MM-DD` (the timeline
+  filtered to that day and month in every year, with a chip "Del 12 de
+  diciembre, todos los años" to take it away).
+- Moments set apart are left out unless `?aparte=` turns their group on
+  (the hub sends what the person ticked in Recuerdos).
+- The answer: `{ show: false, day }` or `{ show: true, day, offset (−3..3),
+  years, match (the day matched, YYYY-MM-DD), md (MM-DD), more, mode
+  ('day' | 'near'), memory: { id, kind, title, date, place, cover, length } }`.
+  It links to `recuerdos.html#<id>`. Nothing is read again for it beyond
+  what the list reads.
+
+**"Dichos y brindis" — short spoken moments.** A toast, a speech, a
+saying, a poem or a song: a stretch of a tape moment's clip with its words
+written out by an admin. No new media: it plays the moment's own clip from
+`t0` to `t1`. One file, `DATA_DIR/_recuerdos/dichos.json`, owned by the
+service user:
+
+```json
+{
+  "v": 1,
+  "dichos": [
+    {
+      "id": "brindis-1",
+      "seg": "cinta-04-03",
+      "t0": 65, "t1": 92.5,
+      "kind": "brindis",
+      "title": "El brindis de fin de año",
+      "text": "Salud por los que están\ny por los que vendrán.",
+      "who": [{ "name": "Ana", "tree": "I1" }, "Tío Lucho"],
+      "note": "Antes de las doce.",
+      "song": "s0123456789",
+      "addedBy": "p0123456789ab", "addedAt": "2026-12-14T20:00:00.000Z",
+      "updatedBy": "p0123456789ab", "updatedAt": "2026-12-15T09:00:00.000Z"
+    }
+  ]
+}
+```
+
+- `id`: 1–40 of a–z, 0–9, `-`, unique (the page makes `d-<8 hex>`).
+  `seg`: a tape moment's id. `t0`, `t1`: seconds **into that moment's
+  clip** (not the tape), `t1` after `t0`, at most 30 minutes apart.
+  `kind`: `brindis`, `discurso`, `dicho`, `poema` or `cancion`
+  (`DICHO_KINDS` in `js/recuerdos-engine.js`, with their words). `title`:
+  1–80 characters. `text`: up to 1500 characters, line breaks kept.
+  `who`: up to 20 people, each as a moment's `people` (a name, or `{ name,
+  tree | member, unsure? }`). `note` (300), `song` (a song id of Canciones
+  y poemas: "Ver en Canciones y poemas" while that app is on and the song
+  is there), and who added and changed it, when: optional.
+- Checked on every read (cached by the file's size and time: **a hand
+  edit shows on the next request, no restart**). A bad entry is left out
+  and logged once (`[family] recuerdos: dichos.json: dicho 3 (x): …`), an
+  id used twice keeps the first, at most 500 are read, a title, text or
+  note too long is cut (logged); a file that is not JSON shows none.
+  Nothing in it can crash a request.
+- A dicho whose moment is not there (any more) is hidden (logged once),
+  and so is one that starts after its moment's clip ends; `t1` is cut to
+  the clip's end. The date, the place, the picture and the clip are the
+  moment's; so is `aparte` (a dicho of a moment set apart is hidden in the
+  list unless its group is switched on).
+- **Check a file before loading it by hand:** `normalizeDichos(data)` in
+  `vps/family-recuerdos.js` → `{ dichos, problems }` (never throws):
+
+  ```
+  node -e 'const r = require("./vps/family-recuerdos.js").normalizeDichos(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))); console.log(r.dichos.length + " ok"); r.problems.forEach(p => console.log(p))' dichos.json
+  ```
+
+  (It cannot know which moments exist; a `seg` not there shows in the log
+  after loading: `… moment <seg> is not there; hidden`.)
+
+The list (`GET /api/family/recuerdos`) gives `dichos: [{ id, memory, t0,
+t1, kind, title, text, who: [{ key?, name, unsure }], note, date, place,
+moment, cover, clip, aparte?, song?: { id, title } }]`, by their moment's
+place on the timeline, then their time, to everyone signed in. A dicho's
+`text` is written by an admin and is sent; the speech search (`GET
+dicho`) still never sends what is said in the transcripts.
+
+On the page:
+
+- "Dichos y brindis (N)" under the title leads to the list
+  (`recuerdos.html?dichos=1`): cards with the kind, the title, who says
+  it (a linked person leads to their page), the date and place, the words
+  as a quote and the note; "Escuchar" plays just that stretch in the card
+  (the clip with `#t=t0,t1`, paused at `t1` too, since a phone may ignore
+  a fragment's end; one at a time); "Ver el momento completo" opens the
+  moment's sheet. Filters by kind and by person (`&clase=brindis`,
+  `&quien=<a person's key or a name>`), in the address.
+- A person's page lists "Sus dichos y brindis" over their memories (all
+  of them, set apart or not, like the rest of a person's page).
+- A video's sheet lists "En este momento": each dicho in it with its
+  words and its times, a tap moving the clip there.
+- Admins: "Agregar dicho" on a video's sheet (the kind, the title, where
+  it starts and ends — "Ahora" takes where the video is, and the start
+  comes filled in with it —, "Probar el trozo", the words, who says it:
+  the moment's people to tick and other names, a note, the song), and
+  "Editar" on any dicho (the list's "Editar" opens its moment with the
+  form; "Borrar" there). `POST /api/family/recuerdos/dichos`, `PUT` and
+  `DELETE /api/family/recuerdos/dichos/<id>` with `{ seg, t0, t1, kind,
+  title, text, who, note, song }`; a 404 for anyone but an admin. Checked
+  strictly (a limit passed is a 400, never cut; the moment must exist,
+  the stretch be inside its clip, a linked person exist). The file is
+  written whole, the one before first copied to
+  `DATA_DIR/_recuerdos/history/_dichos/<time>.json` (the last 30); the
+  entries it does not touch stay as they were. Each change is a log line
+  (`[family] recuerdos: dicho d-1a2b3c4d added by p…`), as the other
+  Recuerdos edits.
 
 **Display names.** The tree comes from a GEDCOM export, and some of its
 names are wrong or too long for the page (a grandfather recorded with a
@@ -1275,7 +1394,7 @@ versions); a recording opens its song in Canciones y poemas at that
 recording. `recuerdos.html#<id>` opens a memory and
 `recuerdos.html#nuevo-album` "Agregar un álbum"; the filters are in the
 query string (`q`, `tipo` = videos / albumes / grabaciones, `persona` = a
-person's key, `lugar`, `tema`; an older `persona=<name>` still finds that
+person's key, `lugar`, `tema`, `dia` = MM-DD; an older `persona=<name>` still finds that
 name). An album is found by the search, a person, a place and an
 occasion like any memory.
 

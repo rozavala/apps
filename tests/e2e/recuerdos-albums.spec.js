@@ -453,10 +453,12 @@ test.describe('Albums in Recuerdos', () => {
     await expect(page.locator('.fam-card', { hasText: 'Álbumes de fotos' })).toHaveCount(0);
     const card = page.locator('a.fam-recu');
     await expect(card).toHaveCount(1);
-    // 5 Dec 2026: an album of December in a past year ("Un mes como este"), opening in Recuerdos
-    await expect(card.locator('.fam-tmeta')).toHaveText(/^Un mes como este · hace \d años$/);
-    await expect(card.locator('h2')).toHaveText(/^(Los 80 de la abuela|Navidad 2022)$/);
-    await expect(card).toHaveAttribute('href', new RegExp('^recuerdos\\.html#a-(' + S.AL.cumple + '|' + S.AL.navidad + ')$'));
+    // 5 Dec 2026: nothing of this very day; the album of 3 December 2019, two days before, said as such
+    await expect(card.locator('.fam-tmeta')).toHaveText('Por estas fechas, el 3 de diciembre de 2019');
+    await expect(card.locator('h2')).toHaveText('Los 80 de la abuela');
+    await expect(card.locator('.fam-rmeta')).toHaveText('Viña del Mar · hace 7 años');
+    await expect(card).toHaveAttribute('href', 'recuerdos.html#a-' + S.AL.cumple);
+    await expect(page.locator('.fam-dmore')).toHaveCount(0);
   });
 
   test("Actividad: an album opened counts for Recuerdos, and so do the old Álbumes days", async ({ page }) => {
