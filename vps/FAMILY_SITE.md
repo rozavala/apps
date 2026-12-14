@@ -1054,30 +1054,35 @@ arrives); about 800 px wide is plenty.
 - "Today" is the viewer's: the hub sends its device's own day (`date`;
   the family lives in Chile and California, so near midnight the two
   disagree). Without a valid `date` the server uses Santiago's day.
-- Only memories with an exact date count: year, month and day, not
-  approximate (`approx`); videos, albums and dated recordings alike
-  (they are all in the list already). The memory's year must be earlier
-  than the day it matches.
-- A memory of this very day and month: "Un día como hoy · hace N años".
-  Else the nearest day within 3 days either side, tried in the order
-  −1, +1, −2, +2, −3, +3 on the calendar (so 1 January looks back at
-  31 December, 30 December looks ahead to 2 January): "Un día como ayer"
-  / "Un día como mañana · hace N años", and from 2 days away "Por estas
-  fechas, el 12 de diciembre de 1994" (the place and "hace N años" under
-  the title). Nothing within 3 days: **no card at all** (the hub before
-  this fell back to the same month, then to any memory; not any more).
+- In this order, the first that has one:
+  1. A memory with an exact date (year, month and day, not approximate;
+     videos, albums and dated recordings alike) on this very day and month
+     in an earlier year: "Un día como hoy · hace N años".
+  2. The nearest day within 3 days either side, tried in the order −1, +1,
+     −2, +2, −3, +3 on the calendar (so 1 January looks back at
+     31 December, 30 December looks ahead to 2 January), exact dates only:
+     "Un día como ayer" / "Un día como mañana · hace N años", and from 2
+     days away "Por estas fechas, el 12 de diciembre de 1994" (the place
+     and "hace N años" under the title).
+  3. A memory of a past year with this month (an approximate date or one
+     without a day counts here): "Un mes como este · hace N años", as
+     before.
+  4. One picked for the day from all of them: "Un recuerdo de la familia",
+     as before. So the card shows every day there is a memory.
 - 29 February counts on 28 February in a year without one (and on its own
   day in a leap year).
-- Several memories of that day: one, the same all day for everyone
-  (picked by the day from their ids). The others: "y N más de ese día"
+- Several memories: one, the same all day for everyone (picked by the day
+  from their ids). On this very day, the others are "y N más de ese día"
   under the card, a link to `recuerdos.html?dia=MM-DD` (the timeline
   filtered to that day and month in every year, with a chip "Del 12 de
   diciembre, todos los años" to take it away).
 - Moments set apart are left out unless `?aparte=` turns their group on
   (the hub sends what the person ticked in Recuerdos).
-- The answer: `{ show: false, day }` or `{ show: true, day, offset (−3..3),
-  years, match (the day matched, YYYY-MM-DD), md (MM-DD), more, mode
-  ('day' | 'near'), memory: { id, kind, title, date, place, cover, length } }`.
+- The answer: `{ show: false, day }` (no memory at all) or `{ show: true,
+  day, mode ('day' | 'near' | 'month' | 'any'), offset (−3..3; null for
+  month and any), years, match (the day matched, YYYY-MM-DD) and md
+  (MM-DD) for day and near, more (the other memories of this very day;
+  0 unless day), memory: { id, kind, title, date, place, cover, length } }`.
   It links to `recuerdos.html#<id>`. Nothing is read again for it beyond
   what the list reads.
 

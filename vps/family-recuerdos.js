@@ -98,8 +98,8 @@
 
    "Un día como hoy" (GET today?date=YYYY-MM-DD, the viewer's own day; else
    Santiago's): an exact date on that day and month in an earlier year,
-   else the nearest within 3 days, else none (js/recuerdos-engine.js
-   pickToday).
+   else the nearest within 3 days, else the same month, else one of the
+   day (js/recuerdos-engine.js pickToday).
 
    "Dichos y brindis": toasts, speeches, sayings, poems and songs, each a
    stretch [t0, t1] (seconds into a tape moment's clip) with its words, in
@@ -956,8 +956,10 @@ function create(deps) {
   /**
    * The hub's "Un día como hoy"; on: the groups of moments set apart the person turned on;
    * date: the viewer's own day ('YYYY-MM-DD', the page sends it: the family is in two time
-   * zones), else the family's (Santiago's). Gives { show: false } or { show, day, offset,
-   * years, match (the day matched), md, more (other memories of that day), mode, memory }.
+   * zones), else the family's (Santiago's). Gives { show: false } (no memory at all) or
+   * { show, day, mode: 'day' | 'near' | 'month' | 'any', offset (-3..3, or null for month and
+   * any), years, match / md (the day matched: day and near only; else null), more (the other
+   * memories of this very day: day only, else 0), memory }.
    */
   function today(on, date) {
     const day = R.parseDay(date) ? date : N.localDay(TZ, now());
@@ -966,8 +968,8 @@ function create(deps) {
     if (!pick) return { show: false, day };
     const m = list.find(x => x.id === pick.id);
     return {
-      show: true, day, offset: pick.offset, years: pick.years, match: pick.day, md: pick.md, more: pick.count - 1,
-      mode: pick.offset === 0 ? 'day' : 'near',   // what the hub before this one read
+      show: true, day, mode: pick.mode, offset: pick.offset, years: pick.years,
+      match: pick.day || null, md: pick.md || null, more: pick.mode === 'day' ? pick.count - 1 : 0,
       memory: { id: m.id, kind: m.kind, title: m.title, date: m.date, place: m.place, cover: m.cover, length: m.open.length || null }
     };
   }

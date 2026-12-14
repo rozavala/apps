@@ -1,7 +1,7 @@
 // @ts-check
 // Recuerdos in a browser: the hub's "Un día como hoy" (the viewer's own day,
-// the nearest day within 3 when nothing is of this very day, "y N más" to
-// Recuerdos filtered to that day, no card when nothing is near) and "Dichos y
+// the nearest day within 3 when nothing is of this very day, then this month,
+// then one of the day; "y N más" to Recuerdos filtered to that day) and "Dichos y
 // brindis" (the list with its filters, a stretch played in place, a person's
 // page, "En este momento" on a moment's sheet, an admin adding, changing and
 // deleting one from there). The pages are the real files with the tags the
@@ -162,13 +162,15 @@ test.describe('the hub: "Un día como hoy"', () => {
     await expect(page.locator('.rc-card .rc-title')).toHaveCount(3);   // the trip is set apart
   });
 
-  test('the nearest day within 3, said honestly; 4 days off, no card at all', async ({ page }) => {
+  test('the nearest day within 3, said honestly; then this month; then one of the day', async ({ page }) => {
     S = await site();
     await page.setViewportSize({ width: 360, height: 780 });
     // 8 December in California: yesterday's memories
     await S.open(page, ANA, '/familia.html', new Date('2026-12-08T20:00:00Z'));
     const card = page.locator('a.fam-dia');
     await expect(card.locator('.fam-tmeta')).toHaveText(/^Un día como ayer · hace (32|25) años$/);
+    // "y N más" only on this very day
+    await expect(page.locator('.fam-dmore')).toHaveCount(0);
     // 17 March: the boat ride of 15 March 1998
     await page.clock.setFixedTime(new Date('2026-03-17T20:00:00Z'));
     await page.goto('/familia.html');
@@ -177,12 +179,17 @@ test.describe('the hub: "Un día como hoy"', () => {
     await expect(card.locator('.fam-rmeta')).toHaveText('Lago Azul · hace 28 años');
     await expect(page.locator('.fam-dmore')).toHaveCount(0);
     await shot(page, 'hub-por-estas-fechas-360.png', page.locator('section.fam-sec', { has: card }));
-    // 19 March: 4 days off: nothing (no month, no memory of the day)
+    // 19 March: 4 days off: the month's memory, as the card always did
     await page.clock.setFixedTime(new Date('2026-03-19T20:00:00Z'));
     await page.goto('/familia.html');
-    await expect.poll(() => S.asked).toContain('today?date=2026-03-19');
-    await expect(page.locator('.fam-card', { hasText: 'Recuerdos' })).toBeVisible();
-    await expect(card).toHaveCount(0);
+    await expect(card.locator('.fam-tmeta')).toHaveText('Un mes como este · hace 28 años');
+    await expect(card.locator('h2')).toHaveText('Paseo en bote');
+    expect(S.asked).toContain('today?date=2026-03-19');
+    // June: nothing of the month either: a memory of the day, so the card still shows
+    await page.clock.setFixedTime(new Date('2026-06-10T20:00:00Z'));
+    await page.goto('/familia.html');
+    await expect(card.locator('.fam-tmeta')).toHaveText('Un recuerdo de la familia');
+    await expect(page.locator('.fam-dmore')).toHaveCount(0);
   });
 
   test('"today" is the device\'s own day: 23:30 of the 6th in California is still the 6th there', async ({ page }) => {

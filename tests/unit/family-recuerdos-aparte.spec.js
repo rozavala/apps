@@ -126,9 +126,9 @@ test('the timeline, its counts and lists, the search and "Un día como hoy" leav
   expect(find(off, 'mercado')).toEqual([]);
   expect(find(on, 'lisboa')).toEqual(['v-cinta-01-02']);
   // the hub: 7 December, a moment of this very day only when its group is on
-  // (nothing else within 3 days of it: no card while they are hidden)
-  expect(E.pickToday(off, '2026-12-07')).toBeNull();
-  expect(E.pickToday(on, '2026-12-07')).toEqual({ id: 'v-cinta-01-02', offset: 0, years: 35, day: '2026-12-07', md: '12-07', count: 1 });
+  // (nothing else within 3 days of it: this month's shown one while they are hidden)
+  expect(E.pickToday(off, '2026-12-07')).toMatchObject({ mode: 'month', id: 'v-cinta-01-01' });
+  expect(E.pickToday(on, '2026-12-07')).toEqual({ id: 'v-cinta-01-02', mode: 'day', offset: 0, years: 35, day: '2026-12-07', md: '12-07', count: 1 });
   expect(E.pickToday(on, '2026-12-10')).toMatchObject({ id: 'v-cinta-01-03', offset: -1 });
   // a person's page shows them all (the page uses the whole list there)
   expect(all.memories.filter(m => E.hasPerson(m, 't:I2')).map(m => m.id)).toEqual(['v-cinta-01-04', 'v-cinta-01-02']);
@@ -196,12 +196,12 @@ test.describe('the server', () => {
   });
 
   test('"Un día como hoy" leaves them out unless ?aparte= turns their group on', async () => {
-    // nothing else within 3 days of 7 December: no card while they are hidden
+    // nothing else within 3 days of 7 December: this month's shown one while they are hidden
     let t = (await S.json('GET', R + '/today', ANA)).body;
-    expect(t).toEqual({ show: false, day: '2026-12-07' });
+    expect(t).toMatchObject({ show: true, day: '2026-12-07', mode: 'month', offset: null, more: 0, memory: { id: 'v-cinta-01-01' } });
     for (const q of ['?aparte=otro', '?aparte=', '?aparte=VIAJES-PAPAS', '?aparte=' + 'x'.repeat(300)]) {
       t = (await S.json('GET', R + '/today' + q, ANA)).body;
-      expect(t.show, q).toBe(false);
+      expect(t.memory.id, q).toBe('v-cinta-01-01');
     }
     t = (await S.json('GET', R + '/today?aparte=viajes-papas', ANA)).body;
     expect(t).toMatchObject({ show: true, offset: 0, mode: 'day', years: 35, memory: { id: 'v-cinta-01-02', title: 'Los papás pasean por el puerto', place: 'Lisboa' } });
@@ -209,7 +209,7 @@ test.describe('the server', () => {
     expect(t.memory.id).toBe('v-cinta-01-02');
     // the 20th's memory (shown) is near the viewer's 18th
     t = (await S.json('GET', R + '/today?date=2026-12-18', ANA)).body;
-    expect(t).toMatchObject({ show: true, offset: 2, memory: { id: 'v-cinta-01-01' } });
+    expect(t).toMatchObject({ show: true, mode: 'near', offset: 2, memory: { id: 'v-cinta-01-01' } });
   });
 
   test('"¿Dónde se dice…?" leaves them out unless ?aparte= turns their group on', async () => {

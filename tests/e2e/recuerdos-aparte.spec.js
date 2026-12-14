@@ -216,10 +216,11 @@ test.describe('Recuerdos: moments set apart', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await S.open(page, ANA, '/familia.html');
     const card = page.locator('a.fam-dia');
-    // the switch off: nothing shown within 3 days of 7 December, so no card
-    await expect.poll(() => S.asked).toContain('today?date=2026-12-07');
-    await expect(page.locator('.fam-card', { hasText: 'Recuerdos' })).toBeVisible();
-    await expect(card).toHaveCount(0);
+    await expect(card).toBeVisible();
+    // the switch off: nothing shown within 3 days of 7 December, so this month's
+    await expect(card.locator('.fam-tmeta')).toHaveText('Un mes como este · hace 32 años');
+    await expect(card.locator('h2')).toHaveText('Asado de verano en el campo');
+    expect(S.asked).toContain('today?date=2026-12-07');
     await page.goto('/recuerdos.html');
     await page.getByRole('checkbox', { name: /Incluir viajes/ }).check();
     await page.goto('/familia.html');

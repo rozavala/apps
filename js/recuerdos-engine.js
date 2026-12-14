@@ -27,8 +27,9 @@
      readQuery / writeQuery   the filters in the address (?q=&tipo=…&dia=MM-DD)
      pickToday(list, day) the hub's "Un día como hoy": an exact date with
                           the viewer's day and month in an earlier year,
-                          else the nearest within 3 days, else none (one
-                          per day among several, the same all day)
+                          else the nearest within 3 days, else the same
+                          month, else one of the day (one per day among
+                          several, the same all day)
      localDay(date)       the device's own day, 'YYYY-MM-DD'
      DICHO_KINDS, dichoMatches(d, f), dichoPeople(list)
                           "Dichos y brindis": the kinds, the filters (kind,
@@ -295,28 +296,37 @@
   var NEAR = [0, -1, 1, -2, 2, -3, 3];
   /**
    * list: memories (those set apart already left out); today: 'YYYY-MM-DD', the viewer's own day.
-   * A memory with an exact date (year, month and day; not approximate) on today's day and month
-   * in an earlier year; else on the nearest day within 3 days either side (yesterday before
-   * tomorrow), the day counted on the calendar (so 1 January looks back at 31 December). 29
-   * February counts on 28 February in years without one. Among several of that day, one per
-   * day (the same all day for everyone with that list). Gives { id, offset (-3..3), years,
-   * day: 'YYYY-MM-DD' (the day matched), md: 'MM-DD', count (memories of that day) } or null.
+   * 1. a memory with an exact date (year, month and day; not approximate) on today's day and
+   *    month in an earlier year (mode 'day', offset 0);
+   * 2. else one on the nearest day within 3 days either side (yesterday before tomorrow), the
+   *    day counted on the calendar, so 1 January looks back at 31 December (mode 'near',
+   *    offset -3..3);
+   * 3. else one of a past year with this month (an approximate date, or one without a day,
+   *    counts here) (mode 'month');
+   * 4. else one of the day from all of them (mode 'any'), so there is always one.
+   * 29 February counts on 28 February in years without one. Among several, one per day (the
+   * same all day for everyone with that list). Gives { id, mode, offset (a number for 'day' and
+   * 'near', else null), years, day / md (the day matched, for 'day' and 'near'), count (how many
+   * were in the pick's pool) } or null (no memories, or not a day).
    */
   function pickToday(list, today) {
     var t = parseDay(today);
     if (!t || !list || !list.length) return null;
     var n = dayNum(t.y, t.m, t.d);
+    var two = function (x) { return (x < 10 ? '0' : '') + x; };
+    var choose = function (pool) { var id = ofTheDay(pool.map(function (m) { return m.id; }), n); return pool.filter(function (m) { return m.id === id; })[0]; };
     for (var i = 0; i < NEAR.length; i++) {
       var k = NEAR[i], u = new Date((n + k) * 864e5);
       var y = u.getUTCFullYear(), mo = u.getUTCMonth() + 1, d = u.getUTCDate(), leap = isLeap(y);
       var pool = list.filter(function (m) { return onDay(m, mo, d, leap) && m.date.y < y; });
       if (!pool.length) continue;
-      var id = ofTheDay(pool.map(function (m) { return m.id; }), n);
-      var pick = pool.filter(function (m) { return m.id === id; })[0];
-      var two = function (x) { return (x < 10 ? '0' : '') + x; };
-      return { id: id, offset: k, years: y - pick.date.y, day: y + '-' + two(mo) + '-' + two(d), md: two(mo) + '-' + two(d), count: pool.length };
+      var pick = choose(pool);
+      return { id: pick.id, mode: k === 0 ? 'day' : 'near', offset: k, years: y - pick.date.y, day: y + '-' + two(mo) + '-' + two(d), md: two(mo) + '-' + two(d), count: pool.length };
     }
-    return null;
+    var month = list.filter(function (m) { var dt = m.date; return dt && typeof dt.y === 'number' && dt.y < t.y && dt.m === t.m; });
+    var p = choose(month.length ? month : list);
+    var py = p.date && typeof p.date.y === 'number' ? p.date.y : null;
+    return { id: p.id, mode: month.length ? 'month' : 'any', offset: null, years: py !== null && py < t.y ? t.y - py : 0, count: month.length || list.length };
   }
   /** A day filter's value ('MM-DD', a day some year has) -> { m, d } or null. */
   function parseMd(s) {
