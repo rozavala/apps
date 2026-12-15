@@ -21,10 +21,11 @@
      dateLabel(date, lang) "4 de enero de 1994" / "enero de 1994" / "1994"
      timeline(list)       [{ decade, years: [{ y, items }] }] and undated
      matches(m, f, skip)  does a memory pass the filters (q, kind, person,
-                          place, tag, day 'MM-DD'), one facet left out if asked
+                          place, tag, day 'MM-DD', spot: a spot of the map's id),
+                          one facet left out if asked
      facets(list, f, persons)  the person / place / tag / kind lists with
                           counts (people: the linked ones only)
-     readQuery / writeQuery   the filters in the address (?q=&tipo=…&dia=MM-DD)
+     readQuery / writeQuery   the filters in the address (?q=&tipo=…&dia=MM-DD&sitio=<spot id>)
      pickToday(list, day) the hub's "Un día como hoy": an exact date with
                           the viewer's day and month in an earlier year,
                           else the nearest within 3 days, else the same
@@ -60,6 +61,7 @@
   var MEMORY_ID = /^(?:v-[a-z0-9-]{1,40}|a-[a-z0-9][a-z0-9_-]{0,39}|r-[a-f0-9]{32})$/;
   var UNSURE = /\s*\((?:revisar|por confirmar|\?)\)\s*$/i;
   var PERSON_KEY = /^(?:t:I\d{1,7}|m:p[a-f0-9]{12})$/;
+  var SPOT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;   // a spot of the map (vps/family-recuerdos.js, lugares.json)
   // Moments set apart: a tape's moment may say aparte: "<group>" (vps/family-recuerdos.js checks
   // it against this list). They are left out of the timeline, its filters and searches, and the
   // hub's "Un día como hoy" unless the person turned their group on; a person's page and a link
@@ -178,10 +180,12 @@
   }
   /**
    * f: { q, kind, person, place, tag, day } (place and tag folded, person a key or a folded name,
-   * day 'MM-DD': memories of that day in any year, as the hub's card counts them); skip: a facet to leave out.
+   * day 'MM-DD': memories of that day in any year, as the hub's card counts them; spot: a spot's id,
+   * the memories the map puts there, from the server's m.spots); skip: a facet to leave out.
    */
   function matches(m, f, skip) {
     if (f.day) { var md = parseMd(f.day); if (md && !onDay(m, md.m, md.d, false)) return false; }
+    if (f.spot && !(Array.isArray(m.spots) && m.spots.indexOf(f.spot) >= 0)) return false;
     if (f.kind && skip !== 'kind' && m.kind !== f.kind) return false;
     if (f.person && skip !== 'person' && !hasPerson(m, f.person)) return false;
     if (f.place && skip !== 'place' && fold(m.place) !== f.place) return false;
@@ -196,7 +200,7 @@
   function normFilters(f) {
     f = f || {};
     var person = String(f.person || '').trim();
-    return { q: String(f.q || ''), kind: KINDS.indexOf(f.kind) >= 0 ? f.kind : '', person: PERSON_KEY.test(person) ? person : fold(person), place: fold(f.place), tag: fold(f.tag), day: parseMd(f.day) ? String(f.day) : '' };
+    return { q: String(f.q || ''), kind: KINDS.indexOf(f.kind) >= 0 ? f.kind : '', person: PERSON_KEY.test(person) ? person : fold(person), place: fold(f.place), tag: fold(f.tag), day: parseMd(f.day) ? String(f.day) : '', spot: SPOT_ID.test(String(f.spot || '')) ? String(f.spot) : '' };
   }
   /**
    * What each filter offers, counted among the memories that pass the other filters:
@@ -244,13 +248,14 @@
   }
 
   // The filters in the address, so a filtered view can be shared or bookmarked
-  var QKEYS = { q: 'q', kind: 'tipo', person: 'persona', place: 'lugar', tag: 'tema', day: 'dia' };
+  // (lugar is the place's text, as written; sitio a spot of the map, which may hold several texts)
+  var QKEYS = { q: 'q', kind: 'tipo', person: 'persona', place: 'lugar', tag: 'tema', day: 'dia', spot: 'sitio' };
   var KIND_WORD = { video: 'videos', album: 'albumes', recording: 'grabaciones' };
   function readQuery(search) {
     var p = new URLSearchParams(String(search || '').replace(/^\?/, ''));
     var kw = p.get(QKEYS.kind) || '', kind = '';
     Object.keys(KIND_WORD).forEach(function (k) { if (KIND_WORD[k] === kw || k === kw) kind = k; });
-    return { q: (p.get(QKEYS.q) || '').slice(0, 100), kind: kind, person: (p.get(QKEYS.person) || '').slice(0, 80), place: (p.get(QKEYS.place) || '').slice(0, 80), tag: (p.get(QKEYS.tag) || '').slice(0, 40), day: parseMd(p.get(QKEYS.day)) ? p.get(QKEYS.day) : '' };
+    return { q: (p.get(QKEYS.q) || '').slice(0, 100), kind: kind, person: (p.get(QKEYS.person) || '').slice(0, 80), place: (p.get(QKEYS.place) || '').slice(0, 80), tag: (p.get(QKEYS.tag) || '').slice(0, 40), day: parseMd(p.get(QKEYS.day)) ? p.get(QKEYS.day) : '', spot: SPOT_ID.test(p.get(QKEYS.spot) || '') ? p.get(QKEYS.spot) : '' };
   }
   function writeQuery(f) {
     var p = new URLSearchParams();
@@ -260,6 +265,7 @@
     if (f.place) p.set(QKEYS.place, f.place);
     if (f.tag) p.set(QKEYS.tag, f.tag);
     if (f.day && parseMd(f.day)) p.set(QKEYS.day, f.day);
+    if (f.spot && SPOT_ID.test(f.spot)) p.set(QKEYS.spot, f.spot);
     var s = p.toString();
     return s ? '?' + s : '';
   }
@@ -527,7 +533,7 @@
   function minutes(sec) { return Math.max(1, Math.round((Number(sec) || 0) / 60)); }
 
   var api = {
-    KINDS: KINDS, MEMORY_ID: MEMORY_ID, PERSON_KEY: PERSON_KEY, fold: fold, parseName: parseName, personKey: personKey, personOf: personOf, hasPerson: hasPerson,
+    KINDS: KINDS, MEMORY_ID: MEMORY_ID, PERSON_KEY: PERSON_KEY, SPOT_ID: SPOT_ID, fold: fold, parseName: parseName, personKey: personKey, personOf: personOf, hasPerson: hasPerson,
     dateKey: dateKey, dateLabel: dateLabel, fromIso: fromIso, sortMemories: sortMemories, timeline: timeline,
     matches: matches, normFilters: normFilters, facets: facets, readQuery: readQuery, writeQuery: writeQuery,
     pickToday: pickToday, ofTheDay: ofTheDay, parseDay: parseDay, parseMd: parseMd, localDay: localDay, exactDay: exactDay, onDay: onDay, clock: clock, minutes: minutes,

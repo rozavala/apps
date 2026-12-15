@@ -108,7 +108,7 @@ test('people: an entry is linked (a key) or free text; two people with one name 
 test('the filters in the address, and back', () => {
   const q = R.writeQuery({ q: ' asado ', kind: 'video', person: 'Diego', place: 'Ñipas', tag: '' });
   expect(q).toBe('?q=asado&tipo=videos&persona=Diego&lugar=%C3%91ipas');
-  expect(R.readQuery(q)).toEqual({ q: 'asado', kind: 'video', person: 'Diego', place: 'Ñipas', tag: '', day: '' });
+  expect(R.readQuery(q)).toEqual({ q: 'asado', kind: 'video', person: 'Diego', place: 'Ñipas', tag: '', day: '', spot: '' });
   expect(R.readQuery('?tipo=nada&persona=' + 'x'.repeat(200))).toMatchObject({ kind: '', person: 'x'.repeat(80) });
   expect(R.writeQuery({})).toBe('');
 });

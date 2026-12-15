@@ -64,6 +64,16 @@
        (the start where the video is), "Editar" and "Borrar";
      - ?dia=MM-DD (the hub's "y N más de ese día"): the memories of that
        day in every year, with a chip to take it away;
+     - "Mapa" (?mapa=1, from "Mapa (N lugares)" at the top): the memories
+       on a map drawn from bundled outlines (js/recuerdos-geo.js, Natural
+       Earth, loaded only by this view; no tiles, no map service). Each
+       memory's spots come from the server (lugares.json: a place text ->
+       spots). Chile and the world (&marco=mundo), pan, pinch, wheel, +/−
+       and keys; dots sized by their memories, merged when they would
+       touch; a dot's sheet (#sitio-<id>) with its memories and "Ver todos
+       en la línea de tiempo" (?sitio=<id>); decades and a person
+       (&desde=&hasta=&persona=); the same spots as a list under the map.
+       Admins: "Lugares sin ubicar" and a spot's name, coordinates, texts;
      - "¿Nos ayudas?" on a sheet: anyone signed in may say who a name
        nobody has confirmed is (searching the tree and the family, or
        typing it), who else was in an album, or leave a short note
@@ -82,7 +92,7 @@
 
   var root = document.getElementById('rc-root');
   if (!root) return;
-  var E = window.RecuerdosEngine, A = window.RecuerdosArt, AF = window.AlbumesForm;
+  var E = window.RecuerdosEngine, A = window.RecuerdosArt, AF = window.AlbumesForm, M = window.RecuerdosMapa;
   var BASE = '/api/family/recuerdos';
   var ALBUMS = '/api/family/albumes';
   var NEW_ALBUM = 'nuevo-album';   // the add sheet's # (not a memory id)
@@ -91,7 +101,7 @@
     me: null, list: null, byId: {}, persons: {}, sources: {}, nsug: 0, err: null, loading: true,
     aparte: [],   // the groups of moments set apart there are: [{ id, es, en, n }]
     on: [],       // the ones this person turned on (kept in this browser: E.apartStored)
-    f: { q: '', kind: '', person: '', place: '', tag: '', day: '' },
+    f: { q: '', kind: '', person: '', place: '', tag: '', day: '', spot: '' },
     view: 'list', queue: null, qmsg: null, qbusy: null,
     open: null, fromPage: false, back: null,
     help: null,   // the "¿Nos ayudas?" panel on the open sheet
@@ -107,7 +117,13 @@
     editAfter: null, // an old albumes.html#/a/<id>/editar: open that album's editor when it is here
     // "Dichos y brindis": the list (GET gives them, each with its moment's date, place and clip),
     // the view's filters (?dichos=1&clase=<kind>&quien=<key or name>) and an admin's form on a sheet
-    dichos: [], dById: {}, df: { kind: '', who: '' }, dform: null, dmsg: null, songs: null
+    dichos: [], dById: {}, df: { kind: '', who: '' }, dform: null, dmsg: null, songs: null,
+    // "Mapa": the spots (GET gives them; each memory its spots), the place texts' table (admins),
+    // the view's filters (?mapa=1&marco=mundo&desde=1980&hasta=1990&persona=<key>), where each
+    // framing was left, the open spot's sheet, the outlines (js/recuerdos-geo.js, loaded by the view)
+    // and an admin's "Lugares sin ubicar"
+    spots: [], spById: {}, places: null,
+    mf: { frame: 'chile', from: null, to: null, person: '' }, mv: {}, msheet: null, geo: null, madm: null, mmsg: null
   };
 
   // ---------------------------------------------------------------
@@ -216,7 +232,7 @@
   // ---------------------------------------------------------------
   // Filters
   // ---------------------------------------------------------------
-  function active() { var f = S.f; return !!(String(f.q).trim() || f.kind || f.person || f.place || f.tag || f.day); }
+  function active() { var f = S.f; return !!(String(f.q).trim() || f.kind || f.person || f.place || f.tag || f.day || f.spot); }
   function personPage() { return isPersonKey(S.f.person); }
   /** The groups set apart shown now: all of them on a person's page, else the ones turned on. */
   function onNow() { return personPage() ? S.aparte.map(function (g) { return g.id; }) : S.on; }
@@ -274,6 +290,11 @@
     if (md) {
       h += '<p class="rc-daychip"><span>' + esc(T('Del ' + md.d + ' de ' + MONTHS[md.m - 1] + ', todos los años', MONTHS_EN[md.m - 1] + ' ' + md.d + ', every year')) + '</span>' +
         '<button type="button" class="rc-x small" data-act="noday" aria-label="' + esc(T('Quitar el día', 'Remove the day')) + '">' + A.icon.close + '</button></p>';
+    }
+    if (S.f.spot) {
+      var sp = S.spById[S.f.spot];
+      h += '<p class="rc-daychip">' + A.icon.pin + '<span>' + esc(T('En ' + (sp ? sp.name : S.f.spot) + ' (en el mapa)', 'In ' + (sp ? sp.name : S.f.spot) + ' (on the map)')) + '</span>' +
+        '<button type="button" class="rc-x small" data-act="nospot" aria-label="' + esc(T('Quitar el lugar del mapa', 'Remove the map\'s place')) + '">' + A.icon.close + '</button></p>';
     }
     h += '<div class="rc-sels">';
     if (fc.person.length || S.f.person) h += personSelect(fc.person, S.f.person);
@@ -428,7 +449,7 @@
       '<p>' + esc(T('Los videos de la familia, los álbumes de fotos y las grabaciones, en una sola línea del tiempo: de lo más nuevo a lo más antiguo.', 'The family\'s home videos, photo albums and recordings on one timeline, newest first.')) + '</p>' +
       '<p class="rc-small" id="rc-icount"' + (counts ? '' : ' hidden') + '>' + esc(counts) + '</p>' +
       (S.sources.albumes && AF ? '<p class="rc-add"><a class="rc-plain rc-aladd" href="#' + NEW_ALBUM + '" data-act="aladd">' + A.icon.plus + '<span>' + esc(T('Agregar un álbum', 'Add an album')) + '</span></a></p>' : '') +
-      dichosEntry() + adminEntry() + '</div></section>';
+      dichosEntry() + mapaEntry() + adminEntry() + '</div></section>';
   }
   function initials(name) {
     var w = String(name || '?').trim().split(/\s+/).filter(function (x) { return /^[\p{L}]/u.test(x); });
@@ -519,6 +540,7 @@
   function pageHtml() {
     if (S.view === 'queue') return top() + queueHtml();
     if (S.view === 'dichos') return top() + dichosPage();
+    if (S.view === 'mapa') return top() + mapaPage();
     var h = top() + (personPage() ? personHero() + personCumples() + personDichos() : intro());
     if (!S.list.length) {
       return h + '<section class="fam-sec"><h2 class="fam-h2">' + esc(T('Todavía no hay recuerdos', 'No memories yet')) + '</h2><p class="fam-empty">' +
@@ -537,7 +559,8 @@
     document.documentElement.lang = lang() === 'en' ? 'en' : 'es';
     var p = isPersonKey(S.f.person) ? S.persons[S.f.person] : null;
     document.title = p ? p.name + ' · ' + T('Recuerdos', 'Memories') : S.view === 'queue' ? T('Sugerencias · Recuerdos', 'Suggestions · Memories')
-      : S.view === 'dichos' ? T('Dichos y brindis · Recuerdos', 'Toasts and sayings · Memories') : T('Recuerdos · Familia', 'Memories · Family');
+      : S.view === 'dichos' ? T('Dichos y brindis · Recuerdos', 'Toasts and sayings · Memories')
+      : S.view === 'mapa' ? T('Mapa · Recuerdos', 'Map · Memories') : T('Recuerdos · Familia', 'Memories · Family');
     if (S.err) {
       root.innerHTML = (S.me ? top() : '') + '<section class="fam-hello"><h1>' + esc(T('No se pudo cargar', 'It could not be loaded')) + '</h1><p>' +
         esc(T('Revisa la conexión y recarga la página.', 'Check the connection and reload the page.')) + '</p><button class="fam-btn" type="button" data-act="reload">' + esc(T('Recargar', 'Reload')) + '</button></section>';
@@ -547,11 +570,14 @@
     syncDicho();
     root.innerHTML = pageHtml();
     if (p) seen('persona', S.f.person);
+    if (S.view === 'mapa') { attachMap(); ensureGeo(); }
     if (S.open) renderSheet();
+    if (S.msheet) renderSpotSheet();
   }
   // after a filter: the filters and the timeline, not the search box (it keeps its focus)
   function update(focusSel) {
     if (S.view === 'dichos') { updateDichos(focusSel); return; }
+    if (S.view === 'mapa') { updateMapa(focusSel); return; }
     var f = document.getElementById('rc-filters'), it = document.getElementById('rc-items');
     syncDicho();
     if (f) f.innerHTML = filtersHtml();
@@ -564,6 +590,7 @@
   function queryString() {
     if (S.view === 'queue') return '?sugerencias=1';
     if (S.view === 'dichos') return '?dichos=1' + (S.df.kind ? '&clase=' + encodeURIComponent(S.df.kind) : '') + (S.df.who ? '&quien=' + encodeURIComponent(S.df.who) : '');
+    if (S.view === 'mapa') return mapaQuery();
     return E.writeQuery(S.f);
   }
   function writeAddress() {
@@ -572,11 +599,12 @@
   }
   /** Go to a person's page (or back to everyone, key ''): the other filters cleared, a new step in history. */
   function goPerson(key, replace) {
-    S.f = { q: '', kind: '', person: key || '', place: '', tag: '', day: '' };
+    S.f = { q: '', kind: '', person: key || '', place: '', tag: '', day: '', spot: '' };
     S.rename = null;
     S.view = 'list';
     S.df = { kind: '', who: '' };
     stopDichos();
+    hideSpot();
     var url = location.pathname + E.writeQuery(S.f);
     if (replace) history.replaceState(history.state, '', url); else history.pushState({ rc: 1 }, '', url);
     renderAll();
@@ -1011,6 +1039,669 @@
   }
 
   // ---------------------------------------------------------------
+  // "Mapa": the memories on a map. A memory's place text is looked up in the server's table
+  // (lugares.json) and each memory comes with its spots; the outlines are bundled
+  // (js/recuerdos-geo.js, Natural Earth, loaded only here) and drawn as SVG: no tiles, no map
+  // service, nothing asked of anyone else. Two framings (Chile, the world), pan, pinch, wheel
+  // and +/−; the dots merge when they would touch. A dot opens a sheet with its memories; under
+  // the map the same spots as a list, by region of Chile and by country.
+  // ---------------------------------------------------------------
+  var GEO_SRC = 'js/recuerdos-geo.js?v=1';
+  // "Ver todo": four corners of a frame
+  var FRAME_ICON = '<svg class="rc-ico" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>';
+  function spotOk(x) { return x && E.SPOT_ID.test(x.id || '') && typeof x.name === 'string' && x.name && M && M.okCoords(x.lat, x.lng); }
+  /** The memories the map counts: the switch's groups, the years, the person. */
+  function mapList() {
+    var f = S.mf;
+    return E.apart(S.list || [], S.on).filter(function (m) {
+      return Array.isArray(m.spots) && m.spots.length && M.inYears(m, f.from, f.to) && (!f.person || E.hasPerson(m, f.person));
+    });
+  }
+  function mapaEntry() {
+    if (!M || !S.list) return '';
+    var n = S.spots.length;
+    var placed = E.apart(S.list, S.on).some(function (m) { return Array.isArray(m.spots) && m.spots.length; });
+    if (!placed && !(isAdmin() && S.list.some(function (m) { return m.place; }))) return '';
+    return '<p class="rc-add"><a class="rc-plain rc-mlink" href="recuerdos.html?mapa=1" data-act="mapa">' + A.icon.pin +
+      '<span>' + esc(T('Mapa', 'Map') + (n ? ' (' + plural(n, T('lugar', 'place'), T('lugares', 'places')) + ')' : '')) + '</span></a></p>';
+  }
+  function goMapa() {
+    S.view = 'mapa'; S.f = { q: '', kind: '', person: '', place: '', tag: '', day: '', spot: '' };
+    history.pushState({ rc: 1 }, '', location.pathname + mapaQuery());
+    renderAll(); window.scrollTo(0, 0);
+    var h = root.querySelector('h1'); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
+  }
+  function mapaQuery() {
+    var f = S.mf, q = '?mapa=1';
+    if (f.frame === 'mundo') q += '&marco=mundo';
+    if (f.from != null) q += '&desde=' + f.from;
+    if (f.to != null) q += '&hasta=' + f.to;
+    if (f.person) q += '&persona=' + encodeURIComponent(f.person);
+    return q;
+  }
+  /** The map's filters from the address. */
+  function readMf() {
+    var p = new URLSearchParams(location.search.replace(/^\?/, ''));
+    var dec = function (v) { return /^(1[89]|20)\d0$/.test(v || '') ? +v : null; };
+    var from = dec(p.get('desde')), to = dec(p.get('hasta'));
+    if (from != null && to != null && from > to) { var x = from; from = to; to = x; }
+    var person = String(p.get('persona') || '');
+    return { frame: p.get('marco') === 'mundo' ? 'mundo' : 'chile', from: from, to: to, person: E.PERSON_KEY.test(person) ? person : '' };
+  }
+  // ---- the outlines, loaded once, when the view first opens ----
+  function ensureGeo() {
+    if (S.geo || !M) return;
+    if (window.RecuerdosGeo) { S.geo = window.RecuerdosGeo; geoCame(); return; }
+    S.geo = 'loading';
+    var sc = document.createElement('script');
+    sc.src = GEO_SRC;
+    sc.onload = function () { S.geo = window.RecuerdosGeo && Array.isArray(window.RecuerdosGeo.countries) ? window.RecuerdosGeo : 'error'; geoCame(); };
+    sc.onerror = function () { S.geo = 'error'; geoCame(); };
+    document.head.appendChild(sc);
+  }
+  function geoCame() {
+    if (S.view !== 'mapa') return;
+    var box = document.getElementById('rc-mapbox'), list = document.getElementById('rc-mlist');
+    if (box) { box.outerHTML = mapBoxHtml(); attachMap(); }
+    if (list) list.outerHTML = spotListHtml();
+    if (S.msheet) renderSpotSheet();
+  }
+  function hasGeo() { return S.geo && typeof S.geo === 'object'; }
+  // where a spot is (country, region of Chile), worked out once a spot and its coordinates
+  var locCache = {};
+  function locOf(sp) {
+    if (!hasGeo()) return null;
+    var k = sp.id + '@' + sp.lat + ',' + sp.lng;
+    if (!locCache[k]) locCache[k] = M.locate(S.geo, sp.lat, sp.lng);
+    return locCache[k];
+  }
+  function whereText(sp) {
+    var l = locOf(sp);
+    if (!l || !l.country) return '';
+    var c = T(l.country.es, l.country.en);
+    return l.region ? l.region.es + ' · ' + c : c;
+  }
+
+  // ---- the page ----
+  function decadeSelect(id, act, label, cur, decs) {
+    return '<label class="rc-sel" for="' + id + '"><span>' + esc(label) + '</span><select id="' + id + '" data-act="' + act + '">' +
+      '<option value="">' + esc(act === 'mfrom' ? T('Siempre', 'Always') : T('Hoy', 'Today')) + '</option>' +
+      decs.map(function (d) { return '<option value="' + d + '"' + (d === cur ? ' selected' : '') + '>' + esc(decadeName(d)) + '</option>'; }).join('') + '</select></label>';
+  }
+  function mapFiltersHtml() {
+    var f = S.mf, base = E.apart(S.list || [], S.on).filter(function (m) { return Array.isArray(m.spots) && m.spots.length; });
+    var decs = [];
+    base.forEach(function (m) { var d = M.decadeOf(m); if (d !== null && decs.indexOf(d) < 0) decs.push(d); });
+    decs.sort(function (a, b) { return a - b; });
+    var h = '<div class="rc-kinds" role="group" aria-label="' + esc(T('Qué mapa', 'Which map')) + '">' +
+      ['chile', 'mundo'].map(function (k) {
+        return '<button type="button" class="rc-kind" data-act="mframe" data-v="' + k + '" aria-pressed="' + (f.frame === k) + '">' + esc(k === 'chile' ? 'Chile' : T('Mundo', 'World')) + '</button>';
+      }).join('') + '</div>';
+    h += '<div class="rc-sels rc-msels">';
+    if (decs.length > 1 || f.from != null || f.to != null) h += decadeSelect('rc-mfrom', 'mfrom', T('Desde', 'From'), f.from, decs) + decadeSelect('rc-mto', 'mto', T('Hasta', 'To'), f.to, decs);
+    var people = E.facets(base.filter(function (m) { return M.inYears(m, f.from, f.to); }), {}, S.persons).person;
+    if (people.length || f.person) {
+      var has = people.some(function (p) { return p.key === f.person; });
+      h += '<label class="rc-sel rc-mwho" for="rc-mperson"><span>' + esc(T('¿Dónde aparece…?', 'Where is…?')) + '</span><select id="rc-mperson" data-act="mperson">' +
+        '<option value="">' + esc(T('Todas las personas', 'Everyone')) + '</option>' +
+        (f.person && !has ? '<option value="' + esc(f.person) + '" selected>' + esc(((S.persons[f.person] || {}).name || '?') + ' (0)') + '</option>' : '') +
+        people.map(function (p) { return '<option value="' + esc(p.key) + '"' + (p.key === f.person ? ' selected' : '') + '>' + esc(p.name + ' (' + p.n + ')') + '</option>'; }).join('') + '</select></label>';
+    }
+    h += '</div>';
+    var list = mapList(), counts = M.bySpot(list), nsp = Object.keys(counts).filter(function (id) { return S.spById[id]; }).length;
+    h += '<div class="rc-countrow"><p class="rc-count" id="rc-count" role="status">' +
+      esc(T(plural(list.length, 'recuerdo', 'recuerdos') + ' en ' + plural(nsp, 'lugar', 'lugares'), plural(list.length, 'memory', 'memories') + ' in ' + plural(nsp, 'place', 'places'))) + '</p>' +
+      (f.from != null || f.to != null || f.person ? '<button type="button" class="fam-btn small ghost" data-act="mclear">' + A.icon.clear + '<span>' + esc(T('Quitar filtros', 'Clear filters')) + '</span></button>' : '') + '</div>';
+    return h;
+  }
+  function mapBoxHtml() {
+    var h = '<div class="rc-mapbox" id="rc-mapbox">';
+    if (!hasGeo()) {
+      return h + '<div class="rc-map rc-mwait"><p class="fam-note" role="status">' + esc(S.geo === 'error' ? T('No se pudo cargar el mapa. Abajo están todos los lugares en una lista.', 'The map could not be loaded. All the places are listed below.') : T('Cargando el mapa…', 'Loading the map…')) + '</p></div></div>';
+    }
+    var frame = S.mf.frame;
+    return h + '<div class="rc-map" id="rc-map"><svg id="rc-msvg" class="rc-msvg f-' + frame + '" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet" tabindex="0" role="group" aria-roledescription="' + esc(T('mapa', 'map')) + '" aria-label="' +
+      esc(T('Mapa de los recuerdos: las flechas lo mueven, + y − acercan y alejan; Tab pasa por los puntos.', 'Map of the memories: arrow keys move it, + and − zoom; Tab goes through the dots.')) + '">' +
+      '<g aria-hidden="true"><rect class="rc-sea" x="-2000" y="-2000" width="4000" height="4000"/>' + landSvg(frame) + '</g><g id="rc-mdots"></g></svg>' +
+      '<div class="rc-mzoom" role="group" aria-label="' + esc(T('Acercar o alejar', 'Zoom')) + '">' +
+      '<button type="button" class="rc-mz" data-act="mzoom" data-v="in" aria-label="' + esc(T('Acercar', 'Zoom in')) + '">+</button>' +
+      '<button type="button" class="rc-mz" data-act="mzoom" data-v="out" aria-label="' + esc(T('Alejar', 'Zoom out')) + '">−</button>' +
+      '<button type="button" class="rc-mz rc-mzall" data-act="mzoom" data-v="all" aria-label="' + esc(T('Ver todo', 'Show all')) + '">' + FRAME_ICON + '</button></div></div>' +
+      '<p class="rc-msrc">' + esc(T('Contornos: Natural Earth (dominio público).', 'Outlines: Natural Earth (public domain).')) + '</p></div>';
+  }
+  var landCache = {};
+  function landSvg(frame) {
+    if (landCache[frame]) return landCache[frame];
+    var F = M.FRAMES[frame], o = F.only, h = '';
+    S.geo.countries.forEach(function (c) {
+      if (o && !(c.b[2] >= o[0] && c.b[0] <= o[2] && c.b[3] >= o[1] && c.b[1] <= o[3])) return;
+      var d = c.r.map(function (r) { return M.ringPath(frame, M.decode(r)); }).join('');
+      if (d) h += '<path class="rc-land' + (c.id === 'chl' ? ' chl' : '') + '" d="' + d + '"/>';
+    });
+    if (frame === 'chile') {
+      h += '<path class="rc-reg" d="' + (S.geo.regions || []).map(function (g) { return g.r.map(function (r) { return M.ringPath(frame, M.decode(r)); }).join(''); }).join('') + '"/>';
+    }
+    return (landCache[frame] = h);
+  }
+  // the spots with how many of the shown memories each holds, in a framing's units
+  function spotPoints(frame) {
+    var counts = M.bySpot(mapList());
+    return S.spots.filter(function (sp) { return counts[sp.id]; }).map(function (sp) {
+      var p = M.project(frame, sp.lat, sp.lng);
+      return { id: sp.id, x: p[0], y: p[1], n: counts[sp.id].length };
+    });
+  }
+  // The list under the map: the spots by region of Chile (north to south), then by country
+  function spotGroups(withEmpty) {
+    var counts = M.bySpot(mapList()), groups = {}, order = [];
+    var regs = hasGeo() ? (S.geo.regions || []).map(function (r) { return r.id; }) : [];
+    S.spots.forEach(function (sp) {
+      var n = counts[sp.id] ? counts[sp.id].length : 0;
+      if (!n && !withEmpty) return;
+      var l = locOf(sp), key, label, rank;
+      if (!hasGeo()) { key = 'all'; label = T('Lugares', 'Places'); rank = '0'; }
+      else if (l && l.country && l.country.id === 'chl') {
+        key = 'chl-' + (l.region ? l.region.id : '');
+        label = 'Chile' + (l.region ? ' · ' + l.region.es : '');
+        rank = '0' + String(l.region ? 10 + regs.indexOf(l.region.id) : 99);
+      } else if (l && l.country) { key = 'c-' + l.country.id; label = T(l.country.es, l.country.en); rank = '1' + E.fold(label); }
+      else { key = 'otros'; label = T('Otros lugares', 'Other places'); rank = '2'; }
+      if (!groups[key]) { groups[key] = { label: label, rank: rank, items: [] }; order.push(key); }
+      groups[key].items.push({ sp: sp, n: n });
+    });
+    return order.map(function (k) { return groups[k]; }).sort(function (a, b) { return a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0; }).map(function (g) {
+      g.items.sort(function (a, b) { return b.n - a.n || a.sp.name.localeCompare(b.sp.name, 'es', { sensitivity: 'base' }); });
+      return g;
+    });
+  }
+  function spotListHtml() {
+    var groups = spotGroups(isAdmin());
+    var h = '<section class="rc-mlist" id="rc-mlist" aria-labelledby="rc-mlh"><h2 class="rc-dsh" id="rc-mlh">' + A.icon.pin + '<span>' + esc(T('Los lugares', 'The places')) + '</span></h2>';
+    if (!groups.length) {
+      return h + '<p class="fam-empty">' + esc(S.spots.length ? T('Ningún lugar con eso. Prueba con otras décadas u otra persona.', 'No place matches. Try other decades or another person.')
+        : T('Todavía no hay lugares en el mapa.', 'There are no places on the map yet.') + (isAdmin() ? ' ' + T('Se agregan abajo, en «Lugares sin ubicar».', 'They are added below, in “Places not on the map”.') : '')) + '</p></section>';
+    }
+    groups.forEach(function (g, i) {
+      h += '<h3 class="rc-mgh" id="rc-mg-' + i + '">' + esc(g.label) + '</h3><ul class="rc-mspots" aria-labelledby="rc-mg-' + i + '">' + g.items.map(function (x) {
+        return '<li><button type="button" class="rc-mspot" data-act="mlist" data-sid="' + esc(x.sp.id) + '"><span>' + esc(x.sp.name) + '</span><small>' +
+          esc(plural(x.n, T('recuerdo', 'memory'), T('recuerdos', 'memories'))) + '</small></button></li>';
+      }).join('') + '</ul>';
+    });
+    return h + '</section>';
+  }
+  function mapaPage() {
+    var h = '<section class="rc-hero rc-dhero rc-mhero">' + A.logo(76) + '<div><p class="rc-small rc-allback"><a class="rc-plain" href="recuerdos.html" data-act="everyone">' + A.icon.back + '<span>' + esc(T('Recuerdos', 'Memories')) + '</span></a></p>' +
+      '<h1>' + esc(T('Mapa de los recuerdos', 'Map of the memories')) + '</h1>' +
+      '<p>' + esc(T('Dónde pasó cada recuerdo. Toca un punto para ver los recuerdos de ese lugar; los números dicen cuántos hay.', 'Where each memory happened. Tap a dot to see that place\'s memories; the numbers say how many.')) + '</p></div></section>';
+    var apart = (S.list || []).some(function (m) { return m.aparte && Array.isArray(m.spots) && m.spots.length; }) ? apartHtml() : '';
+    return h + apart + '<div id="rc-filters" class="rc-filters">' + mapFiltersHtml() + '</div>' + mapBoxHtml() + spotListHtml() + unplacedHtml();
+  }
+  function updateMapa(focusSel) {
+    var f = document.getElementById('rc-filters'), list = document.getElementById('rc-mlist'), adm = document.getElementById('rc-madm');
+    if (f) f.innerHTML = mapFiltersHtml();
+    if (list) list.outerHTML = spotListHtml();
+    if (adm) adm.outerHTML = unplacedHtml();
+    drawDots();
+    writeAddress();
+    if (focusSel) { var el = root.querySelector(focusSel); if (el) el.focus(); }
+  }
+
+  // ---- the live map: pan, pinch, wheel, keys ----
+  var MV = null;   // { svg, frame, vb: [x, y, w, h], W, H, ptrs, moved }
+  function fitBox(b, aspect) {
+    var cx = b[0] + b[2] / 2, cy = b[1] + b[3] / 2, w = b[2], h = b[3];
+    if (w / h > aspect) h = w / aspect; else w = h * aspect;
+    return [cx - w / 2, cy - h / 2, w, h];
+  }
+  function attachMap() {
+    var svg = document.getElementById('rc-msvg');
+    if (!svg || !hasGeo()) { MV = null; return; }
+    var frame = S.mf.frame, F = M.FRAMES[frame];
+    var r = svg.getBoundingClientRect(), W = r.width || 360, H = r.height || 400;
+    var vb = fitBox(S.mv[frame] || startBox(frame), W / H);
+    MV = { svg: svg, frame: frame, vb: vb, W: W, H: H, ptrs: {}, moved: 0 };
+    setVb();
+    drawDots();
+    svg.addEventListener('pointerdown', mapDown);
+    svg.addEventListener('pointermove', mapMove);
+    svg.addEventListener('pointerup', mapUp);
+    svg.addEventListener('pointercancel', mapUp);
+    svg.addEventListener('wheel', mapWheel, { passive: false });
+    svg.addEventListener('keydown', mapKey);
+    svg.addEventListener('click', mapClick);
+  }
+  function limits() {
+    var F = M.FRAMES[MV.frame], base = fitBox(F.box, MV.W / MV.H), area = fitBox(F.area, MV.W / MV.H);
+    return { minW: base[2] / F.max, maxW: Math.max(base[2], area[2]), area: F.area };
+  }
+  function setVb() {
+    var L = limits(), v = MV.vb, a = L.area;
+    // the centre stays over the framing's area
+    var cx = Math.min(a[0] + a[2], Math.max(a[0], v[0] + v[2] / 2)), cy = Math.min(a[1] + a[3], Math.max(a[1], v[1] + v[3] / 2));
+    MV.vb = [cx - v[2] / 2, cy - v[3] / 2, v[2], v[3]];
+    MV.svg.setAttribute('viewBox', MV.vb.map(function (x) { return Math.round(x * 1000) / 1000; }).join(' '));
+    S.mv[MV.frame] = MV.vb.slice();
+  }
+  function unitsPerPx() { return MV.vb[2] / MV.W; }
+  function toUnits(px, py) {
+    var r = MV.svg.getBoundingClientRect();
+    return [MV.vb[0] + (px - r.left) * MV.vb[2] / (r.width || MV.W), MV.vb[1] + (py - r.top) * MV.vb[3] / (r.height || MV.H)];
+  }
+  function zoomAt(f, ux, uy) {
+    var L = limits(), w = Math.min(L.maxW, Math.max(L.minW, MV.vb[2] / f));
+    f = MV.vb[2] / w;
+    MV.vb = [ux - (ux - MV.vb[0]) / f, uy - (uy - MV.vb[1]) / f, w, w * MV.H / MV.W];
+    setVb();
+    dotsSoon();
+  }
+  function zoomBy(f) { zoomAt(f, MV.vb[0] + MV.vb[2] / 2, MV.vb[1] + MV.vb[3] / 2); }
+  function panBy(dx, dy) { MV.vb = [MV.vb[0] + dx, MV.vb[1] + dy, MV.vb[2], MV.vb[3]]; setVb(); }
+  function resetView() { delete S.mv[MV.frame]; MV.vb = fitBox(startBox(MV.frame), MV.W / MV.H); setVb(); drawDots(); }
+  /** What a framing shows first: Chile whole; the world around the places that have memories (else all of it). */
+  function startBox(frame) {
+    var F = M.FRAMES[frame];
+    if (frame !== 'mundo') return F.box;
+    var pts = spotPoints(frame);
+    if (!pts.length) return F.box;
+    var xs = pts.map(function (p) { return p.x; }), ys = pts.map(function (p) { return p.y; });
+    var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
+    // room around them (the zoom buttons sit at the bottom right)
+    var w = Math.max((x1 - x0) * 1.6, F.box[2] / 5), h = Math.max((y1 - y0) * 1.4, F.box[3] / 5);
+    return [(x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - h / 2, w, h];
+  }
+  var dotsRaf = 0;
+  function dotsSoon() { if (dotsRaf) return; dotsRaf = requestAnimationFrame(function () { dotsRaf = 0; drawDots(); }); }
+  function dotLabel(c) {
+    var names = c.ids.map(function (id) { return S.spById[id] ? S.spById[id].name : id; });
+    var who = names.length > 3 ? names.slice(0, 3).join(', ') + T(' y ' + (names.length - 3) + ' más', ' and ' + (names.length - 3) + ' more') : names.join(', ');
+    return who + ': ' + plural(c.n, T('recuerdo', 'memory'), T('recuerdos', 'memories'));
+  }
+  function drawDots() {
+    if (!MV || !MV.svg.isConnected) return;
+    var g = MV.svg.querySelector('#rc-mdots');
+    if (!g) return;
+    var had = document.activeElement && document.activeElement.closest && document.activeElement.closest('.rc-dot');
+    var keep = had ? had.getAttribute('data-ids') : null;
+    var u = unitsPerPx();
+    var cl = M.cluster(spotPoints(MV.frame), u, 4).sort(function (a, b) { return a.y - b.y || a.x - b.x; });
+    g.innerHTML = cl.map(function (c) {
+      var r = M.dotRadius(c.n) * u, label = dotLabel(c), ids = c.ids.join(',');
+      return '<g class="rc-dot' + (c.ids.length > 1 ? ' many' : '') + '" role="button" tabindex="0" data-ids="' + esc(ids) + '" aria-label="' + esc(label) + '">' +
+        '<title>' + esc(label) + '</title><circle cx="' + c.x + '" cy="' + c.y + '" r="' + r + '"/>' +
+        '<text x="' + c.x + '" y="' + c.y + '" font-size="' + (12.5 * u) + '" dy=".35em">' + (c.n > 999 ? '999+' : c.n) + '</text></g>';
+    }).join('');
+    if (keep) { var again = g.querySelector('.rc-dot[data-ids="' + keep.replace(/"/g, '') + '"]'); if (again) again.focus({ preventScroll: true }); }
+  }
+  function mapDown(ev) {
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    MV.ptrs[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
+    if (Object.keys(MV.ptrs).length === 1) MV.moved = 0;
+  }
+  // held by the map only once it is a drag (a capture from the start would take a tap's click from its dot)
+  function capture(id) { try { if (!MV.svg.hasPointerCapture(id)) MV.svg.setPointerCapture(id); } catch (e) {} }
+  function mapMove(ev) {
+    var p = MV && MV.ptrs[ev.pointerId];
+    if (!p) return;
+    var ids = Object.keys(MV.ptrs);
+    if (ids.length === 1) {
+      var dx = ev.clientX - p.x, dy = ev.clientY - p.y;
+      MV.moved += Math.abs(dx) + Math.abs(dy);
+      if (MV.moved < 6) return;   // a tap, so far
+      capture(ev.pointerId);
+      panBy(-dx * unitsPerPx(), -dy * unitsPerPx());
+      p.x = ev.clientX; p.y = ev.clientY;
+      return;
+    }
+    if (ids.length === 2) {
+      var o = MV.ptrs[ids[0] === String(ev.pointerId) ? ids[1] : ids[0]];
+      var d0 = Math.hypot(p.x - o.x, p.y - o.y), d1 = Math.hypot(ev.clientX - o.x, ev.clientY - o.y);
+      var m0 = [(p.x + o.x) / 2, (p.y + o.y) / 2], m1 = [(ev.clientX + o.x) / 2, (ev.clientY + o.y) / 2];
+      MV.moved += 10;
+      capture(ev.pointerId);
+      if (d0 > 4 && d1 > 4) { var c = toUnits(m1[0], m1[1]); zoomAt(d1 / d0, c[0], c[1]); }
+      panBy(-(m1[0] - m0[0]) * unitsPerPx(), -(m1[1] - m0[1]) * unitsPerPx());
+      p.x = ev.clientX; p.y = ev.clientY;
+    }
+  }
+  function mapUp(ev) {
+    if (!MV) return;
+    delete MV.ptrs[ev.pointerId];
+    if (!Object.keys(MV.ptrs).length && MV.moved >= 6) drawDots();
+  }
+  function mapWheel(ev) {
+    if (!MV) return;
+    ev.preventDefault();
+    var c = toUnits(ev.clientX, ev.clientY);
+    zoomAt(Math.exp(-Math.max(-300, Math.min(300, ev.deltaY * (ev.deltaMode === 1 ? 30 : 1))) * 0.002), c[0], c[1]);
+  }
+  function mapKey(ev) {
+    if (!MV) return;
+    var dot = ev.target.closest && ev.target.closest('.rc-dot');
+    if (dot && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); dotGo(dot.getAttribute('data-ids')); return; }
+    var w = MV.vb[2], h = MV.vb[3];
+    var k = ev.key, done = true;
+    if (k === 'ArrowLeft') panBy(-w * 0.15, 0);
+    else if (k === 'ArrowRight') panBy(w * 0.15, 0);
+    else if (k === 'ArrowUp') panBy(0, -h * 0.15);
+    else if (k === 'ArrowDown') panBy(0, h * 0.15);
+    else if (k === '+' || k === '=') zoomBy(1.6);
+    else if (k === '-' || k === '_') zoomBy(1 / 1.6);
+    else if (k === '0') resetView();
+    else done = false;
+    if (done) ev.preventDefault();
+  }
+  function mapClick(ev) {
+    if (!MV || MV.moved >= 6) return;
+    var dot = ev.target.closest && ev.target.closest('.rc-dot');
+    if (dot) dotGo(dot.getAttribute('data-ids'));
+  }
+  /** A dot tapped: one place opens its sheet; merged places zoom in until they part (or, when they cannot, a sheet to pick one). */
+  function dotGo(raw) {
+    var ids = String(raw || '').split(',').filter(function (id) { return S.spById[id]; });
+    if (!ids.length) return;
+    if (ids.length === 1) { openSpot(ids); return; }
+    var pts = ids.map(function (id) { var sp = S.spById[id]; return M.project(MV.frame, sp.lat, sp.lng); });
+    var xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; });
+    var spread = Math.max(Math.max.apply(null, xs) - Math.min.apply(null, xs), Math.max.apply(null, ys) - Math.min.apply(null, ys));
+    var L = limits(), want = spread ? Math.max(L.minW, spread * MV.W / 90) : L.minW;
+    if (!spread || MV.vb[2] <= L.minW * 1.01) { openSpot(ids); return; }
+    var cx = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2, cy = (Math.min.apply(null, ys) + Math.max.apply(null, ys)) / 2;
+    var w = Math.min(MV.vb[2] / 2.5, want);
+    MV.vb = [cx - w / 2, cy - w * MV.H / MV.W / 2, w, w * MV.H / MV.W];
+    setVb(); drawDots();
+    MV.svg.focus({ preventScroll: true });
+  }
+  window.addEventListener('resize', function () {
+    if (S.view !== 'mapa' || !MV) return;
+    var r = MV.svg.getBoundingClientRect();
+    if (!r.width || (Math.abs(r.width - MV.W) < 1 && Math.abs(r.height - MV.H) < 1)) return;
+    MV.W = r.width; MV.H = r.height; MV.vb = fitBox(MV.vb, MV.W / MV.H); setVb(); drawDots();
+  });
+
+  // ---- a spot's sheet: its memories as small cards ----
+  var msheet = null;
+  function spotSheetEl() {
+    if (msheet) return msheet;
+    msheet = document.createElement('dialog');
+    msheet.className = 'rc-sheet rc-msheet';
+    msheet.id = 'rc-msheet';
+    msheet.setAttribute('aria-labelledby', 'rc-mst');
+    document.body.appendChild(msheet);
+    msheet.addEventListener('cancel', function (ev) { ev.preventDefault(); closeSpot(); });
+    msheet.addEventListener('click', spotSheetClick);
+    msheet.addEventListener('submit', function (ev) { ev.preventDefault(); spotSheetSubmit(ev.target); });
+    return msheet;
+  }
+  /** Open the sheet of a spot (or of several, merged on the map), a step in history (#sitio-<id>). */
+  function openSpot(ids, quiet) {
+    S.msheet = { ids: ids.slice(), order: S.msheet ? S.msheet.order : 'new', edit: null, msg: null, from: !quiet };
+    if (!quiet) history.pushState({ rc: 1 }, '', location.pathname + location.search + '#sitio-' + ids.join(','));
+    var d = spotSheetEl();
+    renderSpotSheet();
+    if (!d.open) { if (typeof d.showModal === 'function') d.showModal(); else d.setAttribute('open', ''); }
+    document.documentElement.classList.add('rc-noscroll');
+    var t = d.querySelector('#rc-mst'); if (t) t.focus();
+  }
+  function hideSpot() {
+    if (!S.msheet) return;
+    var ids = S.msheet.ids;
+    S.msheet = null;
+    if (msheet && msheet.open) { if (typeof msheet.close === 'function') msheet.close(); else msheet.removeAttribute('open'); }
+    if (msheet) msheet.innerHTML = '';
+    if (!S.open) document.documentElement.classList.remove('rc-noscroll');
+    // back to the dot or the list's button it came from
+    var back = root.querySelector('.rc-dot[data-ids="' + ids.join(',') + '"]') || root.querySelector('.rc-mspot[data-sid="' + ids[0] + '"]');
+    if (back) back.focus({ preventScroll: true });
+  }
+  function closeSpot() {
+    if (S.msheet && S.msheet.from && /^#sitio-/.test(location.hash)) { history.back(); return; }
+    if (/^#sitio-/.test(location.hash)) history.replaceState(history.state, '', location.pathname + location.search);
+    hideSpot();
+  }
+  function spotCard(m) {
+    var y = m.date && typeof m.date.y === 'number' ? String(m.date.y) : T('Sin fecha', 'No date');
+    return '<li><a class="rc-open rc-mcard" href="#' + esc(m.id) + '" data-id="' + esc(m.id) + '"><span class="rc-mpic">' + picture(m) + '</span>' +
+      '<span class="rc-mtxt"><span class="rc-myear">' + esc(y) + (m.date && m.date.approx ? ' ~' : '') + '</span><span class="rc-mtitle">' + esc(m.title) + '</span>' +
+      (m.place ? '<span class="rc-mplace">' + esc(m.place) + '</span>' : '') + '</span></a></li>';
+  }
+  function renderSpotSheet() {
+    var X = S.msheet, d = spotSheetEl();
+    if (!X) return;
+    var spots = X.ids.map(function (id) { return S.spById[id]; }).filter(Boolean);
+    var h = '<div class="rc-sbox"><div class="rc-shead"><p class="rc-skind">' + A.icon.pin + '<span>' + esc(T('Lugar', 'Place')) + '</span></p>' +
+      '<button type="button" class="rc-x" data-act="mclose" aria-label="' + esc(T('Cerrar', 'Close')) + '">' + A.icon.close + '</button></div>';
+    if (!spots.length) {
+      d.innerHTML = h + '<h2 class="rc-stitle" id="rc-mst" tabindex="-1">' + esc(T('Ese lugar ya no está', 'That place is not here any more')) + '</h2></div>';
+      return;
+    }
+    if (spots.length > 1) {
+      // several places merged on the map, too close to part: pick one
+      var counts = M.bySpot(mapList());
+      d.innerHTML = h + '<h2 class="rc-stitle" id="rc-mst" tabindex="-1">' + esc(plural(spots.length, T('lugar', 'place'), T('lugares', 'places'))) + '</h2>' +
+        '<ul class="rc-mspots">' + spots.map(function (sp) {
+          var n = counts[sp.id] ? counts[sp.id].length : 0;
+          return '<li><button type="button" class="rc-mspot" data-act="mpick" data-sid="' + esc(sp.id) + '"><span>' + esc(sp.name) + '</span><small>' + esc(plural(n, T('recuerdo', 'memory'), T('recuerdos', 'memories'))) + '</small></button></li>';
+        }).join('') + '</ul></div>';
+      return;
+    }
+    var sp = spots[0], list = M.spotOrder(M.bySpot(mapList())[sp.id] || [], X.order);
+    var where = whereText(sp);
+    h += '<h2 class="rc-stitle" id="rc-mst" tabindex="-1">' + esc(sp.name) + '</h2>' +
+      '<p class="rc-when">' + esc([where, plural(list.length, T('recuerdo', 'memory'), T('recuerdos', 'memories'))].filter(Boolean).join(' · ')) + '</p>';
+    if (X.msg) h += '<p class="fam-msg" role="status">' + esc(X.msg) + '</p>';
+    if (list.length > 1) {
+      h += '<div class="rc-kinds rc-morder" role="group" aria-label="' + esc(T('Orden', 'Order')) + '">' +
+        '<button type="button" class="rc-kind" data-act="morder" data-v="new" aria-pressed="' + (X.order !== 'old') + '">' + esc(T('Más nuevos primero', 'Newest first')) + '</button>' +
+        '<button type="button" class="rc-kind" data-act="morder" data-v="old" aria-pressed="' + (X.order === 'old') + '">' + esc(T('Más antiguos primero', 'Oldest first')) + '</button></div>';
+    }
+    h += list.length ? '<ul class="rc-mcards">' + list.map(spotCard).join('') + '</ul>'
+      : '<p class="fam-empty">' + esc(T('Ningún recuerdo aquí con estos filtros.', 'No memory here with these filters.')) + '</p>';
+    h += '<p class="rc-add"><a class="rc-plain" href="recuerdos.html?sitio=' + encodeURIComponent(sp.id) + '" data-act="msitio" data-sid="' + esc(sp.id) + '">' + A.icon.open +
+      '<span>' + esc(T('Ver todos en la línea de tiempo', 'See them all on the timeline')) + '</span></a></p>';
+    if (isAdmin()) h += spotAdminHtml(sp);
+    d.innerHTML = h + '</div>';
+  }
+  function spotSheetClick(ev) {
+    var a = ev.target.closest ? ev.target.closest('a.rc-open') : null;
+    var plain = !(ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button);
+    if (a && plain) {
+      var cid = a.getAttribute('data-id');
+      if (!S.byId[cid]) return;
+      ev.preventDefault();
+      S.back = cid; S.fromPage = true;
+      history.pushState({ rc: 1 }, '', location.pathname + location.search + '#' + cid);
+      show(cid);
+      return;
+    }
+    if (ev.target === msheet) { closeSpot(); return; }   // the backdrop
+    var el = ev.target.closest ? ev.target.closest('[data-act]') : null;
+    if (!el) return;
+    var act = el.getAttribute('data-act'), X = S.msheet;
+    if (!X) return;
+    if (act === 'mclose') { closeSpot(); return; }
+    if (act === 'morder') { X.order = el.getAttribute('data-v') === 'old' ? 'old' : 'new'; renderSpotSheet(); var b = msheet.querySelector('[data-act="morder"][data-v="' + X.order + '"]'); if (b) b.focus(); return; }
+    if (act === 'mpick') {
+      X.ids = [el.getAttribute('data-sid')];
+      if (/^#sitio-/.test(location.hash)) history.replaceState(history.state, '', location.pathname + location.search + '#sitio-' + X.ids[0]);
+      renderSpotSheet(); var t = msheet.querySelector('#rc-mst'); if (t) t.focus();
+      return;
+    }
+    if (act === 'msitio') {
+      if (!plain) return;
+      ev.preventDefault();
+      var sid = el.getAttribute('data-sid');
+      S.msheet = null;
+      if (msheet.open) msheet.close();
+      msheet.innerHTML = '';
+      document.documentElement.classList.remove('rc-noscroll');
+      S.view = 'list';
+      S.f = { q: '', kind: '', person: '', place: '', tag: '', day: '', spot: sid };
+      history.pushState({ rc: 1 }, '', location.pathname + E.writeQuery(S.f));
+      renderAll(); window.scrollTo(0, 0);
+      var h1 = root.querySelector('h1'); if (h1) { h1.setAttribute('tabindex', '-1'); h1.focus({ preventScroll: true }); }
+      return;
+    }
+    spotAdminClick(act, el);
+  }
+
+  // ---- admins: the spots and which place texts they are ----
+  var ADDRESS_NOTE = function () { return T('Usa la comuna o el pueblo, no la dirección: el mapa es para el lugar, no para la casa.', 'Use the town or the commune, not the address: the map is for the place, not the house.'); };
+  function coordsText(sp) { return sp ? sp.lat + ', ' + sp.lng : ''; }
+  function placesOf(id) { return Object.keys(S.places || {}).filter(function (k) { return (S.places[k] || []).indexOf(id) >= 0; }).sort(function (a, b) { return a.localeCompare(b, 'es'); }); }
+  function spotAdminHtml(sp) {
+    var X = S.msheet, E2 = X.edit;
+    var h = '<section class="rc-madmin" aria-labelledby="rc-mah"><h3 class="rc-dsh" id="rc-mah">' + A.icon.edit + '<span>' + esc(T('Para administrar', 'For admins')) + '</span></h3>';
+    var texts = placesOf(sp.id);
+    if (texts.length) {
+      h += '<p class="rc-mnote">' + esc(T('Estos textos de lugar de los recuerdos son este lugar:', 'These memories\' place texts are this place:')) + '</p><ul class="rc-mtexts">' + texts.map(function (t) {
+        return '<li><span>' + esc(t) + '</span><button type="button" class="rc-plain" data-act="munplace" data-place="' + esc(t) + '">' + A.icon.clear + '<span>' + esc(T('Quitar', 'Remove')) + '</span></button></li>';
+      }).join('') + '</ul>';
+    }
+    if (!E2) {
+      return h + '<p class="rc-dacts"><button type="button" class="fam-btn small ghost" data-act="medit">' + A.icon.edit + '<span>' + esc(T('Cambiar nombre o coordenadas', 'Change name or coordinates')) + '</span></button>' +
+        '<button type="button" class="fam-btn small ghost" data-act="mdel">' + A.icon.clear + '<span>' + esc(T('Borrar el lugar', 'Delete the place')) + '</span></button></p></section>';
+    }
+    return h + '<form class="rc-mform" data-act="medform"><label class="fam-label" for="rc-mename">' + esc(T('Nombre', 'Name')) + '</label>' +
+      '<input class="fam-input" id="rc-mename" maxlength="60" value="' + esc(E2.name) + '" autocomplete="off">' +
+      '<label class="fam-label" for="rc-mecoords">' + esc(T('Coordenadas (latitud, longitud)', 'Coordinates (latitude, longitude)')) + '</label>' +
+      '<input class="fam-input" id="rc-mecoords" value="' + esc(E2.coords) + '" placeholder="-33.45, -70.66" inputmode="text" autocomplete="off" aria-describedby="rc-menote">' +
+      '<p class="fam-note" id="rc-menote">' + esc(ADDRESS_NOTE()) + '</p>' +
+      (E2.err ? '<p class="fam-msg err" role="alert">' + esc(E2.err) + '</p>' : '') +
+      '<p class="rc-dacts"><button type="submit" class="fam-btn small"' + (E2.busy ? ' disabled' : '') + '>' + esc(T('Guardar', 'Save')) + '</button>' +
+      '<button type="button" class="fam-btn small ghost" data-act="mecancel">' + esc(T('Cancelar', 'Cancel')) + '</button></p></form></section>';
+  }
+  /** After an admin's change: the list again (each memory's spots), then the page and the sheet. */
+  function lugaresDone(text, then) {
+    return api('GET', BASE).then(function (d) {
+      take(d);
+      if (S.view === 'mapa') { updateMapa(); }
+      if (then) then();
+      if (S.msheet) { S.msheet.msg = text; renderSpotSheet(); }
+      S.mmsg = S.msheet ? null : text;
+      var adm = document.getElementById('rc-madm'); if (adm) adm.outerHTML = unplacedHtml();
+    }, function () { if (S.msheet) { S.msheet.msg = text; renderSpotSheet(); } });
+  }
+  function spotAdminClick(act, el) {
+    var X = S.msheet, sp = X && S.spById[X.ids[0]];
+    if (!sp) return;
+    if (act === 'medit') { X.edit = { name: sp.name, coords: coordsText(sp), err: null, busy: 0 }; renderSpotSheet(); var i = msheet.querySelector('#rc-mename'); if (i) i.focus(); return; }
+    if (act === 'mecancel') { X.edit = null; renderSpotSheet(); var b = msheet.querySelector('[data-act="medit"]'); if (b) b.focus(); return; }
+    if (act === 'mdel') {
+      if (!window.confirm(T('¿Borrar «' + sp.name + '» del mapa? Sus recuerdos quedan, sin lugar en el mapa. Se guarda una copia del archivo antes.', 'Delete “' + sp.name + '” from the map? Its memories stay, without a place on the map. A copy of the file is kept first.'))) return;
+      api('DELETE', BASE + '/lugares/spots/' + encodeURIComponent(sp.id)).then(function () {
+        lugaresDone(T('Borrado.', 'Deleted.'), function () { closeSpot(); });
+      }, function (e) { X.msg = T('No se pudo borrar: ', 'It could not be deleted: ') + (e && e.message || ''); renderSpotSheet(); });
+      return;
+    }
+    if (act === 'munplace') {
+      var t = el.getAttribute('data-place') || '', cur = (S.places && S.places[t]) || [];
+      api('PUT', BASE + '/lugares/places', { place: t, spots: cur.filter(function (x) { return x !== sp.id; }) }).then(function () {
+        lugaresDone(T('Quitado: «' + t + '».', 'Removed: “' + t + '”.'));
+      }, function (e) { X.msg = T('No se pudo quitar: ', 'It could not be removed: ') + (e && e.message || ''); renderSpotSheet(); });
+    }
+  }
+  function spotSheetSubmit(form) {
+    var X = S.msheet, sp = X && S.spById[X.ids[0]];
+    if (!sp || !X.edit || form.getAttribute('data-act') !== 'medform') return;
+    var name = (msheet.querySelector('#rc-mename') || {}).value || '', coords = (msheet.querySelector('#rc-mecoords') || {}).value || '';
+    X.edit.name = name; X.edit.coords = coords;
+    var c = M.parseCoords(coords);
+    if (!name.trim()) { X.edit.err = T('Falta el nombre.', 'The name is missing.'); renderSpotSheet(); return; }
+    if (!c) { X.edit.err = T('Las coordenadas son dos números, latitud (−90 a 90) y longitud (−180 a 180): «-33.45, -70.66».', 'The coordinates are two numbers, latitude (−90 to 90) and longitude (−180 to 180): “-33.45, -70.66”.'); renderSpotSheet(); return; }
+    X.edit.busy = 1; X.edit.err = null; renderSpotSheet();
+    api('PUT', BASE + '/lugares/spots/' + encodeURIComponent(sp.id), { name: name.trim(), lat: c.lat, lng: c.lng }).then(function () {
+      X.edit = null;
+      lugaresDone(T('Guardado.', 'Saved.'));
+    }, function (e) { X.edit.busy = 0; X.edit.err = T('No se pudo guardar: ', 'It could not be saved: ') + (e && e.message || ''); renderSpotSheet(); });
+  }
+  // "Lugares sin ubicar (N)": the place texts no spot has yet, each with how many memories
+  function unplacedHtml() {
+    if (!isAdmin() || !M) return '';
+    var list = M.unplaced(S.list || []), D = S.madm;
+    var h = '<details class="rc-madm" id="rc-madm"' + (D || S.madmOpen ? ' open' : '') + '><summary data-act="madm"><span>' + esc(T('Lugares sin ubicar', 'Places not on the map') + ' (' + list.length + ')') + '</span></summary>' +
+      '<div class="rc-madmbox"><p class="fam-note">' + esc(T('Los textos de lugar de los recuerdos que todavía no están en el mapa (de todos los recuerdos, también los apartados). Ubica cada uno en un lugar que ya está o en uno nuevo.', 'The memories\' place texts not on the map yet (of every memory, set apart or not). Put each on a place already there, or on a new one.')) + ' ' + esc(ADDRESS_NOTE()) + '</p>';
+    if (S.mmsg) { h += '<p class="fam-msg" role="status">' + esc(S.mmsg) + '</p>'; S.mmsg = null; }
+    if (!list.length) return h + '<p class="fam-empty">' + esc(T('Todos los lugares están en el mapa.', 'Every place is on the map.')) + '</p></div></details>';
+    h += '<ul class="rc-mun">' + list.map(function (x, i) {
+      var on = D && D.place === x.place;
+      return '<li' + (on ? ' class="on"' : '') + '><div class="rc-munrow"><span class="rc-munt">' + esc(x.place) + ' <small>' + esc(plural(x.n, T('recuerdo', 'memory'), T('recuerdos', 'memories'))) + '</small></span>' +
+        (on ? '' : '<button type="button" class="fam-btn small ghost" data-act="mplace" data-i="' + i + '" aria-label="' + esc(T('Ubicar', 'Place') + ': ' + x.place) + '">' + A.icon.pin + '<span>' + esc(T('Ubicar', 'Place it')) + '</span></button>') + '</div>' +
+        (on ? placeFormHtml(D) : '') + '</li>';
+    }).join('') + '</ul></div></details>';
+    return h;
+  }
+  function placeFormHtml(D) {
+    var q = E.fold(D.q), found = S.spots.filter(function (sp) { return D.pick.indexOf(sp.id) < 0 && (!q || E.fold(sp.name).indexOf(q) >= 0); }).slice(0, 8);
+    var h = '<form class="rc-mform" data-act="massign"><fieldset><legend>' + esc(T('En un lugar que ya está', 'On a place already there')) + '</legend>';
+    if (D.pick.length) {
+      h += '<p class="rc-mpicked">' + D.pick.map(function (id) {
+        var sp = S.spById[id];
+        return '<button type="button" class="rc-chip linked" data-act="munpick" data-sid="' + esc(id) + '" aria-label="' + esc(T('Quitar ', 'Remove ') + (sp ? sp.name : id)) + '">' + esc(sp ? sp.name : id) + ' ×</button>';
+      }).join('') + '</p>';
+    }
+    if (S.spots.length) {
+      h += '<label class="fam-label" for="rc-mq">' + esc(T('Buscar un lugar por su nombre', 'Search a place by its name')) + '</label>' +
+        '<input class="fam-input" id="rc-mq" data-act="mq" value="' + esc(D.q) + '" autocomplete="off" enterkeyhint="search">' +
+        '<ul class="rc-mfound">' + found.map(function (sp) {
+          return '<li><button type="button" class="rc-mspot" data-act="mpickadd" data-sid="' + esc(sp.id) + '"><span>' + esc(sp.name) + '</span><small>' + esc(whereText(sp) || coordsText(sp)) + '</small></button></li>';
+        }).join('') + '</ul>' +
+        '<p class="fam-note">' + esc(T('Puede ser más de uno (un viaje por dos pueblos).', 'It may be more than one (a trip through two towns).')) + '</p>';
+    } else h += '<p class="fam-note">' + esc(T('Todavía no hay lugares: crea el primero abajo.', 'No places yet: make the first one below.')) + '</p>';
+    h += '<p class="rc-dacts"><button type="submit" class="fam-btn small"' + (D.pick.length && !D.busy ? '' : ' disabled') + '>' + esc(T('Guardar', 'Save')) + '</button></p></fieldset></form>';
+    h += '<form class="rc-mform" data-act="mnewform"><fieldset><legend>' + esc(T('O en un lugar nuevo', 'Or on a new place')) + '</legend>' +
+      '<label class="fam-label" for="rc-mnname">' + esc(T('Nombre del lugar', 'Name of the place')) + '</label>' +
+      '<input class="fam-input" id="rc-mnname" maxlength="60" value="' + esc(D.name) + '" autocomplete="off">' +
+      '<label class="fam-label" for="rc-mncoords">' + esc(T('Coordenadas (latitud, longitud)', 'Coordinates (latitude, longitude)')) + '</label>' +
+      '<input class="fam-input" id="rc-mncoords" value="' + esc(D.coords) + '" placeholder="-33.45, -70.66" autocomplete="off" aria-describedby="rc-mnnote">' +
+      '<p class="fam-note" id="rc-mnnote">' + esc(ADDRESS_NOTE()) + ' ' + esc(T('Se copian de un mapa: «-33.45, -70.66».', 'Copy them from a map: “-33.45, -70.66”.')) + '</p>' +
+      '<p class="rc-dacts"><button type="submit" class="fam-btn small"' + (D.busy ? ' disabled' : '') + '>' + esc(T('Crear y ubicar', 'Create and place')) + '</button></p></fieldset></form>';
+    if (D.err) h += '<p class="fam-msg err" role="alert">' + esc(D.err) + '</p>';
+    return h + '<p class="rc-dacts"><button type="button" class="fam-btn small ghost" data-act="mcancel">' + esc(T('Cancelar', 'Cancel')) + '</button></p>';
+  }
+  function rerenderUnplaced(focusSel) {
+    var adm = document.getElementById('rc-madm');
+    if (adm) adm.outerHTML = unplacedHtml();
+    if (focusSel) { var el = root.querySelector(focusSel); if (el) { el.focus(); if (el.setSelectionRange && el.value) try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} } }
+  }
+  function unplacedClick(act, el) {
+    if (act === 'mplace') {
+      var x = M.unplaced(S.list || [])[+el.getAttribute('data-i')];
+      if (!x) return;
+      S.madm = { place: x.place, q: '', pick: [], name: x.place.slice(0, 60), coords: '', err: null, busy: 0 };
+      rerenderUnplaced(S.spots.length ? '#rc-mq' : '#rc-mncoords');
+      return;
+    }
+    var D = S.madm;
+    if (!D) return;
+    if (act === 'mcancel') { S.madm = null; rerenderUnplaced(); return; }
+    if (act === 'mpickadd') { var id = el.getAttribute('data-sid'); if (S.spById[id] && D.pick.indexOf(id) < 0) D.pick.push(id); D.q = ''; rerenderUnplaced('#rc-mq'); return; }
+    if (act === 'munpick') { var rid = el.getAttribute('data-sid'); D.pick = D.pick.filter(function (x) { return x !== rid; }); rerenderUnplaced('#rc-mq'); }
+  }
+  function unplacedSubmit(form) {
+    var D = S.madm, kind = form.getAttribute('data-act');
+    if (!D || D.busy) return;
+    var nm = document.getElementById('rc-mnname'), co = document.getElementById('rc-mncoords');
+    if (nm) D.name = nm.value;
+    if (co) D.coords = co.value;
+    var req;
+    if (kind === 'massign') {
+      if (!D.pick.length) return;
+      req = api('PUT', BASE + '/lugares/places', { place: D.place, spots: D.pick });
+    } else if (kind === 'mnewform') {
+      var c = M.parseCoords(D.coords);
+      if (!String(D.name).trim()) { D.err = T('Falta el nombre del lugar.', 'The place\'s name is missing.'); rerenderUnplaced('#rc-mnname'); return; }
+      if (!c) { D.err = T('Las coordenadas son dos números, latitud (−90 a 90) y longitud (−180 a 180): «-33.45, -70.66».', 'The coordinates are two numbers, latitude (−90 to 90) and longitude (−180 to 180): “-33.45, -70.66”.'); rerenderUnplaced('#rc-mncoords'); return; }
+      req = api('POST', BASE + '/lugares/spots', { name: String(D.name).trim(), lat: c.lat, lng: c.lng, place: D.place });
+    } else return;
+    D.busy = 1; D.err = null; rerenderUnplaced();
+    var place = D.place;
+    req.then(function () {
+      S.madm = null;
+      lugaresDone(T('«' + place + '» está en el mapa.', '“' + place + '” is on the map.'));
+    }, function (e) { D.busy = 0; D.err = T('No se pudo guardar: ', 'It could not be saved: ') + (e && e.message || ''); rerenderUnplaced(); });
+  }
+
+  // ---------------------------------------------------------------
   // The sheet: one memory
   // ---------------------------------------------------------------
   var sheet = null;
@@ -1245,7 +1936,8 @@
     d.innerHTML = '';
     document.documentElement.classList.remove('rc-noscroll');
     // back to the card it came from
-    var back = wasAdding ? root.querySelector('.rc-aladd') : S.back && root.querySelector('a.rc-open[data-id="' + S.back + '"]');
+    var back = wasAdding ? root.querySelector('.rc-aladd') : S.back && ((S.msheet && msheet && msheet.querySelector('a.rc-open[data-id="' + S.back + '"]')) || root.querySelector('a.rc-open[data-id="' + S.back + '"]'));
+    if (S.msheet) document.documentElement.classList.add('rc-noscroll');
     if (back) back.focus({ preventScroll: false });
   }
   // the close button, Escape, the backdrop: back in history when a card opened it here, else the address loses its #
@@ -1256,6 +1948,13 @@
   }
   function fromHash() {
     var id = decodeURIComponent(location.hash.replace(/^#/, ''));
+    // a spot's sheet on the map (#sitio-<id>[,<id>…]): it stays under a memory opened from it
+    var sm = /^sitio-([a-z0-9-]{1,40}(?:,[a-z0-9-]{1,40}){0,40})$/.exec(id);
+    if (sm && S.view === 'mapa' && S.list) {
+      var sids = sm[1].split(',').filter(function (x) { return S.spById[x]; });
+      if (sids.length && (!S.msheet || S.msheet.ids.join(',') !== sids.join(','))) openSpot(sids, true);
+      if (S.msheet && !S.msheet.from) S.msheet.from = !!history.state;
+    } else if (S.msheet && !(id && E.MEMORY_ID.test(id))) hideSpot();
     if (id === NEW_ALBUM && aform && S.sources.albumes) { if (!S.adding) showAdd(); return; }
     if (id && E.MEMORY_ID.test(id) && S.byId[id]) { if (S.open !== id || S.adding) show(id); editAfter(); return; }
     if (id && E.MEMORY_ID.test(id) && S.list) {
@@ -1676,6 +2375,20 @@
       return;
     }
     if (a === 'dichos') { if (!plain) return; ev.preventDefault(); goDichos(); return; }
+    if (a === 'mapa') { if (!plain || !M) return; ev.preventDefault(); goMapa(); return; }
+    if (a === 'nospot') { S.f.spot = ''; update('#rc-q'); return; }
+    if (a === 'mframe') {
+      if ((v === 'mundo' ? 'mundo' : 'chile') === S.mf.frame) return;
+      S.mf.frame = v === 'mundo' ? 'mundo' : 'chile';
+      var mb = document.getElementById('rc-mapbox');
+      if (mb) { mb.outerHTML = mapBoxHtml(); attachMap(); }
+      update('[data-act="mframe"][data-v="' + S.mf.frame + '"]');
+      return;
+    }
+    if (a === 'mzoom') { if (!MV) return; if (v === 'in') zoomBy(1.6); else if (v === 'out') zoomBy(1 / 1.6); else resetView(); return; }
+    if (a === 'mlist') { var lsid = el.getAttribute('data-sid'); if (S.spById[lsid]) openSpot([lsid]); return; }
+    if (a === 'mclear') { S.mf.from = null; S.mf.to = null; S.mf.person = ''; update('[data-act="mframe"][aria-pressed="true"]'); return; }
+    if (a === 'mplace' || a === 'mcancel' || a === 'mpickadd' || a === 'munpick') { unplacedClick(a, el); return; }
     if (a === 'dplay') { playDicho(el); return; }
     if (a === 'dkind') { S.df.kind = v || ''; update('[data-act="dkind"][data-v="' + (v || '') + '"]'); return; }
     if (a === 'dedit') { editDicho(el.getAttribute('data-did')); return; }
@@ -1701,7 +2414,7 @@
     if (a === 'dclear') { S.df = { kind: '', who: '' }; update('[data-act="dkind"][data-v=""]'); return; }
     if (a === 'clear') {
       var wasPerson = isPersonKey(S.f.person);
-      S.f = { q: '', kind: '', person: '', place: '', tag: '', day: '' };
+      S.f = { q: '', kind: '', person: '', place: '', tag: '', day: '', spot: '' };
       if (wasPerson) { renderAll(); writeAddress(); var q0 = document.getElementById('rc-q'); if (q0) q0.focus(); return; }
       var q = document.getElementById('rc-q'); if (q) q.value = '';
       update('#rc-q'); return;
@@ -1714,6 +2427,14 @@
   });
   root.addEventListener('input', function (ev) {
     var t = ev.target;
+    if (t && t.getAttribute && t.getAttribute('data-act') === 'mq' && S.madm) {
+      S.madm.q = t.value;
+      var nm = document.getElementById('rc-mnname'), co = document.getElementById('rc-mncoords');
+      if (nm) S.madm.name = nm.value;
+      if (co) S.madm.coords = co.value;
+      rerenderUnplaced('#rc-mq');
+      return;
+    }
     if (!t || t.getAttribute('data-act') !== 'q') return;
     S.f.q = t.value;
     clearTimeout(qTimer);
@@ -1732,6 +2453,13 @@
     }
     if (a === 'place' || a === 'tag') { S.f[a] = t.value; update('#rc-' + a); return; }
     if (a === 'dwho') { S.df.who = t.value; update('#rc-dwho'); return; }
+    if (a === 'mfrom' || a === 'mto') {
+      var dv = /^\d{4}$/.test(t.value) ? +t.value : null;
+      S.mf[a === 'mfrom' ? 'from' : 'to'] = dv;
+      if (S.mf.from != null && S.mf.to != null && S.mf.from > S.mf.to) { var sw = S.mf.from; S.mf.from = S.mf.to; S.mf.to = sw; }
+      update('#rc-' + a); return;
+    }
+    if (a === 'mperson') { S.mf.person = E.PERSON_KEY.test(t.value) ? t.value : ''; update('#rc-mperson'); return; }
     if (a === 'aparte') {
       var g = t.getAttribute('data-g');
       if (!E.isGroup(g)) return;
@@ -1746,9 +2474,14 @@
       t.value = '';
     }
   });
-  root.addEventListener('toggle', function (ev) { var t = ev.target; if (aadm && t && t.getAttribute) aadm.toggle(t); }, true);
+  root.addEventListener('toggle', function (ev) {
+    var t = ev.target;
+    if (t && t.id === 'rc-madm') { S.madmOpen = t.open; if (!t.open) S.madm = null; return; }
+    if (aadm && t && t.getAttribute) aadm.toggle(t);
+  }, true);
   root.addEventListener('submit', function (ev) {
     var f = ev.target;
+    if (f && (f.getAttribute('data-act') === 'massign' || f.getAttribute('data-act') === 'mnewform')) { ev.preventDefault(); unplacedSubmit(f); return; }
     if (!f || f.getAttribute('data-act') !== 'rsave') return;
     ev.preventDefault();
     var i = document.getElementById('rc-rname');
@@ -1760,11 +2493,14 @@
   // Back and Forward: the address's filters and view, then its # (a memory, or none)
   function fromAddress() {
     var f = E.readQuery(location.search), view = readView();
-    var df = readDf();
-    var same = view === S.view && ['q', 'kind', 'person', 'place', 'tag', 'day'].every(function (k) { return String(f[k] || '') === String(S.f[k] || ''); }) &&
-      df.kind === S.df.kind && df.who === S.df.who;
+    var df = readDf(), mf = readMf();
+    var same = view === S.view && ['q', 'kind', 'person', 'place', 'tag', 'day', 'spot'].every(function (k) { return String(f[k] || '') === String(S.f[k] || ''); }) &&
+      df.kind === S.df.kind && df.who === S.df.who &&
+      (view !== 'mapa' || (mf.frame === S.mf.frame && mf.from === S.mf.from && mf.to === S.mf.to && mf.person === S.mf.person));
     if (!same && S.list) {
       S.f = f; S.view = view; S.df = df;
+      if (view === 'mapa') S.mf = mf;
+      if (S.msheet) hideSpot();
       if (S.open || S.adding) hide();
       renderAll();
       if (view === 'queue') loadQueue();
@@ -1773,6 +2509,7 @@
   }
   function readView() {
     if (isAdmin() && /[?&]sugerencias=1(?:&|$)/.test(location.search)) return 'queue';
+    if (M && /[?&]mapa=1(?:&|$)/.test(location.search)) return 'mapa';
     return /[?&]dichos=1(?:&|$)/.test(location.search) ? 'dichos' : 'list';
   }
   /** The dichos view's filters from the address: ?clase=<kind>&quien=<a person's key or a name>. */
@@ -1799,6 +2536,11 @@
     });
     S.dById = {};
     S.dichos.forEach(function (x) { S.dById[x.id] = x; });
+    var lug = d.lugares && typeof d.lugares === 'object' ? d.lugares : {};
+    S.spots = (Array.isArray(lug.spots) ? lug.spots : []).filter(spotOk);
+    S.spById = {};
+    S.spots.forEach(function (x) { S.spById[x.id] = x; });
+    S.places = lug.places && typeof lug.places === 'object' ? lug.places : null;
   }
   function load() {
     oldAlbumAddress();
@@ -1953,6 +2695,7 @@
   S.f = E.readQuery(location.search);
   S.view = readView();
   S.df = readDf();
+  S.mf = readMf();
   renderAll();
   load();
 })();
