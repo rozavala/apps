@@ -8,10 +8,10 @@
    Canciones y poemas (vps/family-songs.js). This puts them on one
    timeline, by event, newest first.
 
-   It reads, and writes only four things (see "Suggestions" and "The
+   It reads, and writes only five things (see "Suggestions" and "The
    admin's edits" below): the family's suggestions, an admin's edit of a
    tape's moment (or a suggestion an admin approves), an admin's dichos
-   (dichos.json), and an album's
+   (dichos.json), an admin's places of the map (lugares.json), and an album's
    "quiénes estaban" through Álbumes' own store when an admin approves
    someone there.
 
@@ -133,6 +133,22 @@
    everyone; admins add, change and delete one (POST dichos, PUT / DELETE
    dichos/<id>), written as people.json is (history/_dichos/).
 
+   "Mapa": the memories on a map. Spots (town or commune level) and which
+   of the memories' place texts each is, in one file read again when it
+   changes (no restart):
+
+     DATA_DIR/_recuerdos/lugares.json
+       { "v": 1, "spots": [{ "id": "caleta-nandu", "name": "Caleta Ñandú", "lat": -33.05, "lng": -71.4 }],
+         "places": { "<a memory's place text, exactly>": ["caleta-nandu", …] } }
+
+   normalizeLugares(data) checks a file (exported). Each memory whose place
+   text is in the table gets spots: [ids] in the list (videos, albums and
+   dated recordings alike); the list gives lugares: { spots } (and the
+   places to admins). Admins add, change and delete spots (POST
+   lugares/spots, PUT / DELETE lugares/spots/<id>) and say which spots a
+   place text is (PUT lugares/places), written as people.json is
+   (history/_lugares/). The outlines are the page's (js/recuerdos-geo.js).
+
    "¿Dónde se dice…?" (GET dicho?q=): a moment found by what is said in
    it, from the tapes' transcripts (DATA_DIR/_recuerdos/transcripts/<tape
    id>.txt, server only); see vps/family-recuerdos-dicho.js. It answers
@@ -169,11 +185,13 @@ const SUGGESTION_ID = /^[a-f0-9]{16}$/;
 const SUGGESTION_KINDS = ['person', 'album', 'note'];
 const DICHO_ID = /^[a-z0-9-]{1,40}$/;            // a dicho's id (dichos.json; new ones: d-<8 hex>)
 const DICHO_KINDS = Object.keys(R.DICHO_KINDS);  // brindis, discurso, dicho, poema, cancion
+const SPOT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;    // a spot of the map (lugares.json; new ones: from the name)
 const MIN_YEAR = 1850;
 const LIMITS = {
   tapes: 500, segments: 1000, title: 100, collection: 100, place: 80, summary: 3000, label: 60, people: 40, person: 60, tags: 12, tag: 30, seconds: 100 * 3600,
   note: 300, perDay: 30, open: 2000, history: 30, find: 12, names: 5000,
-  dichos: 500, dichoTitle: 80, dichoText: 1500, dichoNote: 300, dichoWho: 20, dichoSpan: 1800
+  dichos: 500, dichoTitle: 80, dichoText: 1500, dichoNote: 300, dichoWho: 20, dichoSpan: 1800,
+  spots: 1000, places: 2000, spotName: 60, placeText: 100, placeSpots: 20
 };
 const TYPES = { mp4: 'video/mp4', jpg: 'image/jpeg' };
 
@@ -617,6 +635,8 @@ function buildAll(input) {
       });
     }
   }
+  // the map: a memory's place text, looked up in lugares.json (several spots for a trip through two towns)
+  if (input.lugares) for (const m of out) { const ids = lookupSpots(m.place, input.lugares); if (ids.length) m.spots = ids; }
   const memories = R.sortMemories(out);
   const dichos = buildDichos(input.dichos || [], memories, ctx, input.songTitles || new Map(), input.say);
   const persons = {};
@@ -836,6 +856,113 @@ function dichosStore(dataDir, say) {
 }
 
 // ---------------------------------------------------------------
+// The map: DATA_DIR/_recuerdos/lugares.json
+// ---------------------------------------------------------------
+/** A spot's coordinates, checked: a number in range (rounded to 5 decimals, about a metre), else null. */
+function coord(v, max) { return typeof v === 'number' && isFinite(v) && Math.abs(v) <= max ? Math.round(v * 1e5) / 1e5 + 0 : null; }
+/** A spot, checked: { spot: { id, name, lat, lng } } or { error }. strict: a name too long is an error (else cut). */
+function checkSpot(e, strict) {
+  if (!isPlainObject(e)) return { error: 'not an object' };
+  if (!str(e.id) || !SPOT_ID.test(e.id)) return { error: 'a bad id (1-40 of a-z, 0-9, -; not starting with -)' };
+  if (e.name !== undefined && e.name !== null && !str(e.name)) return { error: 'the name is text' };
+  let name = cleanText(e.name, 1000);
+  if (!name) return { error: 'no name' };
+  let problem = null;
+  if (name.length > LIMITS.spotName) {
+    if (strict) return { error: 'the name is at most ' + LIMITS.spotName + ' characters' };
+    name = name.slice(0, LIMITS.spotName).trim(); problem = 'its name is cut at ' + LIMITS.spotName + ' characters';
+  }
+  const lat = coord(e.lat, 90), lng = coord(e.lng, 180);
+  if (lat === null) return { error: 'lat is not a latitude (a number, -90 to 90)' };
+  if (lng === null) return { error: 'lng is not a longitude (a number, -180 to 180)' };
+  return { spot: { id: e.id, name, lat, lng }, problem };
+}
+/**
+ * lugares.json, checked (exported: check a file before loading it by hand):
+ *   normalizeLugares(data) -> { v: 1, spots: [{ id, name, lat, lng }], places: { <place text>: [spot ids] }, problems: [text] }
+ * Never throws. A bad spot is left out (its problem said), an id used twice keeps the first, only
+ * the first LIMITS.spots are read; a place's text is cleaned as the site cleans a moment's place
+ * (control characters gone, spaces tidied) and must then be 1-100 characters; its spots are a list
+ * of spot ids (one id as text counts too), the unknown ones left out, each once, at most 20; a
+ * place left with none is left out, and so is a text already there; at most LIMITS.places.
+ * `places` has no prototype (a place called "constructor" is just a place).
+ */
+function normalizeLugares(d) {
+  const spots = [], places = Object.create(null), problems = [];
+  const out = () => ({ v: 1, spots, places, problems });
+  if (!isPlainObject(d)) { problems.push('not a JSON object'); return out(); }
+  if (d.v !== undefined && d.v !== 1) { problems.push('format v' + cleanText(d.v, 10) + ' is not read (v 1 is)'); return out(); }
+  if (d.spots !== undefined && !Array.isArray(d.spots)) problems.push('spots is not a list; no spots read');
+  const ids = new Set();
+  (Array.isArray(d.spots) ? d.spots : []).forEach((e, i) => {
+    const where = 'spot ' + (i + 1) + (isPlainObject(e) && str(e.id) ? ' (' + cleanText(e.id, 50) + ')' : '');
+    if (spots.length >= LIMITS.spots) { if (spots.length === LIMITS.spots && i === LIMITS.spots) problems.push('more than ' + LIMITS.spots + ' spots; the rest left out'); return; }
+    const c = checkSpot(e, false);
+    if (c.error) { problems.push(where + ': ' + c.error + '; left out'); return; }
+    if (ids.has(c.spot.id)) { problems.push(where + ': its id is used twice; left out'); return; }
+    if (c.problem) problems.push(where + ': ' + c.problem);
+    ids.add(c.spot.id);
+    spots.push(c.spot);
+  });
+  if (d.places !== undefined && !isPlainObject(d.places)) problems.push('places is not an object; no places read');
+  let n = 0;
+  for (const [k, v] of Object.entries(isPlainObject(d.places) ? d.places : {})) {
+    const text = cleanText(k, 1000), where = 'place "' + cleanText(k, 40) + '"';
+    if (!text || text.length > LIMITS.placeText) { problems.push(where + ': empty or longer than ' + LIMITS.placeText + ' characters; left out'); continue; }
+    if (Object.prototype.hasOwnProperty.call(places, text)) { problems.push(where + ': already there (the same text once cleaned); left out'); continue; }
+    if (n >= LIMITS.places) { problems.push('more than ' + LIMITS.places + ' places; the rest left out'); break; }
+    const list = str(v) ? [v] : Array.isArray(v) ? v : null;
+    if (!list) { problems.push(where + ': not a list of spot ids; left out'); continue; }
+    const got = [];
+    for (const id of list) {
+      if (!str(id) || !ids.has(id)) { problems.push(where + ': spot ' + cleanText(id, 50) + ' is not there; left out of it'); continue; }
+      if (got.includes(id)) continue;
+      if (got.length >= LIMITS.placeSpots) { problems.push(where + ': more than ' + LIMITS.placeSpots + ' spots; the rest left out'); break; }
+      got.push(id);
+    }
+    if (!got.length) { problems.push(where + ': no spot; left out'); continue; }
+    places[text] = got;
+    n++;
+  }
+  return out();
+}
+/** A memory's place text -> the ids of its spots ([] when the table does not have it). */
+function lookupSpots(place, lug) {
+  const t = cleanText(place, 1000);
+  if (!t || !lug || !lug.places || !Object.prototype.hasOwnProperty.call(lug.places, t)) return [];
+  return lug.places[t].slice();
+}
+/** A new spot's id from its name ("Caleta Ñandú" -> "caleta-nandu"; "-2", "-3"… when taken). */
+function spotId(name, taken) {
+  const base = R.fold(name).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 34).replace(/-+$/, '') || 'lugar';
+  let id = base, i = 2;
+  while (taken.has(id)) id = base + '-' + (i++);
+  return id;
+}
+/** lugares.json: get() the checked table (read again when the file changes), raw(), write(data). */
+function lugaresStore(dataDir, say) {
+  const file = path.join(dataDir, '_recuerdos', 'lugares.json');
+  const histDir = path.join(dataDir, '_recuerdos', 'history', '_lugares');
+  let cache = null;   // { mtimeMs, size, lug }
+  const none = () => ({ v: 1, spots: [], places: Object.create(null), problems: [] });
+  function get() {
+    let st;
+    try { st = fs.statSync(file); } catch { cache = null; return none(); }
+    if (!cache || cache.mtimeMs !== st.mtimeMs || cache.size !== st.size) {
+      const d = readJson(file);
+      const r = d === null ? Object.assign(none(), { problems: ['not readable JSON'] }) : normalizeLugares(d);
+      for (const p of r.problems) say('lugares.json: ' + p);
+      cache = { mtimeMs: st.mtimeMs, size: st.size, lug: r };
+    }
+    return cache.lug;
+  }
+  /** The file's other keys (kept when it is written). */
+  function raw() { const d = readJson(file); return isPlainObject(d) ? d : {}; }
+  function write(data) { writeWithHistory(file, histDir, data); cache = null; }
+  return { get, raw, write, file, histDir };
+}
+
+// ---------------------------------------------------------------
 // Suggestions: one small file each, open or archived
 // ---------------------------------------------------------------
 /** A suggestion file, checked: { v, id, memory, kind, payload, by, at, status, doneBy?, doneAt? } or null. */
@@ -940,6 +1067,7 @@ function create(deps) {
   const suggestions = suggestionStore(dataDir);
   const names = namesStore(dataDir, tapes.say);
   const dichos = dichosStore(dataDir, tapes.say);
+  const lugares = lugaresStore(dataDir, tapes.say);
   const transcripts = DICHO.store(dataDir, tapes.say);
   const dichoAllowed = DICHO.limiter(now, 40, 60 * 1000);   // searches a person may make a minute
   const clipsDir = path.join(dataDir, '_recuerdos', 'clips');
@@ -976,6 +1104,7 @@ function create(deps) {
       hasPoster: (name) => isFile(path.join(postersDir, name)),
       hasCover: coverOf,
       dichos: dichos.get(),
+      lugares: lugares.get(),
       songTitles: new Map(sl.map(x => [x.id, x.title]))
     });
   }
@@ -1357,13 +1486,15 @@ function create(deps) {
     const reads = method === 'GET' || method === 'HEAD';
     // only these read a body (and only when the person may): anything else's is drained here
     const writes = (n === 1 && a === 'suggestions' && method === 'POST') || (n === 2 && (a === 'moments' || a === 'names') && method === 'PUT' && me.isAdmin) ||
-      (a === 'dichos' && me.isAdmin && ((n === 1 && method === 'POST') || (n === 2 && method === 'PUT')));
+      (a === 'dichos' && me.isAdmin && ((n === 1 && method === 'POST') || (n === 2 && method === 'PUT'))) ||
+      (a === 'lugares' && me.isAdmin && ((n === 2 && name === 'spots' && method === 'POST') || (n === 3 && name === 'spots' && method === 'PUT') || (n === 2 && name === 'places' && method === 'PUT')));
     if (!reads && !writes) req.resume();
     if (n === 0) {
       if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
       const b = build(false);
       const out = {
         memories: b.memories, persons: b.persons, aparte: groupCounts(b.memories), dichos: b.dichos,
+        lugares: lugaresView(me.isAdmin),
         sources: { tapes: tapes.all().length, albumes: !!deps.enabled('albumes'), cancionero: !!deps.enabled('cancionero'), arbol: !!deps.enabled('arbol') }
       };
       out.sources.dicho = transcripts.count(tapes.all().map(t => t.id));   // tapes searchable by what is said
@@ -1471,6 +1602,33 @@ function create(deps) {
       const out = saveDicho(n === 2 ? name : null, method === 'DELETE' ? null : b, me);
       return send(res, out.status, out.body);
     }
+    // the map's spots and which place texts they are (lugares.json): admins only (everyone reads them in the list above)
+    if (a === 'lugares' && (n === 2 || n === 3)) {
+      if (!me.isAdmin) return send(res, 404, { error: 'not found' });
+      let out = null;
+      if (n === 2 && name === 'spots') {
+        if (method !== 'POST') return send(res, 405, { error: 'method not allowed' });
+        const r = await body(req);
+        if (r.error) return send(res, r.error, { error: 'bad request' });
+        out = saveSpot(null, r.body, me);
+      } else if (n === 3 && name === 'spots') {
+        if (method !== 'PUT' && method !== 'DELETE') return send(res, 405, { error: 'method not allowed' });
+        if (!SPOT_ID.test(act || '')) return send(res, 404, { error: 'no such spot' });
+        let b = null;
+        if (method === 'PUT') {
+          const r = await body(req);
+          if (r.error) return send(res, r.error, { error: 'bad request' });
+          b = r.body;
+        }
+        out = saveSpot(act, b, me);
+      } else if (n === 2 && name === 'places') {
+        if (method !== 'PUT') return send(res, 405, { error: 'method not allowed' });
+        const r = await body(req);
+        if (r.error) return send(res, r.error, { error: 'bad request' });
+        out = savePlace(r.body, me);
+      } else return send(res, 404, { error: 'not found' });
+      return send(res, out.status, out.body);
+    }
     // an admin's display name for a person (people.json)
     if (a === 'names' && n === 2) {
       if (!me.isAdmin) return send(res, 404, { error: 'not found' });
@@ -1535,6 +1693,92 @@ function create(deps) {
     return { status: 200, body: { ok: true, id: did } };
   }
 
+  // ---- the map's table (lugares.json) ----
+  /** The table as the page gets it: the spots; the place texts only for admins (they edit them). */
+  function lugaresView(admin) {
+    const lug = lugares.get();
+    const out = { spots: lug.spots };
+    if (admin) out.places = Object.fromEntries(Object.entries(lug.places));   // own keys, whatever the text
+    return out;
+  }
+  /** Write the table whole (history first): from what was read, the file's other keys kept. Returns null or a 500. */
+  function writeLugares(lug, what, me) {
+    const places = Object.fromEntries(Object.entries(lug.places));
+    try { lugares.write(Object.assign({}, lugares.raw(), { v: 1, spots: lug.spots, places })); } catch (e) {
+      log('[family] recuerdos: lugares.json could not be written: ' + (e && e.code || e));
+      return { status: 500, body: { error: 'the places file could not be written' } };
+    }
+    log('[family] recuerdos: ' + what + ' by ' + me.id);
+    return null;
+  }
+  /** A copy of the checked table to change (the cache stays as it was). */
+  function lugCopy() {
+    const lug = lugares.get(), places = Object.create(null);
+    for (const k of Object.keys(lug.places)) places[k] = lug.places[k].slice();
+    return { spots: lug.spots.map(s => Object.assign({}, s)), places };
+  }
+  /** A place's text from a request: cleaned like a moment's place; null when empty or too long. */
+  function placeText(v) {
+    if (!str(v)) return null;
+    const t = cleanText(v, 1000);
+    return t && t.length <= LIMITS.placeText ? t : null;
+  }
+  /**
+   * An admin's spot: id null and a body { name, lat, lng, place? }: a new one (place: a place text
+   * to give it at once, added to that place's spots); an id and a body: that one's name and
+   * coordinates changed; an id and no body: that one deleted, and taken out of every place (a
+   * place left with no spot goes). Checked strictly (a limit passed is a 400). Returns { status, body }.
+   */
+  function saveSpot(id, b, me) {
+    const lug = lugCopy();
+    const at = id ? lug.spots.findIndex(s => s.id === id) : -1;
+    if (id && at < 0) return { status: 404, body: { error: 'no such spot' } };
+    if (b === null) {
+      lug.spots.splice(at, 1);
+      for (const k of Object.keys(lug.places)) {
+        const left = lug.places[k].filter(x => x !== id);
+        if (left.length) lug.places[k] = left; else delete lug.places[k];
+      }
+      return writeLugares(lug, 'spot ' + id + ' deleted', me) || { status: 200, body: { ok: true, id } };
+    }
+    if (!isPlainObject(b)) return { status: 400, body: { error: 'send { name, lat, lng, place? }' } };
+    if (!id && lug.spots.length >= LIMITS.spots) return { status: 409, body: { error: 'at most ' + LIMITS.spots + ' spots', code: 'full' } };
+    const nid = id || spotId(str(b.name) ? b.name : '', new Set(lug.spots.map(s => s.id)));
+    const c = checkSpot({ id: nid, name: b.name, lat: b.lat, lng: b.lng }, true);
+    if (c.error) return { status: 400, body: { error: c.error } };
+    let place = null;
+    if (!id && b.place !== undefined && b.place !== null && b.place !== '') {
+      place = placeText(b.place);
+      if (!place) return { status: 400, body: { error: 'place: 1-' + LIMITS.placeText + ' characters' } };
+      const cur = Object.prototype.hasOwnProperty.call(lug.places, place) ? lug.places[place] : [];
+      if (!cur.length && Object.keys(lug.places).length >= LIMITS.places) return { status: 409, body: { error: 'at most ' + LIMITS.places + ' places', code: 'full' } };
+      if (cur.length >= LIMITS.placeSpots) return { status: 400, body: { error: 'a place has at most ' + LIMITS.placeSpots + ' spots' } };
+      lug.places[place] = cur.concat([nid]);
+    }
+    if (id) lug.spots[at] = c.spot; else lug.spots.push(c.spot);
+    return writeLugares(lug, 'spot ' + nid + (id ? ' changed' : ' added') + (place ? ' (with a place)' : ''), me) || { status: 200, body: { ok: true, id: nid, spot: c.spot } };
+  }
+  /** PUT lugares/places { place, spots: [ids] }: the spots of a place's text ([] takes it out of the table). */
+  function savePlace(b, me) {
+    if (!isPlainObject(b)) return { status: 400, body: { error: 'send { place, spots }' } };
+    const place = placeText(b.place);
+    if (!place) return { status: 400, body: { error: 'place: 1-' + LIMITS.placeText + ' characters' } };
+    if (!Array.isArray(b.spots)) return { status: 400, body: { error: 'spots: a list of spot ids' } };
+    if (b.spots.length > LIMITS.placeSpots) return { status: 400, body: { error: 'a place has at most ' + LIMITS.placeSpots + ' spots' } };
+    const lug = lugCopy(), known = new Set(lug.spots.map(s => s.id)), ids = [];
+    for (const x of b.spots) {
+      if (!str(x) || !known.has(x)) return { status: 400, body: { error: 'no such spot: ' + cleanText(x, 50) } };
+      if (!ids.includes(x)) ids.push(x);
+    }
+    const had = Object.prototype.hasOwnProperty.call(lug.places, place);
+    if (!ids.length) { if (!had) return { status: 200, body: { ok: true } }; delete lug.places[place]; }
+    else {
+      if (!had && Object.keys(lug.places).length >= LIMITS.places) return { status: 409, body: { error: 'at most ' + LIMITS.places + ' places', code: 'full' } };
+      lug.places[place] = ids;
+    }
+    return writeLugares(lug, 'a place ' + (ids.length ? 'set to ' + ids.join(', ') : 'taken out of the table'), me) || { status: 200, body: { ok: true } };
+  }
+
   /** PUT names/<tree id | roster id> { name }: '' takes the display name away. */
   function rename(id, b, me) {
     id = String(id || '');
@@ -1559,4 +1803,4 @@ function create(deps) {
   return { handle, today, memories, titles, personName };
 }
 
-module.exports = { create, buildMemories, buildAll, buildDichos, normalizeDichos, checkDicho, cleanBlock, checkTape, checkDate, checkPerson, checkNames, checkDisplayName, peopleContext, googleLink, titleLead, serveFile, TZ, LIMITS, CLIP, POSTER, DICHO_KINDS };
+module.exports = { create, buildMemories, buildAll, buildDichos, normalizeDichos, checkDicho, normalizeLugares, lookupSpots, checkSpot, spotId, cleanBlock, checkTape, checkDate, checkPerson, checkNames, checkDisplayName, peopleContext, googleLink, titleLead, serveFile, TZ, LIMITS, CLIP, POSTER, DICHO_KINDS };

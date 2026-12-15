@@ -1181,6 +1181,124 @@ On the page:
   (`[family] recuerdos: dicho d-1a2b3c4d added by p…`), as the other
   Recuerdos edits.
 
+**"Mapa" — the memories on a map.** Where each memory happened, as dots
+on a map of Chile or of the world. The map is drawn on the page from
+outlines that come with the site (`js/recuerdos-geo.js`, about 120 KB,
+loaded only when someone opens the map): no map service, no tiles, no
+request to anyone else, so no outside server learns who looks at what.
+
+*Fuente de los contornos / Outline source:* Natural Earth v5.1.2
+(naturalearthdata.com, **public domain**; "Made with Natural Earth"), the
+GeoJSON of github.com/nvkelso/natural-earth-vector: the countries from
+1:50m Admin 0, Chile from 1:10m Admin 0 (finer: most memories are
+there), Chile's 16 regions from 1:10m Admin 1. Simplified, rounded to
+0.01° and written by `tools/build-recuerdos-geo.js` (run it again on the
+three files to rebuild; it says how). Somaliland is drawn with Somalia and
+northern Cyprus with Cyprus, as World Explorer's map is.
+
+A memory's place is free text (a moment's `place`, an album's or a dated
+recording's). One file says which spots of the map each text is, owned by
+the service user:
+
+```json
+{
+  "v": 1,
+  "spots": [
+    { "id": "villa-ejemplo", "name": "Villa Ejemplo", "lat": -33.05, "lng": -71.4 },
+    { "id": "pueblo-norte", "name": "Pueblo Norte", "lat": -29.9, "lng": -71.25 },
+    { "id": "caleta-sur", "name": "Caleta Sur", "lat": -41.4, "lng": -73.1 }
+  ],
+  "places": {
+    "Villa Ejemplo": ["villa-ejemplo"],
+    "Viaje por Pueblo Norte y Caleta Sur": ["pueblo-norte", "caleta-sur"]
+  }
+}
+```
+
+`DATA_DIR/_recuerdos/lugares.json`:
+
+- A spot: `id` (1–40 of a–z, 0–9, `-`, not starting with `-`; the page
+  makes it from the name: "Caleta Ñandú" → `caleta-nandu`, `-2` when
+  taken), `name` (1–60 characters), `lat` (−90 to 90) and `lng` (−180 to
+  180), numbers in degrees (rounded to 5 decimals). **Spots are towns or
+  communes, never a home's address.** At most 1000.
+- `places`: a memory's place text **exactly as the memory has it** (after
+  the site's usual cleaning: control characters gone, runs of spaces made
+  one, the ends trimmed; capitals and accents count), 1–100 characters →
+  its spots (a list of ids; one id as text also reads; each once, at most
+  20: a trip through two towns is on both). At most 2000. A place text not
+  in the table is simply not on the map.
+- Checked on every read (cached by the file's size and time: **a hand edit
+  shows on the next request, no restart**). A bad spot is left out and
+  logged once (`[family] recuerdos: lugares.json: spot 3 (x): …`), an id
+  used twice keeps the first, a name over 60 is cut (logged); a place's
+  unknown spot ids are left out of it (logged), and a place left with
+  none is left out; a file that is not JSON is no map at all. Nothing in it
+  can crash a request.
+- **Check a file before loading it by hand:** `normalizeLugares(data)` in
+  `vps/family-recuerdos.js` → `{ v: 1, spots, places, problems }` (never
+  throws; `places` is an object without a prototype):
+
+  ```
+  node -e 'const r = require("./vps/family-recuerdos.js").normalizeLugares(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))); console.log(r.spots.length + " spots, " + Object.keys(r.places).length + " places"); r.problems.forEach(p => console.log(p))' lugares.json
+  ```
+
+The list (`GET /api/family/recuerdos`) gives each memory whose place text
+is in the table `spots: [ids]` (videos, albums and dated recordings
+alike), and `lugares: { spots }`; to admins also `lugares.places` (to edit
+them).
+
+On the page:
+
+- "Mapa (N lugares)" under the title leads to the map
+  (`recuerdos.html?mapa=1`), when some memory shown is on it (or, for an
+  admin, when some memory has a place).
+- Two framings: **Chile** (Arica to Cape Horn, true to shape there) and
+  **Mundo** (Equal Earth; it starts around the places that have
+  memories). Drag to move, pinch or the wheel to zoom, the +, − and "Ver
+  todo" buttons; on the map with a keyboard: the arrows move it, `+` / `-`
+  zoom, `0` starts again, Tab goes through the dots (Enter opens one).
+- A dot is a spot, sized by how many memories it holds, with the number.
+  Dots that would touch merge (one dot with the sum); tapping a merged dot
+  zooms in until they part (if they cannot, a sheet lists them).
+- A dot opens a sheet: the spot's name, its region of Chile or its
+  country, its memories as small cards (year, title, picture; newest or
+  oldest first), a tap opens the memory over it (Back returns to the
+  sheet), and "Ver todos en la línea de tiempo": the timeline filtered to
+  that spot (`recuerdos.html?sitio=<spot id>`, with a chip "En Villa
+  Ejemplo (en el mapa)" to take it away). `lugar=` stays the place's text,
+  as before; `sitio=` is the map's spot, which may hold several texts.
+- Filters: the decades ("Desde", "Hasta"; an undated memory is left out
+  while there is a range) and "¿Dónde aparece…?" (a person), in the
+  address (`&marco=mundo&desde=1980&hasta=1990&persona=t:I2`). Moments set
+  apart follow the switch, as on the timeline.
+- Under the map, **the same spots as a list** (the map is not the only way
+  to them): by region of Chile, north to south, then by country, each with
+  how many memories; a tap opens the same sheet.
+- Admins: "Lugares sin ubicar (N)": the place texts of every memory (set
+  apart or not) that no spot has, each with how many memories. "Ubicar":
+  on one or more spots already there (searched by name), or on a new spot
+  by its name and coordinates pasted as text ("-33.45, -70.66", or "33.45
+  S, 70.66 O"; checked: latitude −90 to 90, longitude −180 to 180). The
+  page says to use the town or the commune, not the address. A spot's sheet
+  lists the texts that are it ("Quitar" each), "Cambiar nombre o
+  coordenadas" and "Borrar el lugar" (its texts lose it; a text left with
+  no spot goes back to "sin ubicar"). The routes: `POST
+  /api/family/recuerdos/lugares/spots` `{ name, lat, lng, place? }` (a new
+  spot; `place`: a text given to it at once), `PUT` / `DELETE
+  …/lugares/spots/<id>` `{ name, lat, lng }`, `PUT …/lugares/places`
+  `{ place, spots: [ids] }` (`[]` takes the text out); a 404 for anyone but
+  an admin. Checked strictly (a limit passed is a 400, never cut; the
+  spots must exist). The file is written whole from what was read (an
+  entry left out on reading is not written back; the history copy keeps
+  it), the one before first copied to
+  `DATA_DIR/_recuerdos/history/_lugares/<time>.json` (the last 30); a log
+  line each (`[family] recuerdos: spot caleta-nandu added by p…`).
+- **After deploying:** nothing is needed (no file: no map yet, and admins
+  start from "Lugares sin ubicar"). A file made by hand: check it with
+  `normalizeLugares` first, then copy it to `DATA_DIR/_recuerdos/` owned
+  by the service user; no restart.
+
 **Display names.** The tree comes from a GEDCOM export, and some of its
 names are wrong or too long for the page (a grandfather recorded with a
 first given name nobody ever called him by). An optional file says how
@@ -1438,7 +1556,7 @@ versions); a recording opens its song in Canciones y poemas at that
 recording. `recuerdos.html#<id>` opens a memory and
 `recuerdos.html#nuevo-album` "Agregar un álbum"; the filters are in the
 query string (`q`, `tipo` = videos / albumes / grabaciones, `persona` = a
-person's key, `lugar`, `tema`, `dia` = MM-DD; an older `persona=<name>` still finds that
+person's key, `lugar`, `tema`, `dia` = MM-DD, `sitio` = a spot of the map; an older `persona=<name>` still finds that
 name). An album is found by the search, a person, a place and an
 occasion like any memory.
 
@@ -1550,7 +1668,9 @@ site count as desktop.
   recordings, the people linked to the tree and the roster, suggestions and their review, the
   admins' moment editor and its history, clip and poster serving, the hub's pick) with `js/recuerdos-engine.js` (order, timeline,
   filters, the address, "Un día como hoy", shared with the page and the hub) and `js/recuerdos-art.js`
-  (the drawn pictures and icons; the hub loads both);
+  (the drawn pictures and icons; the hub loads both); the map: `js/recuerdos-mapa-engine.js`
+  (projections, merging dots, coordinates as text, which country and region) and the bundled
+  outlines `js/recuerdos-geo.js` (made by `tools/build-recuerdos-geo.js` from Natural Earth);
   the page reuses the household's guitar and piano synths (`js/guitar-jam-audio.js`, `js/oido-audio.js`)
   and chord boxes (`js/guitar-jam-art.js`),
   `vps/family-kin.js` (who may act for whom: oneself, one's own kids and one's guests; Tenis and Navidad),
@@ -1580,6 +1700,8 @@ site count as desktop.
   Recuerdos: add, the sheet, edit, delete, covers, the old addresses, the hub, Actividad, a phone;
   `RECUERDOS_ALBUMS_SHOTS=<folder>`), `tests/e2e/albumes.spec.js` (the old page;
   `ALBUMES_SHOTS=<folder>`), `tests/unit/recuerdos-engine.spec.js`,
+  `tests/unit/family-recuerdos-mapa.spec.js` and `tests/e2e/recuerdos-mapa.spec.js` (the map;
+  `MAPA_SHOTS=<folder>`),
   `tests/unit/family-recuerdos-server.spec.js`, `tests/e2e/recuerdos.spec.js` (`RECUERDOS_SHOTS=<folder>`;
   it makes its clip and posters with ffmpeg at run time), `tests/unit/family-recuerdos-people.spec.js`
   and `tests/e2e/recuerdos-people.spec.js` (linked people, person pages, suggestions, the review, the
