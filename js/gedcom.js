@@ -120,7 +120,8 @@
     if (u8.length >= 4 && u8[0] === 0x30 && u8[1] === 0x00) return decodeUtf16(u8, true);
     if (u8.length >= 4 && u8[0] === 0x00 && u8[1] === 0x30) return decodeUtf16(u8, false);
     var cs = declaredCharset(u8);
-    if (cs === 'ANSEL') return decodeAnsel(u8);
+    // Some programs also say ANSEL and write UTF-8; real ANSEL accents are never valid UTF-8.
+    if (cs === 'ANSEL') return isValidUtf8(u8) ? decodeUtf8(u8) : decodeAnsel(u8);
     if (cs === 'ANSI' || cs === 'WINDOWS-1252' || cs === 'CP1252' || cs === 'IBMPC' || cs === 'IBM' || cs === 'ASCII' || cs === 'ISO-8859-1' || cs === 'LATIN1') {
       return isValidUtf8(u8) ? decodeUtf8(u8) : decodeLatin(u8);     // many programs say ANSI and write UTF-8
     }

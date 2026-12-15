@@ -204,6 +204,10 @@
 .lx-tile.lit { background: linear-gradient(180deg, #c9f0ea, #7fd3c9); border-color: var(--lx-teal-d); color: var(--lx-teal-d); transform: translateY(-3px) scale(1.06); }
 .lx-tile.used { visibility: hidden; }
 .lx-tiles-row .lx-tile { touch-action: manipulation; }
+/* #lx-wrap button sets manipulation, which outranks .lx-tile: draggable
+   tiles need none, or iPad Safari pans the page and cancels the drag. */
+#lx-wrap .lx-tile { touch-action: none; }
+#lx-wrap .lx-tiles-row .lx-tile { touch-action: manipulation; }
 .lx-slot { border: 3px dashed #b8ad92; background: #fffdf6; color: var(--lx-ink); cursor: pointer; }
 .lx-slot.filled { border-style: solid; border-color: var(--lx-gold-d); background: #fff3cc; }
 .lx-slot.ok { border-color: var(--lx-green); background: #e7f7ed; color: #1d6b3d; }

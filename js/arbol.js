@@ -1739,6 +1739,14 @@ var Arbol = (function() {
   // Parents: import, link the kids, privacy, help
   // ---------------------------------------------------------------
   var parentOk = false;
+  // A parent unlock lasts until "Listo" or until the app leaves the screen:
+  // a home-screen app can stay open for days, and the next person on the
+  // iPad may be a child. (The family site's admins aren't asked a PIN.)
+  document.addEventListener('visibilitychange', function() {
+    if (!document.hidden || !parentOk || FAM) return;
+    parentOk = false; st.fup = null; st.fview = null;
+    try { render(); } catch (e) {}
+  });
   function askParent(then) {
     if (parentOk) { then(); return; }
     if (FAM) {        // the family site: no PIN; admins only

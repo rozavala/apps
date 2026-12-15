@@ -574,7 +574,7 @@ var Challenges = (function () {
       } else if (st.kind === 'spell') {
         var w = h('div', {}, [
           h('label', { class: 'chl-label', for: 'chl-word', text: tr('La palabra', 'The word') }),
-          h('input', { type: 'text', id: 'chl-word', class: 'chl-input', maxlength: String(E.MAX_WORD), autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' })
+          h('input', { type: 'text', id: 'chl-word', class: 'chl-input', maxlength: String(E.MAX_WORD), autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' })
         ]);
         wordIn = w.querySelector('input');
         fieldsHost.appendChild(w);
