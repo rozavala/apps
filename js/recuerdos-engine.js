@@ -34,6 +34,14 @@
      DICHO_KINDS, dichoMatches(d, f), dichoPeople(list)
                           "Dichos y brindis": the kinds, the filters (kind,
                           person) and the people to filter by
+     isBirthdayMoment(m)  does a memory read as a birthday (a tag or its
+                          title: cumpleaños, cumple, birthday)
+     birthdayNear(dt, bday)  the year of the birthday a date is within 10
+                          days of (same month for a date without a day), or null
+     cumplesOf(list, key, bday, over)  a person's birthdays on tape,
+                          oldest first, one card a birthday: [{ id, y, age? , aparte? }]
+     firstOnTape(list, key, bday)  the earliest dated tape moment a person
+                          is in: { id, y, age? } or null
      clock(seconds)       "1:19:40" / "4:05"
      APARTE               the groups a tape's moment may be set apart in
                           ({ <id>: { es, en } }; today 'viajes-papas')
@@ -373,6 +381,116 @@
   }
 
   // ---------------------------------------------------------------
+  // A person's birthdays on tape ("Sus cumpleaños") and their first moment ("Primera vez en cinta")
+  // ---------------------------------------------------------------
+  var BDAY_WINDOW = 10;   // days either side of the birthday
+  var BDAY_TAGS = /^(?:cumpleanos|cumple|birthday)\b/;
+  var BDAY_TITLE = /\b(?:cumpleanos|cumple|birthday)\b/;
+  /** Does the memory read as a birthday: a tag (cumpleaños, cumple…, birthday) or its title saying so. */
+  function isBirthdayMoment(m) {
+    if (!m) return false;
+    if ((m.tags || []).some(function (t) { return BDAY_TAGS.test(fold(t)); })) return true;
+    return BDAY_TITLE.test(fold(m.title));
+  }
+  /** A birthday { m, d } on the calendar of year y (29 February: 28 February in a year without one). */
+  function bdayDay(bday, y) { return dayNum(y, bday.m, bday.m === 2 && bday.d === 29 && !isLeap(y) ? 28 : bday.d); }
+  /**
+   * dt: a memory's date; bday: { m, d, y? }. The year of the birthday the date is near: within
+   * BDAY_WINDOW days of it (counted on the calendar, so 28 December is near a 3 January birthday
+   * of the next year), or, for a date with a month and no day, in its month. Else null.
+   */
+  function birthdayNear(dt, bday) {
+    if (!dt || typeof dt.y !== 'number' || !dt.m || !bday || !bday.m || !bday.d) return null;
+    if (!dt.d) return dt.m === bday.m ? dt.y : null;
+    var n = dayNum(dt.y, dt.m, dt.d), best = null, gap = Infinity;
+    [dt.y - 1, dt.y, dt.y + 1].forEach(function (y) {
+      var g = Math.abs(n - bdayDay(bday, y));
+      if (g < gap) { gap = g; best = y; }
+    });
+    return gap <= BDAY_WINDOW ? best : null;
+  }
+  /** Age on a birthday of year y: only from an exact birth year, and at least 1; else null. */
+  function ageOn(y, bday) {
+    var a = bday && typeof bday.y === 'number' && typeof y === 'number' ? y - bday.y : null;
+    return a !== null && a >= 1 && a <= 130 ? a : null;
+  }
+  // a moment's place on its tape: earlier date, then tape, then time in it (the first part of a split moment first)
+  function tapeOrder(a, b) {
+    var x = dateKey(a.date), y = dateKey(b.date);
+    if (x !== y) return x === null ? 1 : y === null ? -1 : x - y;
+    var p = a.open || {}, q = b.open || {};
+    if ((p.tape || '') !== (q.tape || '')) return (p.tape || '') < (q.tape || '') ? -1 : 1;
+    return (p.start || 0) - (q.start || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  }
+  // a split moment's parts: 'cinta-04-03', 'cinta-04-03-b', 'cinta-04-03-c' are one moment
+  function partBase(id) { return String(id).replace(/-[b-z]$/, ''); }
+  /**
+   * A person's birthdays on tape, oldest first, one card a birthday (the first moment of it: of a
+   * split moment, its first part). key: 't:<tree id>'; bday: their birthday { m, d, y? } (null:
+   * only an admin's override can say); over: memory id -> [tree ids] (an admin's "birthdayOf":
+   * the people whose birthday it is; [] none). Without an override a tape moment counts when the
+   * person is linked in it (not "por confirmar"), it reads as a birthday and its date is near
+   * theirs. Gives [{ id, y (the birthday's year, or null), age (only from an exact birth year), aparte? }].
+   */
+  function cumplesOf(list, key, bday, over) {
+    var tree = /^t:(I\d{1,7})$/.exec(String(key || ''));
+    if (!tree) return [];
+    var hits = [];
+    (list || []).forEach(function (m) {
+      if (!m || m.kind !== 'video') return;
+      var o = over && Object.prototype.hasOwnProperty.call(over, m.id) ? over[m.id] : null, y;
+      if (o) {
+        if (o.indexOf(tree[1]) < 0) return;
+        y = bday ? birthdayNear(m.date, bday) : null;
+        if (y === null) y = m.date && typeof m.date.y === 'number' ? m.date.y : null;
+      } else {
+        if (!bday || !isBirthdayMoment(m)) return;
+        if (!(m.people || []).some(function (p) { var q = personOf(p); return q.key === key && !q.unsure; })) return;
+        y = birthdayNear(m.date, bday);
+        if (y === null) return;
+      }
+      hits.push({ m: m, y: y });
+    });
+    hits.sort(function (a, b) { return tapeOrder(a.m, b.m); });
+    var seen = {}, out = [];
+    hits.forEach(function (h) {
+      // one card a birthday; a birthday without a year: one a moment (its parts together)
+      var k = h.y !== null ? 'y' + h.y : 'p' + partBase(h.m.id.slice(2));
+      if (seen[k]) return;
+      seen[k] = 1;
+      var c = { id: h.m.id, y: h.y };
+      var a = ageOn(h.y, bday);
+      if (a !== null) c.age = a;
+      if (h.m.aparte) c.aparte = h.m.aparte;
+      out.push(c);
+    });
+    return out.sort(function (a, b) { return (a.y === null) - (b.y === null) || (a.y || 0) - (b.y || 0); });
+  }
+  /**
+   * Age on a memory's date, when it can be told for sure: an exact birth date ({ m, d, y }) and a
+   * date with a month (and a day, in the birthday's month). Else null.
+   */
+  function ageAt(dt, bday) {
+    if (!dt || typeof dt.y !== 'number' || !dt.m || !bday || typeof bday.y !== 'number' || !bday.m || !bday.d) return null;
+    var a = dt.y - bday.y;
+    if (dt.m < bday.m) a--;
+    else if (dt.m === bday.m) { if (!dt.d) return null; if (dt.d < bday.d) a--; }
+    return a >= 0 && a <= 130 ? a : null;
+  }
+  /** The earliest dated tape moment the person is linked in: { id, y, age? } or null. */
+  function firstOnTape(list, key, bday) {
+    if (!PERSON_KEY.test(String(key || ''))) return null;
+    var pool = (list || []).filter(function (m) { return m && m.kind === 'video' && m.date && typeof m.date.y === 'number' && hasPerson(m, key); });
+    if (!pool.length) return null;
+    var f = pool.sort(tapeOrder)[0];
+    var o = { id: f.id, y: f.date.y }, a = ageAt(f.date, bday);
+    if (a !== null) o.age = a;
+    if (f.date.approx) o.approx = true;
+    if (f.aparte) o.aparte = f.aparte;
+    return o;
+  }
+
+  // ---------------------------------------------------------------
   // Moments set apart
   // ---------------------------------------------------------------
   function isGroup(id) { return typeof id === 'string' && APARTE_ID.test(id) && Object.prototype.hasOwnProperty.call(APARTE, id); }
@@ -414,6 +532,7 @@
     matches: matches, normFilters: normFilters, facets: facets, readQuery: readQuery, writeQuery: writeQuery,
     pickToday: pickToday, ofTheDay: ofTheDay, parseDay: parseDay, parseMd: parseMd, localDay: localDay, exactDay: exactDay, onDay: onDay, clock: clock, minutes: minutes,
     DICHO_KINDS: DICHO_KINDS, dichoMatches: dichoMatches, dichoPeople: dichoPeople,
+    BDAY_WINDOW: BDAY_WINDOW, isBirthdayMoment: isBirthdayMoment, birthdayNear: birthdayNear, cumplesOf: cumplesOf, firstOnTape: firstOnTape, ageAt: ageAt,
     APARTE: APARTE, APARTE_ID: APARTE_ID, isGroup: isGroup, groups: groups, isApart: isApart, apart: apart,
     apartKey: apartKey, apartStored: apartStored, apartStore: apartStore
   };

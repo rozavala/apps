@@ -342,14 +342,14 @@ test.describe('Recuerdos: people, suggestions, the admins\' review', () => {
     await sheet.getByRole('button', { name: 'Editar este momento' }).click();
     const form = sheet.locator('.rc-edit');
     await expect(form.getByLabel(/^Título/)).toBeFocused();
-    await expect(form.getByLabel('Año')).toHaveValue('2001');
+    await expect(form.getByLabel('Año', { exact: true })).toHaveValue('2001');
     await expect(form.getByLabel('Mes')).toHaveValue('9');
     await expect(form.getByLabel('Día')).toHaveValue('18');
     await expect(form.locator('.rc-eperson')).toHaveCount(2);
     await expect(form.locator('.rc-eperson').first().locator('small')).toHaveText('vinculado: Anita (Ana Prueba)');
     await expect(form.locator('.rc-eperson').nth(1).locator('small')).toHaveText('sin vincular');
     await form.getByLabel(/^Título/).fill('Cueca en el patio');
-    await form.getByLabel('Año').fill('2002');
+    await form.getByLabel('Año', { exact: true }).fill('2002');
     await form.getByLabel(/^Cómo decirla/).fill('Fiestas Patrias de 2002');
     await form.getByLabel('Lugar').fill('La casa del lago');
     await form.getByLabel('Temas, separados por comas').fill('fiestas patrias, cueca');

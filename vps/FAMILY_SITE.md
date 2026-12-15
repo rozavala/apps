@@ -1218,6 +1218,45 @@ to where it was opened from). In Árbol, a person's page gets "Recuerdos
 (`GET /api/family/recuerdos/counts`: `{ tree: { <tree id>: n } }`, one
 request when Árbol loads; a 404 while Recuerdos is off, so no link).
 
+**"Primera vez en cinta" and "Sus cumpleaños"** (a person's page).
+Under the header, one line: "Aparece por primera vez en 1991, a los 3
+años · Verlo", their earliest dated tape moment (by date, then tape and
+time; an approximate date counts, said "hacia 1991"). The age only when it
+can be told for sure: an exact birth date in the tree (BIRT with day,
+month and year) and a moment with a month (and a day, in the birth month);
+otherwise just the year. Under it, "Sus cumpleaños": their birthdays on
+tape, oldest first, as a row of small cards (the picture, "Cumple 7 años",
+or "Cumpleaños de 1994" without an exact birth year, the date; a tap opens
+the moment).
+
+- A tape moment is a person's birthday when **all** of: they are linked in
+  it to their tree person (not "por confirmar"); it reads as a birthday:
+  a tag `cumpleaños` / `cumple…` / `birthday` (accents and capitals don't
+  matter), or its title says cumpleaños / cumple / birthday (the summary
+  alone does not count: summaries mention other people's birthdays in
+  passing); and its date is within 10 days of their birthday from the
+  tree's BIRT event (read as the hub's "Próximos cumpleaños" reads it; 28
+  December is near a 3 January birthday of the next year; 29 February is
+  28 February in other years). A date with a month and no day: the same
+  month. No month, or no birthday in the tree: not by the rule.
+- One card a birthday: the parts of a split moment (`…-b`, `…-c`) and
+  other moments of the same birthday are one card, the first of them.
+  Moments set apart follow the page (a person's page shows them all).
+- Guests, roster-only people (`m:`) and people without a day and month of
+  birth in the tree get no section, and nothing breaks.
+- An admin's override, per moment: `"birthdayOf": ["I12", …]` in the
+  tape's segment (tree ids) says whose birthday it is, whatever the rule
+  says (the card's year: the birthday it is near, else the moment's year);
+  `"birthdayOf": []` says it is nobody's. In "Editar este momento" →
+  Cumpleaños: Automático / Es el cumpleaños de… (the moment's tree people)
+  / No es el cumpleaños de nadie. A bad id in the file is logged and left
+  out.
+- The server works it out (`GET /api/family/recuerdos`: each person in
+  `persons` may carry `cumples: [{ id, y, age?, aparte? }]` and `first: { id,
+  y, age?, approx?, aparte? }`; `js/recuerdos-engine.js` `cumplesOf`,
+  `firstOnTape`). The birthday itself is never sent, nor `birthdayOf`
+  (only the editor's `GET moments/<id>` gives that, to admins).
+
 **Moments set apart** ("Incluir viajes de los papás"). Some moments are
 not much about the rest of the family (the owner's parents' trips on their
 own: Europe, Africa…). A tape's segment may say `"aparte": "<group>"`;

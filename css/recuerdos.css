@@ -257,6 +257,9 @@ html.rc-noscroll, html.rc-noscroll body { overflow: hidden; }
 .rc-edate .fam-input { padding: 6px 10px; min-width: 0; }
 .rc-echk { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 700; font-size: .95rem; }
 .rc-echk input { width: 22px; height: 22px; accent-color: var(--rc-rust); }
+.rc-echk input { flex: 0 0 auto; }
+.rc-ebday .rc-echk { display: flex; }
+.rc-ebof { display: flex; flex-wrap: wrap; gap: 0 16px; padding-left: 30px; }
 .rc-epeople { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; }
 .rc-eperson { display: grid; gap: 4px; padding: 8px 10px; border-radius: 10px; background: #fff; border: 1px solid #EADFD0; min-width: 0; }
 .rc-eperson.linking { border-color: var(--rc-rust); box-shadow: 0 0 0 2px rgba(122,59,38,.15); }
@@ -383,6 +386,26 @@ a.rc-sug-mem:focus-visible { outline: 3px solid var(--fam-clay); outline-offset:
 .rc-dsh { display: flex; align-items: center; gap: 8px; margin: 16px 0 10px; font-family: var(--font-display); font-weight: 800; font-size: 1.2rem; color: var(--rc-rust-dk); }
 .rc-dsh small { color: #A08F80; font-family: var(--font-body); font-size: .95rem; }
 .rc-pdichos { margin: 0 0 18px; }
+/* a person's page: "Primera vez en cinta" and "Sus cumpleaños" (a row of small cards, scrolled sideways on a phone) */
+.rc-first { display: flex; align-items: flex-start; gap: 6px; margin: 6px 0 0 !important; font-weight: 700; color: #5A4A40 !important; }
+.rc-first .rc-ico { flex: 0 0 auto; margin-top: 2px; color: var(--rc-red); }
+.rc-first .rc-open { display: inline-flex; align-items: center; min-height: 44px; margin: -12px 0; color: var(--rc-red); font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+.rc-pcumples { margin: 0 0 18px; }
+.rc-clist { list-style: none; margin: 0; padding: 2px 2px 10px; display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.rc-clist > li { flex: 0 0 140px; scroll-snap-align: start; }
+.rc-cumple {
+  position: relative; display: flex; flex-direction: column; gap: 4px; height: 100%;
+  padding: 6px 6px 8px; background: var(--rc-paper); border: 1px solid #EADFD0; border-radius: 12px;
+  box-shadow: 0 1px 0 #EFE6D8, 0 10px 22px -18px rgba(60,30,20,.5);
+}
+.rc-cumple:hover { border-color: #D9BFA8; }
+.rc-cpic { display: block; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 6px; background: #EFE6DA; border: 1px solid #E6D8C6; }
+.rc-cpic img, .rc-cpic .rc-ph, .rc-cpic .al-ph { display: block; width: 100%; height: 100%; object-fit: cover; }
+.rc-ctitle { font-family: var(--font-display); font-weight: 800; font-size: 1.05rem; line-height: 1.15; color: var(--fam-ink); }
+.rc-ctitle::after { content: ''; position: absolute; inset: 0; border-radius: 12px; }
+.rc-ctitle:focus-visible { outline: none; }
+.rc-ctitle:focus-visible::after { outline: 3px solid var(--fam-clay); outline-offset: 2px; }
+.rc-cumple .rc-when { font-size: .85rem; }
 /* in a moment's sheet: compact, a tap moves the clip there */
 .rc-dichos { margin: 14px 0 0; padding-top: 4px; border-top: 1px dashed var(--rc-line); }
 .rc-dsheet .rc-dicho { padding: 10px 12px 8px; }

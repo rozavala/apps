@@ -49,7 +49,9 @@
     inbox: ico('<path d="M4 13l2.5-7h11L20 13v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/>'),
     quote: ico('<path d="M5 18c2.5-1 4-3.2 4-6V7H4v5h4"/><path d="M15 18c2.5-1 4-3.2 4-6V7h-5v5h4"/>'),
     stop: ico('<rect x="7" y="7" width="10" height="10" rx="1"/>'),
-    time: ico('<circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 2"/>')
+    time: ico('<circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 2"/>'),
+    cake: ico('<path d="M4 20h16M5 20v-7h14v7"/><path d="M5 16c1.5 1 3 1 4.5 0s3-1 4.5 0 3 1 4.5 0"/><path d="M12 13V9"/><path d="M12 7c-.8-.8-.8-1.8 0-3 .8 1.2.8 2.2 0 3z"/>'),
+    first: ico('<path d="M6 21V4"/><path d="M6 4h11l-2.5 4L17 12H6"/>')
   };
 
   function logo(px) {
