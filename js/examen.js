@@ -230,6 +230,11 @@
 
   function renderFlow() {
     var id = stepId();
+    if (id === 'check' && !(S.pending && D.virtue(S.pending.virtue))) {
+      // The last virtue isn't in this copy of the app (e.g. synced from a newer one): skip the check.
+      S.flow.splice(S.step, 1);
+      return renderFlow();
+    }
     if (id === 'check') return renderCheck();
     if (id === 'prayer') return renderPrayer();
     if (id === 'virtue') return renderVirtueStep();
@@ -343,13 +348,16 @@
       ['pointerup', 'pointercancel', 'pointerleave'].forEach(function(n) { c.addEventListener(n, function() { pad.down = false; }); });
     });
   }
-  function padSave() {
-    if (!pad) return;
+  function storeDrawing() {
     // Stored small (240 × 144) so the synced journal stays light.
     var out = document.createElement('canvas'); out.width = 240; out.height = 144;
     var o = (typeof ZsCanvas !== 'undefined') ? ZsCanvas.get2d(out) : out.getContext('2d');
     if (o) { o.fillStyle = '#fffdf7'; o.fillRect(0, 0, 240, 144); o.drawImage(pad.c, 0, 0, 240, 144); S.draft.draw = out.toDataURL('image/jpeg', 0.7); }
     if (typeof ZsCanvas !== 'undefined') ZsCanvas.release(out);
+  }
+  function padSave() {
+    if (!pad) return;
+    storeDrawing();
     sfx('click'); toast(T('Dibujo guardado', 'Drawing saved'));
     pad = null;
     renderFlow();
@@ -604,6 +612,8 @@
   function keepText(fn) {
     var t = $('#ex-text', root()), id = stepId();
     if (t && S.view === 'flow' && S.draft) S.draft[id + 'Text'] = t.value;
+    // A drawing the child didn't save with "Guardar" would vanish on redraw.
+    if (fn !== padSave && pad && pad.dirty && S.draft && root().contains(pad.c)) storeDrawing();
     fn();
   }
 

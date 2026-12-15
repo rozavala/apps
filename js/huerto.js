@@ -256,7 +256,7 @@ var Huerto = (function() {
     h += calendar(p);
     h += '<div class="hu-cards2"><div class="hu-box"><h3>💡 ' + bi('Consejo', 'Tip') + ' ' + sayBtn(one(p.tip)) + '</h3><p>' + pair(p.tip) + '</p></div>' +
       '<div class="hu-box"><h3>🔎 ' + bi('¿Sabías que…?', 'Did you know?') + ' ' + sayBtn(one(p.fact)) + '</h3><p>' + pair(p.fact) + '</p></div></div>';
-    h += '<div class="hu-actions"><a class="hu-btn hu-btn-go" href="#add/' + p.id + '">🌱 ' + bi('Plantar ' + (p.from === 'seed' ? 'una' : 'una') + ' ' + p.es.toLowerCase(), 'Plant a ' + p.en.toLowerCase()) + '</a></div>';
+    h += '<div class="hu-actions"><a class="hu-btn hu-btn-go" href="#add/' + p.id + '">🌱 ' + bi('Plantar ' + (/a$/.test(p.es.split(' ')[0]) ? 'una' : 'un') + ' ' + p.es.toLowerCase(), 'Plant a ' + p.en.toLowerCase()) + '</a></div>';
     root.innerHTML = h;
     sayNow(ot(p) + '. ' + one(p.tip));
   }
@@ -293,7 +293,7 @@ var Huerto = (function() {
       h += '<button type="button" role="radio" class="hu-opt' + (x === w ? ' on' : '') + '" aria-checked="' + (x === w) + '" data-act="where" data-id="' + x + '">' + A.icon(x) + '<span>' + obi(D.WHERE[x]) + '</span></button>';
     });
     h += '</div></div>';
-    h += '<div class="hu-field"><label class="hu-label" for="hu-name">' + bi('Nombre (si quieres)', 'Name (if you like)') + '</label><input id="hu-name" class="hu-input" maxlength="30" autocomplete="off" placeholder="' + esc(tx('Ej.: Frijolito', 'E.g. Jack')) + '"></div>';
+    h += '<div class="hu-field"><label class="hu-label" for="hu-name">' + bi('Nombre (si quieres)', 'Name (if you like)') + '</label><input id="hu-name" class="hu-input" maxlength="30" autocomplete="off" placeholder="' + esc(tx('Ej.: Porotito', 'E.g. Jack')) + '"></div>';
     h += '<div class="hu-field"><label class="hu-label" for="hu-date">' + bi('¿Cuándo lo sembraste?', 'When did you plant it?') + '</label><input id="hu-date" class="hu-input" type="date" value="' + today() + '" max="' + today() + '"></div>';
     h += '<input type="hidden" id="hu-where" value="' + w + '">';
     h += '<div class="hu-preview">' + A.plant(sp, 0, { where: w }) + '<p>' + bi('Debería brotar en ' + p.sprout[0] + ' a ' + p.sprout[1] + ' días.', 'It should sprout in ' + p.sprout[0] + ' to ' + p.sprout[1] + ' days.') + '</p></div>';
@@ -503,7 +503,7 @@ var Huerto = (function() {
     else h += measure + '<div class="hu-field"><label class="hu-label" for="hu-elv">🍃 ' + bi('¿Cuántas hojas tiene?', 'How many leaves?') + '</label><input id="hu-elv" class="hu-input hu-input-s" type="number" min="0" max="999" inputmode="numeric"></div>';
     h += '<div class="hu-field"><label class="hu-label" for="hu-en">📝 ' + bi('¿Qué ves? (colores, hojas nuevas, bichitos…)', 'What do you see? (colours, new leaves, bugs…)') + '</label><textarea id="hu-en" class="hu-input" rows="3" maxlength="' + E.MAX_NOTE + '"></textarea></div>';
     h += '<div class="hu-field"><span class="hu-label">' + A.icon('camera') + ' ' + bi('Foto (si quieres)', 'Photo (if you like)') + '</span>' +
-      (canPhoto ? '<label class="hu-btn hu-file"><input type="file" id="hu-ephoto" accept="image/*" capture="environment">' + bi('Tomar o elegir una foto', 'Take or choose a photo') + '</label><span id="hu-ephoto-name" class="hu-muted" role="status"></span>' +
+      (canPhoto ? '<label class="hu-btn hu-file"><input type="file" id="hu-ephoto" accept="image/*">' + bi('Tomar o elegir una foto', 'Take or choose a photo') + '</label><span id="hu-ephoto-name" class="hu-muted" role="status"></span>' +
         '<p class="hu-muted hu-small">' + bi('La foto se guarda en el servidor de la familia, no en este aparato.', 'The photo is kept on the family server, not on this device.') + '</p>'
         : '<p class="hu-muted hu-small">' + bi('Las fotos se guardan en el servidor de la familia: se pueden agregar cuando este aparato está conectado en casa.', 'Photos are kept on the family server: you can add them when this device is connected at home.') + '</p>') + '</div>';
     if (!little()) h += '<details class="hu-more"><summary>' + A.icon('pencil') + ' ' + bi('Dibujar también', 'Draw too') + '</summary>' + drawBlock + '</details>';

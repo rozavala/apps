@@ -576,7 +576,15 @@ var Logica = (function () {
       if (v === 0 || v === 3) marks[c][p][i] = v === 3 ? 2 : 1;
       else if (v === 1) marks[c][p][i] = 2;
       else marks[c][p][i] = 0;
-      if (marks[c][p][i] === 2) setYes(c, p, i); else clearAuto(c);
+      if (marks[c][p][i] === 2) {
+        // A new ✓ replaces any other ✓ in its row and column, so the grid
+        // can never hold two answers for one person or one item.
+        for (var q = 0; q < n; q++) {
+          if (q !== i && marks[c][p][q] === 2) marks[c][p][q] = 0;
+          if (q !== p && marks[c][q][i] === 2) marks[c][q][i] = 0;
+        }
+      }
+      clearAuto(c);
       sfx('click');
       draw(); done();
     }

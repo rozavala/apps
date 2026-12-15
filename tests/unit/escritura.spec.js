@@ -76,7 +76,9 @@ test.describe('Escritura data', () => {
 
   test('letter names for the voice', () => {
     expect(D.letterName('ñ', 'es')).toBe('la eñe minúscula');
-    expect(D.letterName('B', 'es')).toBe('la be mayúscula');
+    // b and v sound the same in Spanish, so the voice says which one.
+    expect(D.letterName('B', 'es')).toBe('la be larga mayúscula');
+    expect(D.letterName('v', 'es')).toBe('la ve corta minúscula');
     expect(D.letterName('b', 'en')).toBe('small B');
     expect(D.letterName('á', 'es')).toBe('la a con tilde');
   });

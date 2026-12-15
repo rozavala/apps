@@ -522,7 +522,7 @@ var Lector = (function() {
       var c = cardsOf(g);
       var others = shuffle(pool.filter(function(x) {
         var d = cardsOf(x);
-        return x !== g && d.o !== c.o && !(d.ex.indexOf(g) === 0 && !c.end) && !(c.ex.indexOf(x) === 0 && !d.end);
+        return x !== g && d.o !== c.o && !(d.ex.indexOf(g) === 0 && !c.end) && !(c.ex.indexOf(x) === 0 && !d.end) && !soundsSame(x, g, lang);
       })).slice(0, 2);
       var opts = shuffle([g].concat(others)).map(function(x) { return { g: x, o: cardsOf(x).o, label: cardsOf(x).ex }; });
       return { g: g, opts: opts, right: opts.map(function(o) { return o.g; }).indexOf(g), letters: opts.map(function(o) { return o.g; }) };
@@ -563,6 +563,11 @@ var Lector = (function() {
     $all('.lx-syl', root).forEach(function(b) { b.addEventListener('click', function() { say(b.getAttribute('data-s'), lang, { rate: 0.7 }); }); });
     $('#lx-go').addEventListener('click', function() { stopSpeech(); playSyllables(l); });
   }
+  // In Spanish b and v sound the same, so "ba" and "va" (or the b and v
+  // pictures) can't be told apart by ear: never offer one against the other.
+  function soundsSame(a, b, lang) {
+    return lang === 'es' && a !== b && a.replace(/v/g, 'b') === b.replace(/v/g, 'b');
+  }
   function playSyllables(l) {
     var lang = l.lang, all = [], mine = l.syl.slice();
     D.levels(lang).forEach(function(x) { if (x.n <= l.n) all = all.concat(x.syl || []); });
@@ -572,8 +577,8 @@ var Lector = (function() {
     var items = [];
     shuffle(bag).forEach(function(s) { if (items.length < rounds() && items.indexOf(s) < 0) items.push(s); });
     var rs = items.map(function(s) {
-      var near = shuffle(all.filter(function(x) { return x !== s && (x.charAt(0) === s.charAt(0) || x.charAt(1) === s.charAt(1)); }));
-      var far = shuffle(all.filter(function(x) { return x !== s && near.indexOf(x) < 0; }));
+      var near = shuffle(all.filter(function(x) { return x !== s && !soundsSame(x, s, lang) && (x.charAt(0) === s.charAt(0) || x.charAt(1) === s.charAt(1)); }));
+      var far = shuffle(all.filter(function(x) { return x !== s && !soundsSame(x, s, lang) && near.indexOf(x) < 0; }));
       var opts = shuffle([s].concat(near.concat(far).slice(0, 2)));
       return { s: s, opts: opts, right: opts.indexOf(s) };
     });

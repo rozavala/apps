@@ -622,7 +622,7 @@ var Misiones = (function () {
       if (nx) nx.addEventListener('click', function () { _sound('click'); FM.i++; nextFam(); });
       if (c.fb) { var fb = $('#mm-mys-fb', rt); if (fb) fb.innerHTML = c.fb; }
     });
-    if (c.step === 'country' && !c.done && !c.wrong) autoSay(prompt);
+    // The question (.mm-q) is read by speak.js's little-kid mode; saying it here too restarted it.
   }
   // the distance question (not sent to the daily review: it is about the family, not a fact to drill)
   function famKm(rt, c) {
@@ -881,7 +881,6 @@ var Misiones = (function () {
         else flyPlane(TR.pts.slice(-2));
       }
     });
-    autoSay(q.text);
   }
   function tapCity(cid, g) {
     var q = TR.qs[TR.i];
@@ -1075,7 +1074,6 @@ var Misiones = (function () {
       if (q.order) bindOrder(rt, q);
       else bindChoices(rt, q, function (ok) { roundAnswered(ok); });
     });
-    autoSay(q.text);
   }
   function roundAnswered(ok) {
     if (ok) RD.right++;

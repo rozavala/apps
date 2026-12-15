@@ -307,7 +307,7 @@ var TypeQuest = (function() {
       var r = data.wd[l] || {};
       return '<button type="button" class="tq-card" data-go="wordrun" data-arg="' + l + '"><span class="tq-card-ic">' + A.icon('words', 52) + '</span>' +
         '<span class="tq-card-body"><span class="tq-card-t">' + name + '</span><span class="tq-card-d">' +
-        (timed ? bi('Un minuto: ¿cuántas alcanzas?', 'One minute: how many can you type?') : bi('Diez palabras cortas.', 'Ten short words.')) + '</span></span>' +
+        (timed ? bi('Un minuto: ¿cuántas alcanzas?', 'One minute: how many can you type?') : tier === 'beginner' ? bi('Seis palabras cortas.', 'Six short words.') : bi('Diez palabras cortas.', 'Ten short words.')) + '</span></span>' +
         '<span class="tq-card-x">' + (r.w ? '<b>' + wpmText(r.w) + '</b> ' + tx('ppm', 'wpm') : '') + '</span></button>';
     }
     render('words', '<h1 class="tq-h1">' + bi('Palabras', 'Words') + '</h1>' +
