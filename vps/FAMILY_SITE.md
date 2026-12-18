@@ -238,7 +238,8 @@ before (port 3333, `../data`, tailnet only).
   _recuerdos/clips/<name>.mp4        the moments' video clips
   _recuerdos/posters/<name>.jpg      their still pictures
   _recuerdos/voces/<dicho id>.m4a    a dicho's own audio, AAC mono (optional; tools/build-recuerdos-voces.js
-                                     cuts them, see "Voces")
+                                     cuts them, see "Voces"); <dicho id>.json beside it: the stretch it was cut
+                                     for; old/: files cut again, moved aside (never deleted)
   _recuerdos/transcripts/<tape id>.txt  what is said on each tape (Whisper, "H:MM:SS text" lines; optional);
                                      searched on the server, never sent to a browser (see "Recuerdos")
   _recuerdos/suggestions/<id>.json   the family's suggestions waiting for review; archive/: the reviewed ones
@@ -1140,7 +1141,9 @@ service user:
   `who`: up to 20 people, each as a moment's `people` (a name, or `{ name,
   tree | member, unsure? }`). `note` (300), `song` (a song id of Canciones
   y poemas: "Ver en Canciones y poemas" while that app is on and the song
-  is there), and who added and changed it, when: optional.
+  is there), `revisar` (`true` while an admin has still to check who
+  speaks and where it starts and ends; see "Por revisar" under "Voces"),
+  and who added and changed it, when: optional.
 - Checked on every read (cached by the file's size and time: **a hand
   edit shows on the next request, no restart**). A bad entry is left out
   and logged once (`[family] recuerdos: dichos.json: dicho 3 (x): …`), an
@@ -1208,11 +1211,18 @@ voice; Voces lets the family listen to them one after another, on a phone
 in a pocket too.
 
 - **Audio files (optional).** `DATA_DIR/_recuerdos/voces/<dicho id>.m4a`:
-  AAC, mono, just the stretch (`t0` to `t1`). While it is there the list
-  gives the dicho `audio: "/api/family/recuerdos/voz/<id>.m4a"` (the folder
-  is looked at on every request: a file added shows on the next one, no
-  restart). Without one, every player falls back to the moment's clip from
-  `t0` to `t1` (its sound; the screen must stay on for that one).
+  AAC, mono, just the stretch (`t0` to `t1`), with its **sidecar**
+  `<dicho id>.json`, `{ "v": 1, "t0": 65, "t1": 92.5 }`: the stretch it
+  was cut for, as `dichos.json` said then (the tool writes both). The list
+  gives the dicho `audio: "/api/family/recuerdos/voz/<id>.m4a"` only while
+  the sidecar matches its `t0` and `t1` (to a twentieth of a second); a
+  file cut for another stretch (an admin nudged the start or the end), or
+  without a sidecar, is **stale**: admins see `audioStale: true` and the
+  page plays the clip instead until the tool cuts it again. The folder is
+  looked at on every request (a file added shows on the next one, no
+  restart). Without a file, every player plays the moment's clip from `t0`
+  to `t1` (its sound; the screen must stay on for that one). A file made
+  by hand needs its sidecar too.
 - **Cut them with `tools/build-recuerdos-voces.js`** (as the service user,
   so the files are theirs):
 
@@ -1227,9 +1237,12 @@ in a pocket too.
   in and a 1 s fade out, `+faststart`; through `taskset -c 6,7 nice -n 10`
   when those are there. Each file is written as `.<id>.part.m4a` and renamed
   when ffmpeg is done (the site never serves half a file; a failed one is
-  left for a look). It never deletes or replaces anything: to cut one again
-  (its `t0` or `t1` changed), move the old file away first. A dicho without
-  its moment or clip is skipped and said. Run it again after adding dichos.
+  left for a look), then its sidecar. A file whose sidecar matches is kept;
+  a stale one is cut again, the old file and its sidecar first moved to
+  `voces/old/<id>-<time>.m4a` (never deleted; clear that folder by hand when
+  you like). `--dry-run` says which are stale and why. A dicho without its
+  moment or clip is skipped and said. Run it again after adding dichos or
+  after a review session.
 - **Served** at `/api/family/recuerdos/voz/<dicho id>.m4a` like the clips:
   anyone signed in while Recuerdos is on, GET and HEAD, only names of the
   pattern (1–40 of a–z, 0–9, `-`, then `.m4a`; anything else, `..` and
@@ -1255,6 +1268,31 @@ in a pocket too.
   the screen locked. An entry without its own file plays its clip's
   stretch in a hidden `<video>`, stopped at `t1`. A video started anywhere
   on the page pauses the bar; "Escuchar" pauses the videos.
+- **Por revisar (admins).** Entries loaded with `"revisar": true` (the
+  speaker is a guess, the stretch rough) show a "Por revisar" badge to
+  admins only (the family sees them as any other, a name marked unsure
+  with "(¿?)"; the list sends `revisar` and `audioStale` to admins only).
+  Voces has "Por revisar (N)" (`recuerdos.html?voces=1&revisar=1`): those
+  entries, oldest first, "Escuchar todas (N)" plays them in the bar. On
+  each row and in the bar, on the entry playing, an admin may:
+  - **Confirmar**: `revisar` and every unsure mark on it go;
+  - **Cambiar persona**: who speaks, one or more, searched in the tree and
+    the family (the same search as "¿Nos ayudas?"; kept as a tree or roster
+    link with the name); the people picked count as sure, `revisar` stays
+    until "Confirmar";
+  - **Editar**: the title, the kind, and the start and end by ±1 s (the end
+    at least half a second after the start). A new start or end makes the
+    cut audio stale (above): the bar plays the clip from the new start
+    until the tool cuts it again;
+  - **No es voz / Quitar** (asked once): the entry is deleted.
+
+  A row's "Cambiar persona", "Editar" or "Quitar" plays that entry in the
+  bar and opens the form there, so it is corrected while it sounds. They
+  are the dichos' own admin routes (`PUT` / `DELETE
+  /api/family/recuerdos/dichos/<id>`: a 404 for anyone else, checked
+  strictly, the file before copied to `history/_dichos/`, a log line); a
+  `PUT` without `revisar` keeps it as it was (so the "Dichos y brindis"
+  form does not clear it).
 - **Actividad:** a listen counts as its moment played (`play`, the moment's
   id), once per entry in a browser tab's session.
 - **After deploying:** nothing is needed; the voices play from the clips.

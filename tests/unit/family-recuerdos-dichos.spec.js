@@ -55,7 +55,7 @@ test('normalizeDichos: a good file as it is; a bad entry left out with its reaso
   expect(r.dichos.map(d => d.id)).toEqual(['brindis-1', 'dicho-2', 'viaje-1', 'perdido', 'tarde']);
   expect(r.dichos[0]).toEqual({
     id: 'brindis-1', seg: 'cinta-01-01', t0: 65, t1: 92.5, kind: 'brindis', title: 'El brindis de fin de año', text: TEXT,
-    who: [{ name: 'Ana', unsure: false, tree: 'I1' }, { name: 'Tío Lucho', unsure: false }], note: 'Antes de las doce.', song: null,
+    who: [{ name: 'Ana', unsure: false, tree: 'I1' }, { name: 'Tío Lucho', unsure: false }], note: 'Antes de las doce.', song: null, revisar: false,
     addedBy: null, addedAt: '2026-12-01T10:00:00.000Z', updatedBy: null, updatedAt: ''
   });
   // line breaks kept (\r\n too, three empty lines at most), each line tidied, controls gone

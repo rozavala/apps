@@ -6,6 +6,10 @@
 // its own audio playing its clip's stretch in a hidden <video> and stopping at
 // t1, "Escuchar" next to "Ver" on "Dichos y brindis", a `voz` never in that
 // list, and Actividad (a listen counts as its moment played, once a session).
+// An admin's "Por revisar" (?voces=1&revisar=1): the entries to check, played in
+// the bar, with "Confirmar", "Cambiar persona" (the tree's search), "Editar"
+// (title, kind, ±1 s on t0/t1: the cut audio goes stale and the clip plays) and
+// "Quitar" (a history copy first); the family sees none of it.
 // The pages are the real files with the tags the family server writes into
 // them; /api/... goes to the real handler on 127.0.0.1 over a temporary folder
 // (Cloudflare Access played by tests/helpers/fake-access.js). The tapes,
@@ -50,9 +54,9 @@ const DICHOS = {
   v: 1,
   dichos: [
     { id: 'brindis-cena', seg: 'cinta-01-01', t0: 0.2, t1: 1.2, kind: 'brindis', title: 'El brindis de la cena', text: 'Salud por los que están.', who: [{ name: 'Ana', tree: 'I1' }] },
-    { id: 'cuento-lucho', seg: 'cinta-01-01', t0: 0.5, t1: 1.5, kind: 'voz', title: 'El cuento del zorro', text: '', who: ['Tío Lucho'] },
+    { id: 'cuento-lucho', seg: 'cinta-01-01', t0: 0.5, t1: 1.5, kind: 'voz', title: 'El cuento del zorro', text: '', who: ['Tío Lucho'], revisar: true },
     { id: 'dicho-lucho', seg: 'cinta-01-01', t0: 1, t1: 1.8, kind: 'dicho', title: 'Más vale tarde', text: 'Más vale llegar tarde que nunca.', who: ['Tío Lucho'] },
-    { id: 'saludo-bote', seg: 'cinta-01-02', t0: 0.1, t1: 1.9, kind: 'voz', title: 'Un saludo desde el bote', text: '', who: [{ name: 'Ana', tree: 'I1' }, { name: 'Pedro', tree: 'I2', unsure: true }] },
+    { id: 'saludo-bote', seg: 'cinta-01-02', t0: 0.1, t1: 1.9, kind: 'voz', title: 'Un saludo desde el bote', text: '', who: [{ name: 'Ana', tree: 'I1' }, { name: 'Pedro', tree: 'I2', unsure: true }], revisar: true },
     { id: 'voz-puerto', seg: 'cinta-01-03', t0: 0.1, t1: 1, kind: 'voz', title: 'Hola desde el puerto', text: '', who: [{ name: 'Pedro', tree: 'I2' }] }
   ]
 };
@@ -77,7 +81,8 @@ async function shot(page, name, el) {
   if (!SHOTS) return;
   await page.evaluate(async () => { await Promise.all([...document.querySelectorAll('img')].map(i => i.complete ? null : new Promise(r => { i.onload = i.onerror = r; }))); await document.fonts.ready; });
   fs.mkdirSync(SHOTS, { recursive: true });
-  if (el) await el.screenshot({ path: path.join(SHOTS, name) });
+  if (el === 'view') await page.screenshot({ path: path.join(SHOTS, name) });   // the window as it is (the bar fixed at its bottom)
+  else if (el) await el.screenshot({ path: path.join(SHOTS, name) });
   else await page.screenshot({ path: path.join(SHOTS, name), fullPage: true });
 }
 
@@ -92,7 +97,11 @@ async function site() {
   const clip = haveMedia ? fs.readFileSync(path.join(MEDIA, 'clip.mp4')) : Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from('ftypisom'), Buffer.alloc(400, 1)]);
   const voz = haveMedia ? fs.readFileSync(path.join(MEDIA, 'voz.m4a')) : Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from('ftypM4A '), Buffer.alloc(400, 1)]);
   for (const s of TAPE.segments) put('_recuerdos/clips/' + s.clip, clip);
-  for (const id of AUDIO) put('_recuerdos/voces/' + id + '.m4a', voz);
+  for (const id of AUDIO) {
+    const e = DICHOS.dichos.find(x => x.id === id);
+    put('_recuerdos/voces/' + id + '.m4a', voz);
+    put('_recuerdos/voces/' + id + '.json', { v: 1, t0: e && e.t0, t1: e && e.t1 });   // the sidecar the tool writes: cut for this stretch
+  }
   if (haveMedia) put('_recuerdos/posters/cinta-01-01.jpg', fs.readFileSync(path.join(MEDIA, 'p.jpg')));
   const verifier = access.createVerifier({ team: FA.TEAM, aud: FA.AUD, certsUrl: jwks.url });
   const server = http.createServer(FS.createHandler({ dataDir, rootDir: REPO, verifier, admins: [ADMIN], log: () => {}, now: () => NOW, activity: { flushMs: -1 } }));
@@ -113,6 +122,8 @@ async function site() {
   const seen = /** @type {any[]} */ ([]);
   return {
     seen,
+    file: () => JSON.parse(fs.readFileSync(path.join(dataDir, '_recuerdos/dichos.json'), 'utf8')),
+    hist: () => { try { return fs.readdirSync(path.join(dataDir, '_recuerdos/history/_dichos')); } catch { return []; } },
     close: async () => { await new Promise(r => server.close(r)); fs.rmSync(dataDir, { recursive: true, force: true }); },
     async open(page, as, url = '/recuerdos.html') {
       await page.route(/tail57521e\.ts\.net/, r => r.abort());
@@ -327,4 +338,102 @@ test.describe('Voces', () => {
     await page.getByRole('button', { name: 'Listen to all: Ana Prueba' }).click();
     await expect(page.locator('#rc-vbar #rc-vnum')).toHaveText('1 of 2 · Ana Prueba');
   });
+
+  test('an admin\'s "Por revisar": the pending ones in the bar; Confirmar, Cambiar persona, Editar (stale audio: the clip plays), Quitar', async ({ page }) => {
+    S = await site();
+    await page.setViewportSize({ width: 360, height: 780 });
+    await S.open(page, ADMIN, '/recuerdos.html?voces=1');
+    await page.getByRole('link', { name: 'Por revisar (2)' }).click();
+    await expect(page).toHaveURL(/\?voces=1&revisar=1$/);
+    await expect(page.locator('h1')).toHaveText('Por revisar');
+    const rows = page.locator('.rc-vrevlist .rc-vrow');
+    await expect(rows.locator('.rc-vrtitle')).toHaveText(['El cuento del zorro Por revisar', 'Un saludo desde el bote (¿?) Por revisar']);
+    await expect(rows.locator('.rc-vrmeta')).toHaveText(['Tío Lucho · 7 de diciembre de 1994 · 1 s', 'Ana Prueba, Pedro Ejemplo (¿?) · 2 de marzo de 2001 · 2 s']);
+    await expect(rows.nth(0).getByRole('button', { name: 'Confirmar: El cuento del zorro' })).toBeVisible();
+    await page.getByRole('button', { name: 'Escuchar todas (2)' }).click();
+    const bar = page.locator('#rc-vbar');
+    await expect(bar.locator('#rc-vnum')).toHaveText('1 de 2 · Por revisar');
+    await expect(bar.locator('#rc-vtitle')).toHaveText('El cuento del zorro');
+    const adm = bar.locator('#rc-vadm');
+    await expect(adm.locator('.rc-vrev')).toHaveText('Por revisar');
+    await expect(adm.locator('.rc-vop')).toHaveText(['Confirmar', 'Cambiar persona', 'Editar', 'No es voz / Quitar']);
+    for (const b of await adm.locator('.rc-vop').all()) expect((await b.boundingBox())?.height).toBeGreaterThanOrEqual(40);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    await shot(page, 'revisar-player-360.png', 'view');
+    // Confirmar: revisar and the unsure marks gone, in the file; the bar goes on playing
+    await adm.getByRole('button', { name: 'Confirmar: El cuento del zorro' }).click();
+    await expect(adm.locator('.rc-vmsg')).toHaveText('Confirmado.');
+    await expect(adm.locator('.rc-vrev')).toHaveCount(0);
+    expect(S.file().dichos.find(d => d.id === 'cuento-lucho')).toEqual(expect.objectContaining({ who: ['Tío Lucho'] }));
+    expect(S.file().dichos.find(d => d.id === 'cuento-lucho')).not.toHaveProperty('revisar');
+    await expect(rows).toHaveCount(1);
+    expect(S.hist().length).toBe(1);
+    // Cambiar persona, from the row: it plays that one and opens the picker in the bar
+    await rows.nth(0).getByRole('button', { name: 'Cambiar persona: Un saludo desde el bote' }).click();
+    await expect(bar.locator('#rc-vtitle')).toHaveText('Un saludo desde el bote');
+    const panel = adm.locator('.rc-vpanel');
+    await expect(panel.locator('.rc-vpicked li')).toHaveText(['Ana Prueba', 'Pedro Ejemplo']);
+    await expect(page.locator('#rc-vrq')).toBeFocused();
+    await panel.getByRole('button', { name: 'Quitar a Ana Prueba' }).click();
+    await page.locator('#rc-vrq').fill('pedro');
+    await expect(panel.locator('.fam-mpick')).toHaveCount(1);
+    await panel.locator('.fam-mpick').click();   // already there: still once
+    await expect(panel.locator('.rc-vpicked li')).toHaveText(['Pedro Ejemplo']);
+    await page.locator('#rc-vrq').fill('ana');
+    await panel.locator('.fam-mpick', { hasText: 'Ana Prueba' }).click();
+    await expect(panel.locator('.rc-vpicked li')).toHaveText(['Pedro Ejemplo', 'Ana Prueba']);
+    await panel.getByRole('button', { name: 'Guardar' }).click();
+    await expect(adm.locator('.rc-vmsg')).toHaveText('Guardado.');
+    let e = S.file().dichos.find(d => d.id === 'saludo-bote');
+    expect(e.who).toEqual([{ name: 'Pedro Ejemplo', tree: 'I2' }, { name: 'Ana Prueba', tree: 'I1' }]);
+    expect(e.revisar).toBe(true);   // still to confirm
+    // its own audio plays (cut for 0.1-1.9)
+    await expect.poll(async () => (await media(bar.locator('audio'))).src).toBe(R + '/voz/saludo-bote.m4a');
+    // Editar: the title, the kind, the start one second later: the cut audio is stale, the clip plays from there
+    await adm.getByRole('button', { name: 'Editar: Un saludo desde el bote' }).click();
+    await expect(page.locator('#rc-vrtitle')).toBeFocused();
+    await page.locator('#rc-vrtitle').fill('Un saludo desde el lago');
+    await page.locator('#rc-vrkind').selectOption('dicho');
+    await adm.getByRole('button', { name: 'Inicio +1 s' }).click();
+    await expect(adm.locator('#rc-vrt0')).toHaveText('0:01.1');
+    await adm.getByRole('button', { name: 'Fin −1 s' }).click();
+    await expect(adm.locator('#rc-vrt1')).toHaveText('0:01.6');   // never closer than half a second to the start
+    await adm.getByRole('button', { name: 'Fin +1 s' }).click();
+    await expect(adm.locator('#rc-vrt1')).toHaveText('0:02.6');
+    await adm.getByRole('button', { name: 'Fin −1 s' }).click();
+    await expect(adm.locator('#rc-vrt1')).toHaveText('0:01.6');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await shot(page, 'revisar-player-1280.png', 'view');
+    await adm.getByRole('button', { name: 'Guardar' }).click();
+    await expect(adm.locator('.rc-vmsg')).toHaveText('Guardado.');
+    e = S.file().dichos.find(d => d.id === 'saludo-bote');
+    expect([e.title, e.kind, e.t0, e.t1]).toEqual(['Un saludo desde el lago', 'dicho', 1.1, 1.6]);
+    await expect(bar.locator('#rc-vtitle')).toHaveText('Un saludo desde el lago');
+    await expect.poll(async () => (await media(bar.locator('video'))).src).toBe(R + '/clip/cinta-01-02.mp4#t=1.1');
+    expect((await media(bar.locator('audio'))).src).toBe('');
+    await expect(adm.locator('.rc-vnote b')).toHaveText('Este audio está por recortar.');
+    // Quitar: asked once, then gone (a history copy first); the bar closes with nothing left
+    const n = S.hist().length;
+    await adm.getByRole('button', { name: 'No es voz / Quitar: Un saludo desde el lago' }).click();
+    await adm.getByRole('button', { name: 'Sí, quitar' }).click();
+    await expect(bar).toBeHidden();
+    expect(S.file().dichos.map(d => d.id)).not.toContain('saludo-bote');
+    expect(S.hist().length).toBe(n + 1);
+    await expect(page.locator('.rc-none')).toHaveText('Nada por revisar.');
+  });
+
+  test('the family: no "Por revisar", no badge, no actions; the unsure still "(¿?)"', async ({ page }) => {
+    S = await site();
+    await page.setViewportSize({ width: 360, height: 780 });
+    await S.open(page, ANA, '/recuerdos.html?voces=1&revisar=1');
+    await expect(page.locator('h1')).toHaveText('Voces');
+    await expect(page.getByRole('link', { name: /Por revisar/ })).toHaveCount(0);
+    await page.goto('/recuerdos.html?persona=t%3AI2');
+    await expect(page.locator('.rc-pvoz .rc-vrtitle')).toHaveText(['Hola desde el puerto', 'Un saludo desde el bote (¿?)']);
+    await expect(page.locator('.rc-vrev, [data-act="vadm"]')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Escuchar: Un saludo desde el bote (¿?)' }).click();
+    await expect(page.locator('#rc-vbar')).toBeVisible();
+    await expect(page.locator('#rc-vadm')).toBeHidden();
+  });
 });
+

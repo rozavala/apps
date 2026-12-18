@@ -135,8 +135,11 @@
 
    "Voces": a dicho may have its own audio, DATA_DIR/_recuerdos/voces/<dicho
    id>.m4a (AAC mono, cut by tools/build-recuerdos-voces.js); the list then
-   gives it audio: its URL (GET voz/<id>.m4a, served like a clip). Without
-   one the page plays the clip's stretch. A "voz" is just someone's voice:
+   gives it audio: its URL (GET voz/<id>.m4a, served like a clip) while its
+   sidecar voces/<id>.json says it was cut for the entry's t0-t1; else
+   (stale, or no file) the page plays the clip's stretch. revisar: true
+   while an admin has still to check it (admins review through PUT /
+   DELETE dichos/<id>); revisar and audioStale go to admins only. A "voz" is just someone's voice:
    the page leaves it out of the "Dichos y brindis" list.
 
    "Mapa": the memories on a map. Spots (town or commune level) and which
@@ -203,6 +206,7 @@ const SUGGESTION_KINDS = ['person', 'album', 'note'];
 const DICHO_ID = /^[a-z0-9-]{1,40}$/;            // a dicho's id (dichos.json; new ones: d-<8 hex>)
 const DICHO_KINDS = Object.keys(R.DICHO_KINDS);  // brindis, discurso, dicho, poema, cancion, voz
 const VOZ = /^[a-z0-9-]{1,40}\.m4a$/;             // a dicho's own audio (voces/<dicho id>.m4a; tools/build-recuerdos-voces.js)
+const VOZ_CUT = /^[a-z0-9-]{1,40}\.json$/;        // its sidecar: the stretch it was cut for, { v: 1, t0, t1 } (never served)
 const SPOT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;    // a spot of the map (lugares.json; new ones: from the name)
 const MIN_YEAR = 1850;
 const LIMITS = {
@@ -311,7 +315,9 @@ function rawPerson(p) {
 /**
  * One dicho as a file has it, checked. strict (an admin's edit): a limit passed is an error;
  * else (reading the file) a title or text too long is cut, and said. Returns
- * { dicho: { id, seg, t0, t1, kind, title, text, who, note, song, addedBy, addedAt, updatedBy, updatedAt }, problems }
+ * { dicho: { id, seg, t0, t1, kind, title, text, who, note, song, revisar, addedBy, addedAt, updatedBy, updatedAt }, problems }
+ * (revisar: true while an admin has still to check who it is and where it starts and ends;
+ * the file has it only when true).
  * or { error } (nothing kept).
  */
 function checkDicho(e, strict) {
@@ -361,10 +367,16 @@ function checkDicho(e, strict) {
     else if (strict) return { error: 'a bad song id' };
     else problems.push('a bad song id; left out');
   }
+  let revisar = false;
+  if (e.revisar !== undefined && e.revisar !== null) {
+    if (typeof e.revisar === 'boolean') revisar = e.revisar;
+    else if (strict) return { error: 'revisar is true or false' };
+    else problems.push('revisar is not true or false; ignored');
+  }
   const when = (v) => str(v) && v.length <= 40 && !isNaN(Date.parse(v)) ? v : '';
   const by = (v) => str(v) && MEMBER_ID.test(v) ? v : null;
   return {
-    dicho: { id: e.id, seg: e.seg, t0, t1, kind: e.kind, title, text, who, note, song, addedBy: by(e.addedBy), addedAt: when(e.addedAt), updatedBy: by(e.updatedBy), updatedAt: when(e.updatedAt) },
+    dicho: { id: e.id, seg: e.seg, t0, t1, kind: e.kind, title, text, who, note, song, revisar, addedBy: by(e.addedBy), addedAt: when(e.addedAt), updatedBy: by(e.updatedBy), updatedAt: when(e.updatedAt) },
     problems
   };
 }
@@ -393,11 +405,18 @@ function normalizeDichos(d) {
   });
   return { dichos, problems };
 }
+/** A voice's sidecar (voces/<id>.json, written by the tool): { t0, t1 } it was cut for, or null. */
+function checkVozCut(d) {
+  if (!isPlainObject(d) || (d.v !== undefined && d.v !== 1)) return null;
+  const t0 = seconds(d.t0), t1 = seconds(d.t1);
+  return t0 !== null && t1 !== null && t1 > t0 ? { t0, t1 } : null;
+}
 /** A checked dicho back as the file writes it. */
 function rawDicho(x) {
   const o = { id: x.id, seg: x.seg, t0: x.t0, t1: x.t1, kind: x.kind, title: x.title, text: x.text, who: x.who.map(rawPerson) };
   if (x.note) o.note = x.note;
   if (x.song) o.song = x.song;
+  if (x.revisar) o.revisar = true;
   for (const k of ['addedBy', 'addedAt', 'updatedBy', 'updatedAt']) if (x[k]) o[k] = x[k];
   return o;
 }
@@ -678,8 +697,10 @@ function buildAll(input) {
  * said once), by their moment's place on the timeline, then their time. Each inherits its
  * moment's date, place, clip, picture and aparte; its end is cut to the clip's length, and one
  * that starts after the clip's end is hidden. song: a song's { id, title } while it is there.
- * audio: its own audio file (voces/<id>.m4a) when hasVoz(id) says it is there; else the page
- * plays the clip's stretch.
+ * audio: its own audio file (voces/<id>.m4a) when hasVoz(id, t0, t1) says it is there and was cut
+ * for this very stretch (its sidecar voces/<id>.json); else the page plays the clip's stretch, and
+ * audioStale: true when a file is there but was cut for another stretch (or has no sidecar).
+ * revisar: true while an admin has still to check it (the handler sends both to admins only).
  */
 function buildDichos(list, memories, ctx, songTitles, say, hasVoz) {
   const at = new Map();
@@ -697,7 +718,10 @@ function buildDichos(list, memories, ctx, songTitles, say, hasVoz) {
     };
     if (m.aparte) v.aparte = m.aparte;
     if (d.song && songTitles.has(d.song)) v.song = { id: d.song, title: songTitles.get(d.song) };
-    if (hasVoz && hasVoz(d.id)) v.audio = '/api/family/recuerdos/voz/' + d.id + '.m4a';
+    const voz = hasVoz ? hasVoz(d.id, d.t0, d.t1) : null;
+    if (voz === 'ok') v.audio = '/api/family/recuerdos/voz/' + d.id + '.m4a';
+    else if (voz === 'stale') v.audioStale = true;
+    if (d.revisar) v.revisar = true;
     out.push({ v, i });
   }
   return out.sort((a, b) => a.i - b.i || a.v.t0 - b.v.t0).map(x => x.v);
@@ -1188,12 +1212,31 @@ function create(deps) {
     const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[a.cover.type];
     return ext && isFile(path.join(coversDir, a.cover.id + '.' + ext)) ? '/api/family/albumes/covers/' + a.cover.id : null;
   }
-  /** Which dichos have their own audio: one look at the folder a request (the names only). */
+  /**
+   * Which dichos have their own audio, cut for which stretch: one look at the folder a request,
+   * then (id, t0, t1) -> 'ok' (the file, and its sidecar <id>.json says it was cut for t0-t1),
+   * 'stale' (a file, but cut for another stretch, or no sidecar) or null (no file).
+   */
+  const sidecars = new Map();   // name -> { mtimeMs, size, cut: { t0, t1 } | null }
   function vocesHas() {
     let names = [];
-    try { names = fs.readdirSync(vocesDir); } catch { return () => false; }
-    const have = new Set(names.filter(f => VOZ.test(f)));
-    return (id) => have.has(id + '.m4a');
+    try { names = fs.readdirSync(vocesDir); } catch { return () => null; }
+    const have = new Set(names.filter(f => VOZ.test(f) || VOZ_CUT.test(f)));
+    for (const k of [...sidecars.keys()]) if (!have.has(k)) sidecars.delete(k);
+    return (id, t0, t1) => {
+      if (!have.has(id + '.m4a')) return null;
+      const cut = have.has(id + '.json') ? sidecarOf(id + '.json') : null;
+      return cut && Math.abs(cut.t0 - t0) < 0.05 && Math.abs(cut.t1 - t1) < 0.05 ? 'ok' : 'stale';
+    };
+  }
+  function sidecarOf(name) {
+    let st;
+    try { st = fs.statSync(path.join(vocesDir, name)); } catch { return null; }
+    const c = sidecars.get(name);
+    if (c && c.mtimeMs === st.mtimeMs && c.size === st.size) return c.cut;
+    const cut = checkVozCut(readJson(path.join(vocesDir, name)));
+    sidecars.set(name, { mtimeMs: st.mtimeMs, size: st.size, cut });
+    return cut;
   }
   function context() { return peopleContext(deps.roster(), person, tapes.say, names.get()); }
   // all: every store whether its app is on or not (for Actividad's titles)
@@ -1599,7 +1642,9 @@ function create(deps) {
       if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
       const b = build(false);
       const out = {
-        memories: b.memories, persons: b.persons, aparte: groupCounts(b.memories), dichos: b.dichos,
+        memories: b.memories, persons: b.persons, aparte: groupCounts(b.memories),
+        // what is still to be checked, and an audio file cut for another stretch: for admins only
+        dichos: me.isAdmin ? b.dichos : b.dichos.map(d => { if (!d.revisar && !d.audioStale) return d; const o = Object.assign({}, d); delete o.revisar; delete o.audioStale; return o; }),
         lugares: lugaresView(me.isAdmin),
         colecciones: { temas: Object.fromEntries(Object.entries(colecciones.get().temas)) },
         sources: { tapes: tapes.all().length, albumes: !!deps.enabled('albumes'), cancionero: !!deps.enabled('cancionero'), arbol: !!deps.enabled('arbol') }
@@ -1774,7 +1819,9 @@ function create(deps) {
         const taken = new Set(list.filter(isPlainObject).map(e => e.id));
         do { nid = 'd-' + crypto.randomBytes(4).toString('hex'); } while (taken.has(nid));
       }
-      const c = checkDicho(Object.assign({}, b, {
+      // revisar: as it was unless the body says (the "Dichos y brindis" form does not send it)
+      const keep = b.revisar === undefined && old ? { revisar: old.revisar } : {};
+      const c = checkDicho(Object.assign({}, b, keep, {
         id: nid, addedBy: old ? old.addedBy : me.id, addedAt: old ? old.addedAt : stamp,
         updatedBy: old ? me.id : null, updatedAt: old ? stamp : null
       }), true);
@@ -1915,4 +1962,4 @@ function create(deps) {
   return { handle, today, memories, titles, personName };
 }
 
-module.exports = { create, buildMemories, buildAll, buildDichos, normalizeDichos, checkDicho, normalizeLugares, normalizeColecciones, lookupSpots, checkSpot, spotId, cleanBlock, checkTape, checkDate, checkPerson, checkNames, checkDisplayName, peopleContext, googleLink, titleLead, serveFile, TZ, LIMITS, CLIP, POSTER, VOZ, DICHO_KINDS };
+module.exports = { create, buildMemories, buildAll, buildDichos, normalizeDichos, checkDicho, normalizeLugares, normalizeColecciones, lookupSpots, checkSpot, spotId, cleanBlock, checkTape, checkDate, checkPerson, checkNames, checkDisplayName, peopleContext, googleLink, titleLead, serveFile, checkVozCut, TZ, LIMITS, CLIP, POSTER, VOZ, DICHO_KINDS };

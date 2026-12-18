@@ -94,7 +94,11 @@
        bottom plays them (<audio> + Media Session, so it goes on with the
        screen locked); an entry without its own audio file plays its
        clip's stretch in a hidden <video>. A `voz` (a voice, not a saying)
-       is never in "Dichos y brindis"; js/recuerdos-voces-engine.js;
+       is never in "Dichos y brindis"; js/recuerdos-voces-engine.js.
+       Admins: "Por revisar (N)" (?voces=1&revisar=1, the entries with
+       revisar), and on each row and in the bar "Confirmar", "Cambiar
+       persona", "Editar" (title, kind, ±1 s) and "Quitar" (PUT / DELETE
+       dichos/<id>);
      - "¿Nos ayudas?" on a sheet: anyone signed in may say who a name
        nobody has confirmed is (searching the tree and the family, or
        typing it), who else was in an album, or leave a short note
@@ -146,7 +150,9 @@
     spots: [], spById: {}, places: null,
     mf: { frame: 'chile', from: null, to: null, person: '' }, mv: {}, msheet: null, geo: null, madm: null, mmsg: null,
     // "Colecciones": an admin's touches to the themes (colecciones.json, as the server checked them)
-    col: { temas: {} }
+    col: { temas: {} },
+    // "Voces": an admin's "Por revisar" view (?voces=1&revisar=1) and the review panel in the bar
+    vrevView: false, vrev: null
   };
 
   // ---------------------------------------------------------------
@@ -630,7 +636,7 @@
     if (S.view === 'dichos') return '?dichos=1' + (S.df.kind ? '&clase=' + encodeURIComponent(S.df.kind) : '') + (S.df.who ? '&quien=' + encodeURIComponent(S.df.who) : '');
     if (S.view === 'mapa') return mapaQuery();
     if (S.view === 'colecciones') return '?colecciones=1';
-    if (S.view === 'voces') return '?voces=1';
+    if (S.view === 'voces') return '?voces=1' + (S.vrevView ? '&revisar=1' : '');
     return E.writeQuery(S.f);
   }
   function writeAddress() {
@@ -679,7 +685,7 @@
     o = o || {};
     var who = (d.who || []).map(chip).join('');
     var h = '<li><article class="rc-dicho k-' + esc(d.kind) + '" id="rc-dc-' + esc(d.id) + '" data-did="' + esc(d.id) + '">' +
-      '<p class="rc-dhead"><span class="rc-dbadge">' + A.icon.quote + '<span>' + esc(kindWord(d.kind)) + '</span></span>' +
+      '<p class="rc-dhead"><span class="rc-dbadge">' + A.icon.quote + '<span>' + esc(kindWord(d.kind)) + '</span></span>' + (isAdmin() && d.revisar ? revBadge() : '') +
       (o.sheet ? '' : '<span class="rc-when">' + esc(whenWhere(d)) + '</span>') + '</p>' +
       '<h3 class="rc-dtitle">' + esc(d.title) + '</h3>' +
       (who ? '<p class="rc-people rc-dwho">' + who + '</p>' : '');
@@ -1009,20 +1015,35 @@
     return '<p class="rc-add"><a class="rc-plain rc-vlink" href="recuerdos.html?voces=1" data-act="voces">' + A.icon.voice +
       '<span>' + esc(T('Voces', 'Voices') + ' (' + n + ')') + '</span></a></p>';
   }
-  function goVoces() {
-    S.view = 'voces';
-    history.pushState({ rc: 1 }, '', location.pathname + '?voces=1');
+  function goVoces(rev) {
+    S.view = 'voces'; S.vrevView = !!rev && isAdmin();
+    history.pushState({ rc: 1 }, '', location.pathname + '?voces=1' + (S.vrevView ? '&revisar=1' : ''));
     renderAll(); window.scrollTo(0, 0);
     var h = root.querySelector('h1'); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
   }
   function nRec(n) { return plural(n, T('grabación', 'recording'), T('grabaciones', 'recordings')); }
   function yearsText(v) { return v.from === null ? '' : v.from === v.to ? String(v.from) : v.from + '–' + v.to; }
+  /** An admin's "Por revisar": the entries still to be checked (set apart or not), oldest first. */
+  function revList() { return isAdmin() && V ? V.order(S.dichos.filter(function (d) { return d.revisar && playable(d); })) : []; }
+  function revPage() {
+    var list = revList();
+    var h = '<section class="rc-hero rc-vhero">' + A.logo(76) + '<div><p class="rc-small rc-allback"><a class="rc-plain" href="recuerdos.html?voces=1" data-act="voces">' + A.icon.back + '<span>' + esc(T('Voces', 'Voices')) + '</span></a></p>' +
+      '<h1>' + esc(T('Por revisar', 'To review')) + '</h1>' +
+      '<p>' + esc(T('Voces cargadas sin confirmar quién habla o dónde empiezan y terminan. Escúchalas y corrige mientras suenan: «Confirmar», «Cambiar persona», «Editar» o «Quitar», en cada fila o en la barra de abajo.', 'Voices loaded without confirming who speaks or where they start and end. Listen and correct them as they play: “Confirm”, “Change person”, “Edit” or “Remove”, on each row or in the bar below.')) + '</p>' +
+      (list.length ? '<p class="rc-add"><button type="button" class="fam-btn rc-vall" data-act="vplay" data-ctx="rev">' + A.icon.sound + '<span>' + esc(T('Escuchar todas', 'Listen to all') + ' (' + list.length + ')') + '</span></button></p>' : '') +
+      '</div></section>';
+    if (!list.length) return h + '<p class="fam-empty rc-none">' + esc(T('Nada por revisar.', 'Nothing to review.')) + '</p>';
+    return h + '<ul class="rc-vrows rc-vrevlist">' + list.map(function (d) { return vRow(d, 'rev', ''); }).join('') + '</ul>';
+  }
   function vocesPage() {
+    if (S.vrevView && isAdmin()) return revPage();
     var list = vocesShown().filter(playable), voices = V.voices(list, S.persons);
+    var nrev = revList().length;
     var h = '<section class="rc-hero rc-vhero">' + A.logo(76) + '<div><p class="rc-small rc-allback"><a class="rc-plain" href="recuerdos.html" data-act="everyone">' + A.icon.back + '<span>' + esc(T('Recuerdos', 'Memories')) + '</span></a></p>' +
       '<h1>' + esc(T('Voces', 'Voices')) + '</h1>' +
       '<p>' + esc(T('Las voces de la familia: saludos, brindis, cuentos y canciones. Se oyen en la barra de abajo, también con la pantalla apagada.', 'The family\'s voices: greetings, toasts, stories and songs. They play in the bar below, even with the screen off.')) + '</p>' +
       (list.length ? '<p class="rc-add"><button type="button" class="fam-btn rc-vall" data-act="vplay" data-ctx="all">' + A.icon.sound + '<span>' + esc(T('Escuchar todo', 'Listen to all')) + ' (' + list.length + ')</span></button></p>' : '') +
+      (nrev ? '<p class="rc-add"><a class="rc-plain rc-vrevlink" href="recuerdos.html?voces=1&amp;revisar=1" data-act="vrevview">' + A.icon.check + '<span>' + esc(T('Por revisar', 'To review') + ' (' + nrev + ')') + '</span></a></p>' : '') +
       '</div></section>';
     var apart = S.dichos.some(function (d) { return d.aparte; }) ? apartHtml() : '';
     if (!voices.length) return h + apart + '<p class="fam-empty rc-none">' + esc(T('Todavía no hay voces.', 'No voices yet.')) + '</p>';
@@ -1042,17 +1063,40 @@
     var key = S.f.person, list = V.ofPerson(S.dichos.filter(playable), key);
     if (!list.length) return '';
     return '<section class="rc-pvoz" aria-labelledby="rc-pvh"><h2 class="rc-dsh" id="rc-pvh">' + A.icon.voice + '<span>' + esc(T('Su voz', 'Their voice')) + '</span><small>' + list.length + '</small></h2>' +
-      '<ul class="rc-vrows">' + list.map(function (d) {
-        var me = (d.who || []).filter(function (p) { return E.whoKey(p) === key; })[0];
-        var unsure = me && E.personOf(me).unsure;
-        var title = d.title + (unsure ? ' (¿?)' : '');
-        return '<li class="rc-vrow" data-did="' + esc(d.id) + '">' +
-          '<button type="button" class="rc-vrplay" data-act="vplay" data-ctx="p" data-key="' + esc(key) + '" data-did="' + esc(d.id) + '" aria-pressed="false" aria-label="' + esc(T('Escuchar', 'Listen') + ': ' + title) + '">' + A.icon.play + '</button>' +
-          '<span class="rc-vrtxt"><span class="rc-vrtitle">' + esc(d.title) + (unsure ? ' <small class="rc-unsure" title="' + esc(T('por confirmar', 'not confirmed')) + '">(¿?)</small>' : '') + '</span>' +
-          '<span class="rc-vrmeta">' + esc([dateText(d.date), V.length(V.seconds(d))].filter(Boolean).join(' · ')) + '</span></span>' +
-          (S.byId[d.memory] && localUrl(d.clip) ? '<button type="button" class="rc-plain rc-vrvideo" data-act="dicho" data-id="' + esc(d.memory) + '" data-t="' + d.t0 + '">' + A.icon.video + '<span>' + esc(T('Ver el video', 'Watch the video')) + '</span></button>' : '') +
-          '</li>';
-      }).join('') + '</ul></section>';
+      '<ul class="rc-vrows">' + list.map(function (d) { return vRow(d, 'p', key); }).join('') + '</ul></section>';
+  }
+  /**
+   * An entry as a row: play, the title (with "(¿?)" when the person of the page, or for "Por
+   * revisar" anyone, is not sure), the date and length, "Ver el video"; for an admin the "Por
+   * revisar" badge and the review's actions. ctx/key: the queue its play button starts.
+   */
+  function vRow(d, ctx, key) {
+    var unsure;
+    if (ctx === 'p') { var me = (d.who || []).filter(function (p) { return E.whoKey(p) === key; })[0]; unsure = !!(me && E.personOf(me).unsure); }
+    else unsure = (d.who || []).some(function (p) { return E.personOf(p).unsure; });
+    var title = d.title + (unsure ? ' (¿?)' : '');
+    var q = ' data-ctx="' + ctx + '" data-key="' + esc(key || '') + '" data-did="' + esc(d.id) + '"';
+    var meta = [ctx === 'rev' ? whoNames(d, true) : '', dateText(d.date), V.length(V.seconds(d))].filter(Boolean).join(' · ');
+    return '<li class="rc-vrow" data-did="' + esc(d.id) + '">' +
+      '<button type="button" class="rc-vrplay" data-act="vplay"' + q + ' aria-pressed="false" aria-label="' + esc(T('Escuchar', 'Listen') + ': ' + title) + '">' + A.icon.play + '</button>' +
+      '<span class="rc-vrtxt"><span class="rc-vrtitle">' + esc(d.title) + (unsure ? ' <small class="rc-unsure" title="' + esc(T('por confirmar', 'not confirmed')) + '">(¿?)</small>' : '') +
+      (isAdmin() && d.revisar ? ' ' + revBadge() : '') + '</span>' +
+      '<span class="rc-vrmeta">' + esc(meta) + '</span></span>' +
+      (S.byId[d.memory] && localUrl(d.clip) ? '<button type="button" class="rc-plain rc-vrvideo" data-act="dicho" data-id="' + esc(d.memory) + '" data-t="' + d.t0 + '">' + A.icon.video + '<span>' + esc(T('Ver el video', 'Watch the video')) + '</span></button>' : '') +
+      (isAdmin() ? '<span class="rc-vracts">' + vAdminBtns(d, q, 'rc-plain rc-vrop') + '</span>' : '') +
+      '</li>';
+  }
+  function revBadge() { return '<span class="rc-vrev">' + esc(T('Por revisar', 'To review')) + '</span>'; }
+  /** An admin's actions on an entry (a row's, or the bar's): q carries the queue a row starts. */
+  function vAdminBtns(d, q, cls) {
+    var needs = d.revisar || (d.who || []).some(function (p) { return E.personOf(p).unsure; });
+    var b = function (op, icon, es, en) {
+      return '<button type="button" class="' + cls + '" data-act="vadm" data-op="' + op + '"' + q + ' aria-label="' + esc(T(es, en) + ': ' + d.title) + '">' + icon + '<span>' + esc(T(es, en)) + '</span></button>';
+    };
+    return (needs ? b('confirm', A.icon.check, 'Confirmar', 'Confirm') : '') +
+      b('person', A.icon.people, 'Cambiar persona', 'Change person') +
+      b('edit', A.icon.edit, 'Editar', 'Edit') +
+      b('remove', A.icon.close, 'No es voz / Quitar', 'Not a voice / Remove');
   }
   /** The ids a "vplay" button plays, and where to start. */
   function vQueueOf(el) {
@@ -1065,7 +1109,8 @@
       ids = V.ofPerson(base.filter(playable), key).map(function (d) { return d.id; });
       var pv = V.voices(base.filter(playable), S.persons).filter(function (x) { return x.key === key; })[0];
       label = pv ? pv.name : T('Voces', 'Voices');
-    } else { ids = V.order(vocesShown().filter(playable)).map(function (d) { return d.id; }); label = T('Voces de la familia', 'The family\'s voices'); }
+    } else if (ctx === 'rev') { ids = revList().map(function (d) { return d.id; }); label = T('Por revisar', 'To review'); }
+    else { ids = V.order(vocesShown().filter(playable)).map(function (d) { return d.id; }); label = T('Voces de la familia', 'The family\'s voices'); }
     if (did && ids.indexOf(did) < 0) ids = [did];
     return { ids: ids, i: did ? Math.max(0, ids.indexOf(did)) : 0, label: label };
   }
@@ -1094,15 +1139,21 @@
       '<input type="range" id="rc-vseek" min="0" max="1000" step="1" value="0">' +
       '<span class="rc-vtime" id="rc-vlen">0:00</span></div>' +
       '<p class="rc-vnum" id="rc-vnum" role="status"></p></div>' +
+      '<div class="rc-vadm" id="rc-vadm" hidden></div>' +
       '<audio preload="metadata"></audio>' +
       '<video class="rc-vclip" playsinline preload="metadata" hidden aria-hidden="true" tabindex="-1"></video>';
     document.body.appendChild(vbar);
     vbar.addEventListener('click', function (ev) {
+      var adm = ev.target.closest ? ev.target.closest('[data-act="vadm"]') : null;
+      if (adm) { vAdminClick(adm); return; }
       var b = ev.target.closest ? ev.target.closest('[data-vact]') : null;
       if (!b) return;
       var a = b.getAttribute('data-vact');
       if (a === 'toggle') vToggle(); else if (a === 'prev') vStep(-1); else if (a === 'next') vStep(1); else if (a === 'close') vClose();
     });
+    vbar.addEventListener('input', function (ev) { if (ev.target && ev.target.closest('#rc-vadm')) vAdminInput(ev.target); });
+    vbar.addEventListener('change', function (ev) { if (ev.target && ev.target.closest('#rc-vadm')) vAdminInput(ev.target); });
+    window.addEventListener('resize', vPad);
     var seek = vEl('#rc-vseek');
     seek.addEventListener('input', function () {
       var m = vMedia(), d = VP && VP.d;
@@ -1154,7 +1205,7 @@
       try { navigator.mediaSession.setPositionState({ duration: len, position: pos, playbackRate: 1 }); } catch (e) {}
     }
   }
-  function whoNames(d) { return (d.who || []).map(function (p) { return E.personOf(p).name; }).filter(Boolean).join(', '); }
+  function whoNames(d, marks) { return (d.who || []).map(function (p) { var o = E.personOf(p); return o.name + (marks && o.unsure ? ' (¿?)' : ''); }).filter(function (x) { return x && x !== ' (¿?)'; }).join(', '); }
   /** Play ids from i, in the bar ("Escuchar" is a tap: sound is allowed). */
   function vPlay(ids, i, label) {
     if (!V || !ids.length) return;
@@ -1163,6 +1214,7 @@
     vbarEl();
     VP = { ids: ids, i: i, label: label, playing: false, mode: 'audio', d: null };
     vbar.hidden = false;
+    vbar.setAttribute('aria-label', T('Voces: reproductor', 'Voices: player'));
     document.documentElement.classList.add('rc-vopen');
     vLoad();
     vSession();
@@ -1191,6 +1243,8 @@
     vPaint();
     vMeta();
     vTime();
+    if (S.vrev && S.vrev.did !== d.id) S.vrev = null;
+    vAdminPaint();
   }
   /** An entry that does not play: the next one (at the end, the bar stays on the last). */
   function vFail() {
@@ -1230,8 +1284,10 @@
     VP.switching = true;
     [vAudio(), vVideo()].forEach(function (m) { try { m.pause(); m.removeAttribute('src'); m.load(); } catch (e) {} });
     VP = null;
+    S.vrev = null;
     vbar.hidden = true;
     document.documentElement.classList.remove('rc-vopen');
+    vPad();
     if (navigator.mediaSession) { try { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none'; } catch (e) {} }
     vMark();
   }
@@ -1289,6 +1345,169 @@
     set('previoustrack', function () { vStep(-1); });
     set('nexttrack', function () { vStep(1); });
     set('seekto', function (e) { var m = vMedia(); if (m && VP && e && typeof e.seekTime === 'number') { try { m.currentTime = (VP.mode === 'clip' ? VP.d.t0 : 0) + e.seekTime; } catch (x) {} } });
+  }
+  // ---- an admin's review while listening: "Confirmar", "Cambiar persona", "Editar", "Quitar" ----
+  // Through the dichos' own admin routes (PUT / DELETE dichos/<id>: checked, a history copy
+  // first). The panel is in the bar, on the entry playing; a row's button plays its entry first.
+  // S.vrev: { did, mode: 'person' | 'edit' | 'remove' | null, q, results, searching, noTree,
+  //           picked: [{ key?, name }], draft: { title, kind, t0, t1 }, busy, err, msg }
+  /** The entry as PUT dichos/<id> wants it, with o's changes. */
+  function vBody(d, o) {
+    var who = (d.who || []).map(function (p) {
+      var x = E.personOf(p), ref = x.key ? refOf(x.key) : null;
+      if (ref) { var r = Object.assign({ name: x.name }, ref); if (x.unsure) r.unsure = true; return r; }
+      return x.name + (x.unsure ? ' (revisar)' : '');
+    });
+    var b = { seg: d.memory.slice(2), t0: d.t0, t1: d.t1, kind: d.kind, title: d.title, text: d.text || '', who: who, note: d.note || '', song: d.song && d.song.id || null, revisar: !!d.revisar };
+    Object.keys(o || {}).forEach(function (k) { b[k] = o[k]; });
+    return b;
+  }
+  function vAdminClick(el) {
+    if (!isAdmin() || !V) return;
+    var op = el.getAttribute('data-op'), did = el.getAttribute('data-did') || (VP && VP.d && VP.d.id), d = S.dById[did];
+    if (!d) return;
+    var X = S.vrev && S.vrev.did === did ? S.vrev : null;
+    if (op === 'confirm') {
+      // who is who, and the stretch: as they are now
+      var who = vBody(d).who.map(function (p) { if (typeof p === 'string') return p.replace(/ \(revisar\)$/, ''); var o = Object.assign({}, p); delete o.unsure; return o; });
+      vSave(d, vBody(d, { who: who, revisar: false }), T('Confirmado.', 'Confirmed.'));
+      return;
+    }
+    if (op === 'person' || op === 'edit' || op === 'remove') {
+      // from a row: play that one first (the panel is in the bar, on the entry playing)
+      if (!VP || !VP.d || VP.d.id !== did) { var vq = vQueueOf(el); vPlay(vq.ids, vq.i, vq.label); }
+      S.vrev = { did: did, mode: op, q: '', results: null, picked: (d.who || []).map(function (p) { var x = E.personOf(p); return x.key ? { key: x.key, name: x.name } : { name: x.name }; }),
+        draft: { title: d.title, kind: d.kind, t0: d.t0, t1: d.t1 } };
+      vAdminPaint(op === 'person' ? '#rc-vrq' : op === 'edit' ? '#rc-vrtitle' : '[data-op="remove2"]');
+      return;
+    }
+    if (!X) return;
+    if (op === 'cancel') { S.vrev = null; vAdminPaint('[data-op="' + 'person' + '"]'); return; }
+    if (op === 'unpick') { X.picked.splice(+el.getAttribute('data-i'), 1); vAdminPaint('#rc-vrq'); return; }
+    if (op === 'pick') {
+      var r = (X.results || []).filter(function (x) { return x.key === el.getAttribute('data-key'); })[0];
+      if (r && !X.picked.some(function (p) { return p.key === r.key; })) X.picked.push({ key: r.key, name: r.name });
+      X.q = ''; X.results = null; vAdminPaint('#rc-vrq'); return;
+    }
+    if (op === 'savepeople') {
+      if (!X.picked.length) { X.err = T('Elige al menos una persona.', 'Pick at least one person.'); vAdminPaint(); return; }
+      // the people picked are sure (an admin chose them)
+      var nw = X.picked.map(function (p) { var ref = p.key ? refOf(p.key) : null; return ref ? Object.assign({ name: p.name }, ref) : p.name; });
+      vSave(d, vBody(d, { who: nw }), T('Guardado.', 'Saved.'));
+      return;
+    }
+    if (op === 'nudge') {
+      var f = el.getAttribute('data-f'), by = +el.getAttribute('data-by');
+      var D = X.draft, v = Math.round((D[f] + by) * 10) / 10;
+      if (f === 't0') v = Math.max(0, Math.min(v, D.t1 - 0.5));
+      else v = Math.max(v, D.t0 + 0.5);
+      D[f] = v; vAdminPaint('[data-op="nudge"][data-f="' + f + '"][data-by="' + by + '"]'); return;
+    }
+    if (op === 'saveedit') {
+      var tt = vbar.querySelector('#rc-vrtitle'), kk = vbar.querySelector('#rc-vrkind');
+      if (tt) X.draft.title = tt.value; if (kk) X.draft.kind = kk.value;
+      if (!String(X.draft.title).trim()) { X.err = T('Falta el título.', 'The title is missing.'); vAdminPaint('#rc-vrtitle'); return; }
+      vSave(d, vBody(d, { title: X.draft.title, kind: X.draft.kind, t0: X.draft.t0, t1: X.draft.t1 }), T('Guardado.', 'Saved.'));
+      return;
+    }
+    if (op === 'remove2') { vSave(d, null, T('Quitado. Queda una copia del archivo anterior.', 'Removed. A copy of the file before is kept.')); return; }
+  }
+  /** Write one entry (b null: delete it), then the list again; the bar goes on with what it now is. */
+  function vSave(d, b, done) {
+    var X = S.vrev && S.vrev.did === d.id ? S.vrev : (S.vrev = { did: d.id, mode: null });
+    if (X.busy) return;
+    X.busy = true; X.err = null; vAdminPaint();
+    var before = d;
+    api(b ? 'PUT' : 'DELETE', BASE + '/dichos/' + encodeURIComponent(d.id), b || undefined).then(function () {
+      return api('GET', BASE).then(function (r) {
+        take(r);
+        S.vrev = { did: d.id, mode: null, msg: done };
+        if (VP) {
+          if (!b) {
+            // gone: out of the queue; the next one plays if it was this one
+            var at = VP.ids.indexOf(d.id), wasCur = VP.d && VP.d.id === d.id;
+            if (at >= 0) VP.ids.splice(at, 1);
+            if (at >= 0 && at < VP.i) VP.i--;
+            if (!VP.ids.length) { vClose(); }
+            else if (wasCur) { VP.i = Math.min(VP.i, VP.ids.length - 1); S.vrev = { did: VP.ids[VP.i], mode: null, msg: done }; vLoad(); }
+          } else if (VP.d && VP.d.id === d.id) {
+            var now = S.dById[d.id];
+            // a new stretch (its audio now stale) or another source: from its start again
+            if (now && (now.t0 !== before.t0 || now.t1 !== before.t1 || (now.audio || '') !== (before.audio || ''))) vLoad();
+            else { VP.d = now || VP.d; vPaint(); vMeta(); }
+          }
+        }
+        renderAll();
+        vAdminPaint();
+      });
+    }).then(null, function (e) {
+      X.busy = false; X.err = T('No se pudo guardar: ', 'It could not be saved: ') + (e && e.message || ''); vAdminPaint();
+    });
+  }
+  var vrqTimer = null;
+  function vAdminInput(t) {
+    var X = S.vrev;
+    if (!X) return;
+    if (t.id === 'rc-vrq') {
+      X.q = t.value;
+      clearTimeout(vrqTimer);
+      vrqTimer = setTimeout(function () { find(X, function () { var b = vbar && vbar.querySelector('#rc-vrres'); if (b) b.innerHTML = vResults(X); }); }, 200);
+    }
+    if (t.id === 'rc-vrtitle') X.draft.title = t.value;
+    if (t.id === 'rc-vrkind') X.draft.kind = t.value;
+  }
+  function vResults(X) {
+    if (X.searching) return '<p class="rc-vnote">' + esc(T('Buscando…', 'Searching…')) + '</p>';
+    if (!X.results) return '';
+    if (!X.results.length) return '<p class="rc-vnote">' + esc(T('Nadie con ese nombre.', 'Nobody with that name.')) + '</p>';
+    return pickList(X.results, 'vadm').replace(/data-act="vadm"/g, 'data-act="vadm" data-op="pick" data-did="' + esc(X.did) + '"');
+  }
+  /** The bar's admin part: the actions on the entry playing, and the open panel. */
+  function vAdminPaint(focusSel) {
+    var box = vbar && vbar.querySelector('#rc-vadm');
+    if (!box) return;
+    var d = VP && VP.d;
+    if (!isAdmin() || !d) { box.innerHTML = ''; box.hidden = true; vPad(); return; }
+    box.hidden = false;
+    var X = S.vrev && S.vrev.did === d.id ? S.vrev : null, q = ' data-did="' + esc(d.id) + '"';
+    var h = '<div class="rc-vaacts">' + (d.revisar ? revBadge() : '') + vAdminBtns(d, q, 'rc-vop') + '</div>';
+    if (d.audioStale || (X && X.mode === 'edit')) h += '<p class="rc-vnote">' + esc(T('Si cambias el inicio o el fin, el audio cortado queda viejo: se oye el video hasta que se vuelva a cortar.', 'If you change the start or the end, the cut audio is out of date: the video plays until it is cut again.')) + (d.audioStale ? ' <b>' + esc(T('Este audio está por recortar.', 'This audio is waiting to be cut again.')) + '</b>' : '') + '</p>';
+    if (X && X.mode === 'person') {
+      h += '<div class="rc-vpanel" role="group" aria-label="' + esc(T('Cambiar persona', 'Change person')) + '"><p class="rc-vptitle">' + esc(T('¿Quién habla?', 'Who speaks?')) + '</p>' +
+        '<ul class="rc-vpicked">' + X.picked.map(function (p, i) {
+          return '<li><span>' + esc(p.name) + (p.key ? '' : ' <small>' + esc(T('(sin vincular)', '(not linked)')) + '</small>') + '</span><button type="button" class="rc-vx2" data-act="vadm" data-op="unpick" data-i="' + i + '"' + q + ' aria-label="' + esc(T('Quitar a ', 'Remove ') + p.name) + '">' + A.icon.close + '</button></li>';
+        }).join('') + '</ul>' +
+        '<label class="rc-vlbl" for="rc-vrq">' + esc(T('Buscar en el árbol y la familia', 'Search the tree and the family')) + '</label>' +
+        '<input id="rc-vrq" class="fam-input" type="search" autocomplete="off" value="' + esc(X.q || '') + '">' +
+        '<div id="rc-vrres" class="rc-vres">' + vResults(X) + '</div>' +
+        '<div class="rc-vprow"><button type="button" class="fam-btn small" data-act="vadm" data-op="savepeople"' + q + (X.busy ? ' disabled' : '') + '>' + esc(X.busy ? T('Guardando…', 'Saving…') : T('Guardar', 'Save')) + '</button>' +
+        '<button type="button" class="fam-btn small ghost" data-act="vadm" data-op="cancel"' + q + '>' + esc(T('Cancelar', 'Cancel')) + '</button></div></div>';
+    } else if (X && X.mode === 'edit') {
+      var D = X.draft;
+      var nud = function (f, by) { return '<button type="button" class="rc-vnud" data-act="vadm" data-op="nudge" data-f="' + f + '" data-by="' + by + '"' + q + ' aria-label="' + esc((f === 't0' ? T('Inicio', 'Start') : T('Fin', 'End')) + ' ' + (by > 0 ? '+' : '−') + '1 s') + '">' + (by > 0 ? '+1 s' : '−1 s') + '</button>'; };
+      h += '<div class="rc-vpanel" role="group" aria-label="' + esc(T('Editar', 'Edit')) + '">' +
+        '<label class="rc-vlbl" for="rc-vrtitle">' + esc(T('Título', 'Title')) + '</label><input id="rc-vrtitle" class="fam-input" maxlength="80" value="' + esc(D.title) + '">' +
+        '<label class="rc-vlbl" for="rc-vrkind">' + esc(T('Clase', 'Kind')) + '</label><select id="rc-vrkind" class="fam-input">' +
+        Object.keys(E.DICHO_KINDS).map(function (k) { return '<option value="' + k + '"' + (D.kind === k ? ' selected' : '') + '>' + esc(kindWord(k)) + '</option>'; }).join('') + '</select>' +
+        '<div class="rc-vtimes"><span class="rc-vtl">' + esc(T('Inicio', 'Start')) + ' <b id="rc-vrt0">' + esc(clockTenth(D.t0)) + '</b></span>' + nud('t0', -1) + nud('t0', 1) +
+        '<span class="rc-vtl">' + esc(T('Fin', 'End')) + ' <b id="rc-vrt1">' + esc(clockTenth(D.t1)) + '</b></span>' + nud('t1', -1) + nud('t1', 1) + '</div>' +
+        '<div class="rc-vprow"><button type="button" class="fam-btn small" data-act="vadm" data-op="saveedit"' + q + (X.busy ? ' disabled' : '') + '>' + esc(X.busy ? T('Guardando…', 'Saving…') : T('Guardar', 'Save')) + '</button>' +
+        '<button type="button" class="fam-btn small ghost" data-act="vadm" data-op="cancel"' + q + '>' + esc(T('Cancelar', 'Cancel')) + '</button></div></div>';
+    } else if (X && X.mode === 'remove') {
+      h += '<div class="rc-vpanel" role="group" aria-label="' + esc(T('Quitar', 'Remove')) + '"><p class="rc-vptitle">' + esc(T('¿Quitar «' + d.title + '»? No es una voz (o no sirve). Se guarda una copia del archivo antes.', 'Remove “' + d.title + '”? It is not a voice (or not useful). A copy of the file is kept first.')) + '</p>' +
+        '<div class="rc-vprow"><button type="button" class="fam-btn small danger" data-act="vadm" data-op="remove2"' + q + (X.busy ? ' disabled' : '') + '>' + esc(T('Sí, quitar', 'Yes, remove')) + '</button>' +
+        '<button type="button" class="fam-btn small ghost" data-act="vadm" data-op="cancel"' + q + '>' + esc(T('Cancelar', 'Cancel')) + '</button></div></div>';
+    }
+    if (X && X.err) h += '<p class="rc-vmsg err" role="alert">' + esc(X.err) + '</p>';
+    else if (X && X.msg) h += '<p class="rc-vmsg" role="status">' + A.icon.check + '<span>' + esc(X.msg) + '</span></p>';
+    box.innerHTML = h;
+    vPad();
+    if (focusSel) { var f = box.querySelector(focusSel); if (f) f.focus(); }
+  }
+  /** The page's bottom padding follows the bar's height (it grows with an admin's panel). */
+  function vPad() {
+    if (!vbar || vbar.hidden) { document.body.style.paddingBottom = ''; return; }
+    document.body.style.paddingBottom = (vbar.offsetHeight + 16) + 'px';
   }
   // one sound at a time: a video starting anywhere on the page pauses the voices
   document.addEventListener('play', function (ev) {
@@ -3156,6 +3375,8 @@
     }
     if (a === 'dichos') { if (!plain) return; ev.preventDefault(); goDichos(); return; }
     if (a === 'voces') { if (!plain || !V) return; ev.preventDefault(); goVoces(); return; }
+    if (a === 'vrevview') { if (!plain || !V) return; ev.preventDefault(); goVoces(true); return; }
+    if (a === 'vadm') { vAdminClick(el); return; }
     if (a === 'vplay') {
       if (!V) return;
       var vq = vQueueOf(el), vd = el.getAttribute('data-did');
@@ -3308,11 +3529,11 @@
     var f = E.readQuery(location.search), view = readView();
     var df = readDf(), mf = readMf();
     var same = view === S.view && ['q', 'kind', 'person', 'place', 'tag', 'day', 'spot'].every(function (k) { return String(f[k] || '') === String(S.f[k] || ''); }) &&
-      df.kind === S.df.kind && df.who === S.df.who &&
+      df.kind === S.df.kind && df.who === S.df.who && readRev() === !!S.vrevView &&
       (view !== 'mapa' || (mf.frame === S.mf.frame && mf.from === S.mf.from && mf.to === S.mf.to && mf.person === S.mf.person));
     if (P && !readSeg().on) hidePlayer();
     if (!same && S.list) {
-      S.f = f; S.view = view; S.df = df;
+      S.f = f; S.view = view; S.df = df; S.vrevView = readRev();
       if (view === 'mapa') S.mf = mf;
       if (S.msheet) hideSpot();
       if (S.open || S.adding) hide();
@@ -3329,6 +3550,8 @@
     if (V && /[?&]voces=1(?:&|$)/.test(location.search)) return 'voces';
     return /[?&]dichos=1(?:&|$)/.test(location.search) ? 'dichos' : 'list';
   }
+  /** Voces' "Por revisar" (admins): ?voces=1&revisar=1. */
+  function readRev() { return isAdmin() && /[?&]voces=1(?:&|$)/.test(location.search) && /[?&]revisar=1(?:&|$)/.test(location.search); }
   /** The dichos view's filters from the address: ?clase=<kind>&quien=<a person's key or a name>. */
   function readDf() {
     var p = new URLSearchParams(location.search.replace(/^\?/, ''));
@@ -3514,6 +3737,7 @@
   S.f = E.readQuery(location.search);
   S.view = readView();
   S.df = readDf();
+  S.vrevView = readRev();
   S.mf = readMf();
   renderAll();
   load();
