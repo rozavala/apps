@@ -609,3 +609,88 @@ a.rc-sug-mem:focus-visible { outline: 3px solid var(--fam-clay); outline-offset:
   .rc-colbig { width: 52px; height: 52px; }
   .rc-colbig .rc-ico { width: 32px; height: 32px; }
 }
+
+/* ---------- "Voces": the family's voices (js/recuerdos.js vocesPage, personVoz, the bar) ---------- */
+.rc-dicho.k-voz { border-left-color: #8B4A6B; }
+.rc-dacts .rc-dlisten .rc-ico { fill: none; stroke-width: 2.2; }
+.rc-dlisten[aria-pressed="true"] { background: var(--rc-rust-dk); }
+.rc-voces { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.rc-voz {
+  display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; align-items: center; height: 100%;
+  padding: 12px; background: var(--rc-paper); border: 1px solid #EADFD0; border-radius: 14px;
+  box-shadow: 0 1px 0 #EFE6D8, 0 10px 22px -18px rgba(60,30,20,.5);
+}
+.rc-vava {
+  display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #F2C9A6, #B8664A 75%); color: #fff;
+  font-family: var(--font-display); font-weight: 800; font-size: 1.5rem; border: 3px solid #fff; box-shadow: 0 6px 14px -10px rgba(60,30,20,.7);
+}
+.rc-vtxt { min-width: 0; }
+.rc-vh { margin: 0; font-family: var(--font-display); font-weight: 800; font-size: 1.2rem; line-height: 1.15; overflow-wrap: anywhere; }
+.rc-vh .rc-vname { color: var(--fam-ink); }
+.rc-vh a.rc-vname { display: inline-flex; align-items: center; min-height: 32px; text-decoration: underline; text-decoration-color: #D9BFA8; text-underline-offset: 3px; }
+.rc-vnum { margin: 0 0 6px; color: var(--rc-muted); font-weight: 800; font-size: .88rem; }
+.rc-vbtn, .rc-vall { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.rc-vbtn .rc-ico { fill: currentColor; stroke-width: 1.5; }
+@media (min-width: 640px) { .rc-voces { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; } }
+@media (min-width: 1000px) { .rc-voces { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* a person's page: "Su voz", a row an entry */
+.rc-pvoz { margin: 0 0 18px; }
+.rc-vrows { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.rc-vrow {
+  display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 2px 10px; align-items: center;
+  padding: 8px 10px; background: var(--rc-paper); border: 1px solid #EADFD0; border-radius: 12px;
+}
+.rc-vrplay {
+  grid-row: span 2; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; border: 0;
+  background: var(--rc-rust); color: #fff; cursor: pointer;
+}
+.rc-vrplay .rc-ico { fill: currentColor; stroke-width: 1.5; }
+.rc-vrplay[aria-pressed="true"] { background: var(--rc-rust-dk); box-shadow: 0 0 0 3px #F3E2D6; }
+.rc-vrplay:focus-visible, .rc-vrvideo:focus-visible, .rc-vb:focus-visible, .rc-vbar input:focus-visible { outline: 3px solid var(--fam-clay); outline-offset: 2px; }
+.rc-vrtxt { display: flex; flex-direction: column; min-width: 0; }
+.rc-vrtitle { font-weight: 800; color: var(--fam-ink); overflow-wrap: anywhere; line-height: 1.25; }
+.rc-vrtitle .rc-unsure { color: var(--rc-muted); }
+.rc-vrmeta { color: var(--rc-muted); font-weight: 700; font-size: .88rem; }
+.rc-vrvideo {
+  grid-column: 2; justify-self: start; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0;
+  border: 0; background: none; font: 800 .92rem var(--font-body); color: var(--rc-red); cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
+}
+/* the bar at the bottom: one player for the page */
+html.rc-vopen body { padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
+.rc-vbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+  background: #3B1C12; color: #FFF6EC; box-shadow: 0 -10px 24px -12px rgba(30,10,5,.6);
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+}
+.rc-vbar[hidden] { display: none; }
+.rc-vbar *, .rc-vbar *::before, .rc-vbar *::after { box-sizing: border-box; }
+.rc-vbin {
+  max-width: 980px; margin: 0 auto; display: grid; gap: 2px 12px;
+  grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "info x" "prog prog" "num ctl"; align-items: center;
+}
+.rc-vinfo { grid-area: info; min-width: 0; align-self: center; }
+.rc-vtitle { margin: 0; font-family: var(--font-display); font-weight: 800; font-size: 1.08rem; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-vmeta { margin: 0; font-size: .85rem; font-weight: 700; color: #E9CDB8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-vctl { grid-area: ctl; display: flex; align-items: center; gap: 4px; }
+.rc-vx { grid-area: x; }
+.rc-vb {
+  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 0; padding: 0;
+  background: transparent; color: #FFF6EC; cursor: pointer;
+}
+.rc-vb .rc-ico { fill: currentColor; stroke-width: 1.6; }
+.rc-vb.big { width: 52px; height: 52px; background: #F2B84B; color: #3B1C12; }
+.rc-vb.big .rc-ico { width: 26px; height: 26px; }
+.rc-vb[data-vact="toggle"] .rc-ico { stroke-width: 2.6; }
+.rc-vb.rc-vx .rc-ico { fill: none; stroke-width: 2.4; width: 18px; height: 18px; }
+.rc-vb:disabled { opacity: .35; cursor: default; }
+.rc-vprog { grid-area: prog; display: flex; align-items: center; gap: 8px; }
+.rc-vprog input { flex: 1 1 auto; min-width: 0; height: 32px; accent-color: #F2B84B; margin: 0; }
+.rc-vtime { font-size: .8rem; font-weight: 800; color: #E9CDB8; font-variant-numeric: tabular-nums; min-width: 2.6em; }
+.rc-vtime:last-child { text-align: right; }
+.rc-vnum { grid-area: num; margin: 0; font-size: .78rem; font-weight: 700; color: #CFAF98; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 760px) {
+  .rc-vbin { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.2fr) auto; grid-template-areas: "info ctl prog x" "num ctl prog x"; }
+  html.rc-vopen body { padding-bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (prefers-reduced-motion: no-preference) { .rc-vrplay, .rc-vb { transition: background-color .15s; } }

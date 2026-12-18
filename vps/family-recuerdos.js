@@ -122,7 +122,7 @@
 
      DATA_DIR/_recuerdos/dichos.json
        { "v": 1, "dichos": [{ "id": "brindis-1", "seg": "cinta-04-03", "t0": 65, "t1": 92.5,
-           "kind": "brindis" | "discurso" | "dicho" | "poema" | "cancion",
+           "kind": "brindis" | "discurso" | "dicho" | "poema" | "cancion" | "voz",
            "title": "…" (1-80), "text": "…" (up to 1500, line breaks kept),
            "who": [ as a moment's people ], "note": "…", "song": "<song id>" (optional),
            "addedBy", "addedAt", "updatedBy", "updatedAt" }] }
@@ -132,6 +132,12 @@
    moment's date, place, clip and aparte. The list (GET) gives them to
    everyone; admins add, change and delete one (POST dichos, PUT / DELETE
    dichos/<id>), written as people.json is (history/_dichos/).
+
+   "Voces": a dicho may have its own audio, DATA_DIR/_recuerdos/voces/<dicho
+   id>.m4a (AAC mono, cut by tools/build-recuerdos-voces.js); the list then
+   gives it audio: its URL (GET voz/<id>.m4a, served like a clip). Without
+   one the page plays the clip's stretch. A "voz" is just someone's voice:
+   the page leaves it out of the "Dichos y brindis" list.
 
    "Mapa": the memories on a map. Spots (town or commune level) and which
    of the memories' place texts each is, in one file read again when it
@@ -165,8 +171,8 @@
    id>.txt, server only); see vps/family-recuerdos-dicho.js. It answers
    moment ids and times in their clips only: never what is said.
 
-   Clips and posters are served here, to anyone signed in while the app
-   is on, from those two folders only (the name must match the pattern:
+   Clips, posters and the voices' audio are served here, to anyone signed in while the app
+   is on, from their own folders only (the name must match the pattern:
    a path is never taken from the request), streamed, with byte ranges
    (206, 416, Accept-Ranges: bytes; a phone will not play a video
    without them) and a validator so a phone does not fetch a clip twice.
@@ -195,7 +201,8 @@ const MEMBER_ID = /^p[a-f0-9]{12}$/;             // a roster id (vps/family-site
 const SUGGESTION_ID = /^[a-f0-9]{16}$/;
 const SUGGESTION_KINDS = ['person', 'album', 'note'];
 const DICHO_ID = /^[a-z0-9-]{1,40}$/;            // a dicho's id (dichos.json; new ones: d-<8 hex>)
-const DICHO_KINDS = Object.keys(R.DICHO_KINDS);  // brindis, discurso, dicho, poema, cancion
+const DICHO_KINDS = Object.keys(R.DICHO_KINDS);  // brindis, discurso, dicho, poema, cancion, voz
+const VOZ = /^[a-z0-9-]{1,40}\.m4a$/;             // a dicho's own audio (voces/<dicho id>.m4a; tools/build-recuerdos-voces.js)
 const SPOT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;    // a spot of the map (lugares.json; new ones: from the name)
 const MIN_YEAR = 1850;
 const LIMITS = {
@@ -205,7 +212,7 @@ const LIMITS = {
   spots: 1000, places: 2000, spotName: 60, placeText: 100, placeSpots: 20,
   temas: 500, temaName: 40
 };
-const TYPES = { mp4: 'video/mp4', jpg: 'image/jpeg' };
+const TYPES = { mp4: 'video/mp4', jpg: 'image/jpeg', m4a: 'audio/mp4' };
 
 function cleanText(v, max) {
   return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -650,7 +657,7 @@ function buildAll(input) {
   // the map: a memory's place text, looked up in lugares.json (several spots for a trip through two towns)
   if (input.lugares) for (const m of out) { const ids = lookupSpots(m.place, input.lugares); if (ids.length) m.spots = ids; }
   const memories = R.sortMemories(out);
-  const dichos = buildDichos(input.dichos || [], memories, ctx, input.songTitles || new Map(), input.say);
+  const dichos = buildDichos(input.dichos || [], memories, ctx, input.songTitles || new Map(), input.say, input.hasVoz);
   const persons = {};
   for (const [k, v] of ctx.persons) {
     persons[k] = { name: v.name, full: v.full, by: v.by, dy: v.dy, tree: v.tree, member: v.member };
@@ -671,8 +678,10 @@ function buildAll(input) {
  * said once), by their moment's place on the timeline, then their time. Each inherits its
  * moment's date, place, clip, picture and aparte; its end is cut to the clip's length, and one
  * that starts after the clip's end is hidden. song: a song's { id, title } while it is there.
+ * audio: its own audio file (voces/<id>.m4a) when hasVoz(id) says it is there; else the page
+ * plays the clip's stretch.
  */
-function buildDichos(list, memories, ctx, songTitles, say) {
+function buildDichos(list, memories, ctx, songTitles, say, hasVoz) {
   const at = new Map();
   memories.forEach((m, i) => { if (m.kind === 'video') at.set(m.id, i); });
   const out = [];
@@ -688,6 +697,7 @@ function buildDichos(list, memories, ctx, songTitles, say) {
     };
     if (m.aparte) v.aparte = m.aparte;
     if (d.song && songTitles.has(d.song)) v.song = { id: d.song, title: songTitles.get(d.song) };
+    if (hasVoz && hasVoz(d.id)) v.audio = '/api/family/recuerdos/voz/' + d.id + '.m4a';
     out.push({ v, i });
   }
   return out.sort((a, b) => a.i - b.i || a.v.t0 - b.v.t0).map(x => x.v);
@@ -1159,6 +1169,7 @@ function create(deps) {
   const dichoAllowed = DICHO.limiter(now, 40, 60 * 1000);   // searches a person may make a minute
   const clipsDir = path.join(dataDir, '_recuerdos', 'clips');
   const postersDir = path.join(dataDir, '_recuerdos', 'posters');
+  const vocesDir = path.join(dataDir, '_recuerdos', 'voces');
   const albumsDir = path.join(dataDir, '_albumes', 'albums');
   const coversDir = path.join(dataDir, '_albumes', 'covers');
   const songsDir = path.join(dataDir, '_cancionero', 'songs');
@@ -1177,6 +1188,13 @@ function create(deps) {
     const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[a.cover.type];
     return ext && isFile(path.join(coversDir, a.cover.id + '.' + ext)) ? '/api/family/albumes/covers/' + a.cover.id : null;
   }
+  /** Which dichos have their own audio: one look at the folder a request (the names only). */
+  function vocesHas() {
+    let names = [];
+    try { names = fs.readdirSync(vocesDir); } catch { return () => false; }
+    const have = new Set(names.filter(f => VOZ.test(f)));
+    return (id) => have.has(id + '.m4a');
+  }
   function context() { return peopleContext(deps.roster(), person, tapes.say, names.get()); }
   // all: every store whether its app is on or not (for Actividad's titles)
   function build(all) {
@@ -1191,6 +1209,7 @@ function create(deps) {
       hasPoster: (name) => isFile(path.join(postersDir, name)),
       hasCover: coverOf,
       dichos: dichos.get(),
+      hasVoz: vocesHas(),
       lugares: lugares.get(),
       songTitles: new Map(sl.map(x => [x.id, x.title]))
     });
@@ -1598,6 +1617,11 @@ function create(deps) {
       if (!CLIP.test(name || '')) return send(res, 404, { error: 'not found' });
       return serveFile(req, res, path.join(clipsDir, name), TYPES.mp4, send);
     }
+    // a dicho's own audio (AAC in MP4): as the clips, from its folder only, byte ranges for iOS
+    if (n === 2 && a === 'voz') {
+      if (!VOZ.test(name || '')) return send(res, 404, { error: 'not found' });
+      return serveFile(req, res, path.join(vocesDir, name), TYPES.m4a, send);
+    }
     if (n === 2 && a === 'poster') {
       if (!POSTER.test(name || '')) return send(res, 404, { error: 'not found' });
       return serveFile(req, res, path.join(postersDir, name), TYPES.jpg, send);
@@ -1891,4 +1915,4 @@ function create(deps) {
   return { handle, today, memories, titles, personName };
 }
 
-module.exports = { create, buildMemories, buildAll, buildDichos, normalizeDichos, checkDicho, normalizeLugares, normalizeColecciones, lookupSpots, checkSpot, spotId, cleanBlock, checkTape, checkDate, checkPerson, checkNames, checkDisplayName, peopleContext, googleLink, titleLead, serveFile, TZ, LIMITS, CLIP, POSTER, DICHO_KINDS };
+module.exports = { create, buildMemories, buildAll, buildDichos, normalizeDichos, checkDicho, normalizeLugares, normalizeColecciones, lookupSpots, checkSpot, spotId, cleanBlock, checkTape, checkDate, checkPerson, checkNames, checkDisplayName, peopleContext, googleLink, titleLead, serveFile, TZ, LIMITS, CLIP, POSTER, VOZ, DICHO_KINDS };

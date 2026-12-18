@@ -85,7 +85,7 @@ test('normalizeDichos: a good file as it is; a bad entry left out with its reaso
     'dicho 4 (c): t0 is not seconds in the clip; left out',
     'dicho 5 (d): t1 is not after t0; left out',
     'dicho 6 (e): longer than 30 minutes; left out',
-    'dicho 7 (f): kind is brindis, discurso, dicho, poema, cancion; left out',
+    'dicho 7 (f): kind is brindis, discurso, dicho, poema, cancion, voz; left out',
     'dicho 8 (g): no title; left out',
     'dicho 9 (h): t0 is not seconds in the clip; left out',
     'dicho 10 (i): who is a list; left out',
@@ -115,7 +115,7 @@ test('normalizeDichos: a good file as it is; a bad entry left out with its reaso
 });
 
 test('the engine: the kinds, and the filters by kind and person', () => {
-  expect(Object.keys(E.DICHO_KINDS)).toEqual(['brindis', 'discurso', 'dicho', 'poema', 'cancion']);
+  expect(Object.keys(E.DICHO_KINDS)).toEqual(['brindis', 'discurso', 'dicho', 'poema', 'cancion', 'voz']);
   const list = [
     { kind: 'brindis', who: [{ key: 't:I1', name: 'Ana' }, { name: 'Tío Lucho' }] },
     { kind: 'dicho', who: [{ name: 'Tío Lucho' }] },
@@ -218,7 +218,7 @@ test.describe('the server', () => {
       [{ seg: 'cinta-09-01' }, 'no such moment'],
       [{ t0: 290, t1: 320 }, 'the stretch is not inside the moment\'s clip (0:00 – 5:00)'],
       [{ t1: 100 }, 't1 is not after t0'],
-      [{ kind: 'chiste' }, 'kind is brindis, discurso, dicho, poema, cancion'],
+      [{ kind: 'chiste' }, 'kind is brindis, discurso, dicho, poema, cancion, voz'],
       [{ title: 'x'.repeat(81) }, 'the title is at most 80 characters'],
       [{ title: '' }, 'no title'],
       [{ text: 'y'.repeat(1501) }, 'the words are at most 1500 characters'],

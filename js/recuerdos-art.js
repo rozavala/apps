@@ -62,7 +62,10 @@
     shuffle: ico('<path d="M3 7h3.5c4.5 0 6.5 10 11 10H21"/><path d="M3 17h3.5c1.8 0 3-1.5 4-3.3M13.5 10.3c1-1.8 2.2-3.3 4-3.3H21"/><path d="M18.5 4.5L21 7l-2.5 2.5M18.5 14.5L21 17l-2.5 2.5"/>'),
     full: ico('<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
     shelf: ico('<path d="M4 4v16M9 4v16M14 5l4 15"/><path d="M3 20h18"/>'),
-    series: ico('<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M8 9.5v5l4-2.5z"/><path d="M19 8v8M22 9.5v5"/>')
+    series: ico('<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M8 9.5v5l4-2.5z"/><path d="M19 8v8M22 9.5v5"/>'),
+    // "Voces": a microphone (the view, "Su voz") and a speaker ("Escuchar")
+    voice: ico('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0"/><path d="M12 17.5V21M8.5 21h7"/>'),
+    sound: ico('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 010 6M18 6.5a7.5 7.5 0 010 11"/>')
   };
 
   // ---------------------------------------------------------------
