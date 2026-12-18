@@ -149,6 +149,17 @@
    place text is (PUT lugares/places), written as people.json is
    (history/_lugares/). The outlines are the page's (js/recuerdos-geo.js).
 
+   "Colecciones": the memories by theme, from their tags (the page builds
+   the cards: js/recuerdos-colecciones-engine.js). An admin may rename,
+   hide, reorder or pick the cover of a theme in one optional file, read
+   again when it changes (no restart):
+
+     DATA_DIR/_recuerdos/colecciones.json
+       { "v": 1, "temas": { "<tag>": { "name": "…", "hidden": true, "cover": "<memory id>", "order": 1 } } }
+
+   normalizeColecciones(data) checks a file (exported); the list gives
+   colecciones: { temas } as checked (keys: the tags folded).
+
    "¿Dónde se dice…?" (GET dicho?q=): a moment found by what is said in
    it, from the tapes' transcripts (DATA_DIR/_recuerdos/transcripts/<tape
    id>.txt, server only); see vps/family-recuerdos-dicho.js. It answers
@@ -191,7 +202,8 @@ const LIMITS = {
   tapes: 500, segments: 1000, title: 100, collection: 100, place: 80, summary: 3000, label: 60, people: 40, person: 60, tags: 12, tag: 30, seconds: 100 * 3600,
   note: 300, perDay: 30, open: 2000, history: 30, find: 12, names: 5000,
   dichos: 500, dichoTitle: 80, dichoText: 1500, dichoNote: 300, dichoWho: 20, dichoSpan: 1800,
-  spots: 1000, places: 2000, spotName: 60, placeText: 100, placeSpots: 20
+  spots: 1000, places: 2000, spotName: 60, placeText: 100, placeSpots: 20,
+  temas: 500, temaName: 40
 };
 const TYPES = { mp4: 'video/mp4', jpg: 'image/jpeg' };
 
@@ -963,6 +975,80 @@ function lugaresStore(dataDir, say) {
 }
 
 // ---------------------------------------------------------------
+// "Colecciones": DATA_DIR/_recuerdos/colecciones.json (an admin's touches to the themes)
+// ---------------------------------------------------------------
+/**
+ * colecciones.json, checked (exported: check a file before loading it by hand):
+ *   normalizeColecciones(data) -> { v: 1, temas: { <folded tag>: { name?, hidden?, cover?, order? } }, problems: [text] }
+ * Never throws. A theme's key is the tag as the page folds it (lower case, no accents, spaces
+ * tidied: "Cumpleaños" is "cumpleanos"); two keys that fold the same keep the first. name: text,
+ * cleaned, 1-40 characters (longer: cut); hidden: true to leave the theme out (anything else is
+ * not hidden); cover: a memory's id ('v-<segment id>', 'a-<album id>', 'r-<recording id>'; used
+ * when that memory is in the theme); order: a whole number -999..999 (themes with one come first,
+ * smaller first). A bad field is left out with its reason; a theme left with nothing is left out;
+ * at most LIMITS.temas. `temas` has no prototype.
+ */
+function normalizeColecciones(d) {
+  const temas = Object.create(null), problems = [];
+  const out = () => ({ v: 1, temas, problems });
+  if (!isPlainObject(d)) { problems.push('not a JSON object'); return out(); }
+  if (d.v !== undefined && d.v !== 1) { problems.push('format v' + cleanText(d.v, 10) + ' is not read (v 1 is)'); return out(); }
+  if (d.temas === undefined) return out();
+  if (!isPlainObject(d.temas)) { problems.push('temas is not an object; nothing read'); return out(); }
+  let n = 0;
+  for (const [k, v] of Object.entries(d.temas)) {
+    const key = R.fold(cleanText(k, 200)), where = 'tema "' + cleanText(k, 40) + '"';
+    if (!key || key.length > LIMITS.tag) { problems.push(where + ': empty or longer than ' + LIMITS.tag + ' characters; left out'); continue; }
+    if (Object.prototype.hasOwnProperty.call(temas, key)) { problems.push(where + ': already there (the same tag once folded); left out'); continue; }
+    if (n >= LIMITS.temas) { problems.push('more than ' + LIMITS.temas + ' temas; the rest left out'); break; }
+    if (!isPlainObject(v)) { problems.push(where + ': not an object; left out'); continue; }
+    const t = {};
+    if (v.name !== undefined && v.name !== null) {
+      const name = str(v.name) ? cleanText(v.name, 1000) : '';
+      if (!name) problems.push(where + ': name is not text (or empty); ignored');
+      else {
+        if (name.length > LIMITS.temaName) problems.push(where + ': its name is cut at ' + LIMITS.temaName + ' characters');
+        t.name = name.slice(0, LIMITS.temaName).trim();
+      }
+    }
+    if (v.hidden !== undefined && v.hidden !== null) {
+      if (v.hidden === true) t.hidden = true;
+      else if (v.hidden !== false) problems.push(where + ': hidden is true or false; ignored');
+    }
+    if (v.cover !== undefined && v.cover !== null) {
+      if (str(v.cover) && R.MEMORY_ID.test(v.cover)) t.cover = v.cover;
+      else problems.push(where + ': cover is not a memory id (v-<segment id>, a-<album id>, r-<recording id>); ignored');
+    }
+    if (v.order !== undefined && v.order !== null) {
+      if (typeof v.order === 'number' && Number.isInteger(v.order) && Math.abs(v.order) <= 999) t.order = v.order;
+      else problems.push(where + ': order is a whole number from -999 to 999; ignored');
+    }
+    if (!Object.keys(t).length) { problems.push(where + ': nothing to use; left out'); continue; }
+    temas[key] = t;
+    n++;
+  }
+  return out();
+}
+/** colecciones.json: get() the checked file (read again when it changes; none: no touches). */
+function coleccionesStore(dataDir, say) {
+  const file = path.join(dataDir, '_recuerdos', 'colecciones.json');
+  let cache = null;   // { mtimeMs, size, col }
+  const none = () => ({ v: 1, temas: Object.create(null), problems: [] });
+  function get() {
+    let st;
+    try { st = fs.statSync(file); } catch { cache = null; return none(); }
+    if (!cache || cache.mtimeMs !== st.mtimeMs || cache.size !== st.size) {
+      const d = readJson(file);
+      const r = d === null ? Object.assign(none(), { problems: ['not readable JSON'] }) : normalizeColecciones(d);
+      for (const p of r.problems) say('colecciones.json: ' + p);
+      cache = { mtimeMs: st.mtimeMs, size: st.size, col: r };
+    }
+    return cache.col;
+  }
+  return { get, file };
+}
+
+// ---------------------------------------------------------------
 // Suggestions: one small file each, open or archived
 // ---------------------------------------------------------------
 /** A suggestion file, checked: { v, id, memory, kind, payload, by, at, status, doneBy?, doneAt? } or null. */
@@ -1068,6 +1154,7 @@ function create(deps) {
   const names = namesStore(dataDir, tapes.say);
   const dichos = dichosStore(dataDir, tapes.say);
   const lugares = lugaresStore(dataDir, tapes.say);
+  const colecciones = coleccionesStore(dataDir, tapes.say);
   const transcripts = DICHO.store(dataDir, tapes.say);
   const dichoAllowed = DICHO.limiter(now, 40, 60 * 1000);   // searches a person may make a minute
   const clipsDir = path.join(dataDir, '_recuerdos', 'clips');
@@ -1495,6 +1582,7 @@ function create(deps) {
       const out = {
         memories: b.memories, persons: b.persons, aparte: groupCounts(b.memories), dichos: b.dichos,
         lugares: lugaresView(me.isAdmin),
+        colecciones: { temas: Object.fromEntries(Object.entries(colecciones.get().temas)) },
         sources: { tapes: tapes.all().length, albumes: !!deps.enabled('albumes'), cancionero: !!deps.enabled('cancionero'), arbol: !!deps.enabled('arbol') }
       };
       out.sources.dicho = transcripts.count(tapes.all().map(t => t.id));   // tapes searchable by what is said
@@ -1803,4 +1891,4 @@ function create(deps) {
   return { handle, today, memories, titles, personName };
 }
 
-module.exports = { create, buildMemories, buildAll, buildDichos, normalizeDichos, checkDicho, normalizeLugares, lookupSpots, checkSpot, spotId, cleanBlock, checkTape, checkDate, checkPerson, checkNames, checkDisplayName, peopleContext, googleLink, titleLead, serveFile, TZ, LIMITS, CLIP, POSTER, DICHO_KINDS };
+module.exports = { create, buildMemories, buildAll, buildDichos, normalizeDichos, checkDicho, normalizeLugares, normalizeColecciones, lookupSpots, checkSpot, spotId, cleanBlock, checkTape, checkDate, checkPerson, checkNames, checkDisplayName, peopleContext, googleLink, titleLead, serveFile, TZ, LIMITS, CLIP, POSTER, DICHO_KINDS };

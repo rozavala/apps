@@ -74,6 +74,19 @@
        en la línea de tiempo" (?sitio=<id>); decades and a person
        (&desde=&hasta=&persona=); the same spots as a list under the map.
        Admins: "Lugares sin ubicar" and a spot's name, coordinates, texts;
+     - "Colecciones" (?colecciones=1, from "Colecciones (N)" at the top):
+       a card a theme (a tag with at least 3 memories shown: cover, name,
+       a small drawing, "22 recuerdos · 1988–2007"); a card opens the
+       timeline of its tag (?tema=) under the collection's header. An
+       admin's names, hidden themes, order and covers come from the server
+       (colecciones.json); js/recuerdos-colecciones-engine.js builds them;
+     - "Ver seguido": a set of memories one after another in a
+       full-window player (a title card before each clip, the clip, the
+       next; play / pause, ← →, "3 de 22", "Al azar", "Pantalla
+       completa", Esc), from a collection, a year's header, a person's
+       page, any filtered timeline and a spot of the map; the address
+       keeps it (&seguido=1, &anio=, &azar=); where it was left is kept
+       in the tab;
      - "¿Nos ayudas?" on a sheet: anyone signed in may say who a name
        nobody has confirmed is (searching the tree and the family, or
        typing it), who else was in an album, or leave a short note
@@ -92,7 +105,7 @@
 
   var root = document.getElementById('rc-root');
   if (!root) return;
-  var E = window.RecuerdosEngine, A = window.RecuerdosArt, AF = window.AlbumesForm, M = window.RecuerdosMapa;
+  var E = window.RecuerdosEngine, A = window.RecuerdosArt, AF = window.AlbumesForm, M = window.RecuerdosMapa, C = window.RecuerdosColecciones;
   var BASE = '/api/family/recuerdos';
   var ALBUMS = '/api/family/albumes';
   var NEW_ALBUM = 'nuevo-album';   // the add sheet's # (not a memory id)
@@ -123,7 +136,9 @@
     // framing was left, the open spot's sheet, the outlines (js/recuerdos-geo.js, loaded by the view)
     // and an admin's "Lugares sin ubicar"
     spots: [], spById: {}, places: null,
-    mf: { frame: 'chile', from: null, to: null, person: '' }, mv: {}, msheet: null, geo: null, madm: null, mmsg: null
+    mf: { frame: 'chile', from: null, to: null, person: '' }, mv: {}, msheet: null, geo: null, madm: null, mmsg: null,
+    // "Colecciones": an admin's touches to the themes (colecciones.json, as the server checked them)
+    col: { temas: {} }
   };
 
   // ---------------------------------------------------------------
@@ -304,7 +319,8 @@
     var list = filtered(), n = list.length, all = base.length, more = spokenOnly(list).length;
     h += '<div class="rc-countrow"><p class="rc-count" id="rc-count" role="status">' + esc((n === all ? plural(all, T('recuerdo', 'memory'), T('recuerdos', 'memories')) : T(n + ' de ' + all + ' recuerdos', n + ' of ' + all + ' memories')) +
       (more ? T(' · ' + more + ' más por lo que se dice', ' · ' + more + ' more by what is said') : '')) + '</p>' +
-      (active() ? '<button type="button" class="fam-btn small ghost" data-act="clear">' + A.icon.clear + '<span>' + esc(T('Quitar filtros', 'Clear filters')) + '</span></button>' : '') + '</div>';
+      '<span class="rc-countbtns">' + segCountBtn(list) +
+      (active() ? '<button type="button" class="fam-btn small ghost" data-act="clear">' + A.icon.clear + '<span>' + esc(T('Quitar filtros', 'Clear filters')) + '</span></button>' : '') + '</span></div>';
     return h;
   }
 
@@ -341,7 +357,7 @@
       var n = d.years.reduce(function (s, y) { return s + y.items.length; }, 0);
       h += '<section class="rc-decade" id="rc-d-' + d.decade + '" aria-labelledby="rc-dh-' + d.decade + '"><h2 class="rc-dh" id="rc-dh-' + d.decade + '"><span>' + esc(decadeName(d.decade)) + '</span><small>' + esc(plural(n, T('recuerdo', 'memory'), T('recuerdos', 'memories'))) + '</small></h2>';
       d.years.forEach(function (y) {
-        h += '<section class="rc-year" id="rc-y-' + y.y + '" aria-labelledby="rc-yh-' + y.y + '"><h3 class="rc-yh" id="rc-yh-' + y.y + '">' + y.y + '</h3>' +
+        h += '<section class="rc-year" id="rc-y-' + y.y + '" aria-labelledby="rc-yh-' + y.y + '"><div class="rc-yrow"><h3 class="rc-yh" id="rc-yh-' + y.y + '">' + y.y + '</h3>' + segYearBtn(y) + '</div>' +
           '<ul class="rc-list">' + y.items.map(card).join('') + '</ul></section>';
       });
       h += '</section>';
@@ -449,7 +465,7 @@
       '<p>' + esc(T('Los videos de la familia, los álbumes de fotos y las grabaciones, en una sola línea del tiempo: de lo más nuevo a lo más antiguo.', 'The family\'s home videos, photo albums and recordings on one timeline, newest first.')) + '</p>' +
       '<p class="rc-small" id="rc-icount"' + (counts ? '' : ' hidden') + '>' + esc(counts) + '</p>' +
       (S.sources.albumes && AF ? '<p class="rc-add"><a class="rc-plain rc-aladd" href="#' + NEW_ALBUM + '" data-act="aladd">' + A.icon.plus + '<span>' + esc(T('Agregar un álbum', 'Add an album')) + '</span></a></p>' : '') +
-      dichosEntry() + mapaEntry() + adminEntry() + '</div></section>';
+      coleccionesEntry() + dichosEntry() + mapaEntry() + adminEntry() + '</div></section>';
   }
   function initials(name) {
     var w = String(name || '?').trim().split(/\s+/).filter(function (x) { return /^[\p{L}]/u.test(x); });
@@ -473,7 +489,7 @@
       (showFull ? '<p class="rc-full">' + esc(p.full) + '</p>' : '') +
       (y ? '<p class="rc-years">' + esc(y) + '</p>' : '') +
       '<p class="rc-small">' + esc(n ? plural(n, T('recuerdo', 'memory'), T('recuerdos', 'memories')) : T('Todavía sin recuerdos', 'No memories yet')) + '</p>' +
-      firstHtml(p) +
+      firstHtml(p) + segHeroBtn() +
       (tree ? '<p class="rc-add">' + tree + '</p>' : '') + renameHtml(key, p) + adminEntry() + '</div></section>';
   }
   // "Primera vez en cinta": the earliest dated tape moment they are in (the server finds it)
@@ -541,7 +557,9 @@
     if (S.view === 'queue') return top() + queueHtml();
     if (S.view === 'dichos') return top() + dichosPage();
     if (S.view === 'mapa') return top() + mapaPage();
-    var h = top() + (personPage() ? personHero() + personCumples() + personDichos() : intro());
+    if (S.view === 'colecciones') return top() + coleccionesPage();
+    var col = colNow();
+    var h = top() + (personPage() ? personHero() + personCumples() + personDichos() : col ? colHero(col) : intro());
     if (!S.list.length) {
       return h + '<section class="fam-sec"><h2 class="fam-h2">' + esc(T('Todavía no hay recuerdos', 'No memories yet')) + '</h2><p class="fam-empty">' +
         esc(T('Aquí van a aparecer los videos de la familia (cuando estén cargados), los álbumes de fotos que agreguen (arriba: «Agregar un álbum») y las grabaciones con fecha de Canciones y poemas.', 'The family\'s videos (once they are loaded), the photo albums you add (above: "Add an album") and the dated recordings of Songs & poems will show here.')) + '</p></section>' + albumAdmin();
@@ -560,7 +578,7 @@
     var p = isPersonKey(S.f.person) ? S.persons[S.f.person] : null;
     document.title = p ? p.name + ' · ' + T('Recuerdos', 'Memories') : S.view === 'queue' ? T('Sugerencias · Recuerdos', 'Suggestions · Memories')
       : S.view === 'dichos' ? T('Dichos y brindis · Recuerdos', 'Toasts and sayings · Memories')
-      : S.view === 'mapa' ? T('Mapa · Recuerdos', 'Map · Memories') : T('Recuerdos · Familia', 'Memories · Family');
+      : S.view === 'mapa' ? T('Mapa · Recuerdos', 'Map · Memories') : S.view === 'colecciones' ? T('Colecciones · Recuerdos', 'Collections · Memories') : T('Recuerdos · Familia', 'Memories · Family');
     if (S.err) {
       root.innerHTML = (S.me ? top() : '') + '<section class="fam-hello"><h1>' + esc(T('No se pudo cargar', 'It could not be loaded')) + '</h1><p>' +
         esc(T('Revisa la conexión y recarga la página.', 'Check the connection and reload the page.')) + '</p><button class="fam-btn" type="button" data-act="reload">' + esc(T('Recargar', 'Reload')) + '</button></section>';
@@ -578,6 +596,14 @@
   function update(focusSel) {
     if (S.view === 'dichos') { updateDichos(focusSel); return; }
     if (S.view === 'mapa') { updateMapa(focusSel); return; }
+    if (S.view === 'colecciones') {
+      // the cards again (the switch changes them); the focus stays where it was
+      var fid = document.activeElement && document.activeElement.id;
+      renderAll(); writeAddress();
+      var ce = focusSel ? root.querySelector(focusSel) : fid ? document.getElementById(fid) : null;
+      if (ce) ce.focus();
+      return;
+    }
     var f = document.getElementById('rc-filters'), it = document.getElementById('rc-items');
     syncDicho();
     if (f) f.innerHTML = filtersHtml();
@@ -587,10 +613,12 @@
     writeAddress();
     if (focusSel) { var el = root.querySelector(focusSel); if (el) el.focus(); }
   }
-  function queryString() {
+  function queryString() { return withParams(viewQuery(), segParams()); }
+  function viewQuery() {
     if (S.view === 'queue') return '?sugerencias=1';
     if (S.view === 'dichos') return '?dichos=1' + (S.df.kind ? '&clase=' + encodeURIComponent(S.df.kind) : '') + (S.df.who ? '&quien=' + encodeURIComponent(S.df.who) : '');
     if (S.view === 'mapa') return mapaQuery();
+    if (S.view === 'colecciones') return '?colecciones=1';
     return E.writeQuery(S.f);
   }
   function writeAddress() {
@@ -942,6 +970,431 @@
     }
     startDform(m, d);
     rerenderDichos('#rc-df-title');
+  }
+
+  // ---------------------------------------------------------------
+  // "Colecciones": the memories by theme (their tags), a card each with a cover, how many and
+  // the years (js/recuerdos-colecciones-engine.js builds them; an admin's touches come from
+  // colecciones.json). A card opens the timeline filtered by that tag (?tema=), with the
+  // collection's own header and "Ver seguido".
+  // ---------------------------------------------------------------
+  function colls() { return C ? C.collections(shownList(), S.col, { min: 3, lang: lang() === 'en' ? 'en' : 'es' }) : []; }
+  function colCount(c) {
+    var span = C.yearSpan(c);
+    return plural(c.n, T('recuerdo', 'memory'), T('recuerdos', 'memories')) + (span ? ' · ' + span : '');
+  }
+  function coleccionesEntry() {
+    if (!C || !S.list) return '';
+    var n = colls().length;
+    if (!n) return '';
+    return '<p class="rc-add"><a class="rc-plain rc-clink" href="recuerdos.html?colecciones=1" data-act="colecciones">' + A.icon.shelf +
+      '<span>' + esc(T('Colecciones', 'Collections') + ' (' + n + ')') + '</span></a></p>';
+  }
+  function goColecciones() {
+    S.view = 'colecciones'; S.f = { q: '', kind: '', person: '', place: '', tag: '', day: '', spot: '' };
+    history.pushState({ rc: 1 }, '', location.pathname + '?colecciones=1');
+    renderAll(); window.scrollTo(0, 0);
+    var h = root.querySelector('h1'); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
+  }
+  function colCard(c) {
+    var m = S.byId[c.cover];
+    return '<li><a class="rc-col" href="recuerdos.html?tema=' + esc(encodeURIComponent(c.tag)) + '" data-act="col" data-tema="' + esc(c.tag) + '">' +
+      '<span class="rc-colpic">' + (m ? picture(m) : '') + '<span class="rc-colico">' + A.tema(c.icon, 26) + '</span></span>' +
+      '<span class="rc-coltxt"><span class="rc-colname">' + esc(c.name) + '</span><span class="rc-colnum">' + colCount(c).split(' · ').map(function (x) { return '<span>' + esc(x) + '</span>'; }).join(' · ') + '</span></span></a></li>';
+  }
+  function coleccionesPage() {
+    var list = colls();
+    var h = '<section class="rc-hero rc-dhero rc-chero">' + A.logo(76) + '<div><p class="rc-small rc-allback"><a class="rc-plain" href="recuerdos.html" data-act="everyone">' + A.icon.back + '<span>' + esc(T('Recuerdos', 'Memories')) + '</span></a></p>' +
+      '<h1>' + esc(T('Colecciones', 'Collections')) + '</h1>' +
+      '<p>' + esc(T('Los recuerdos por tema: los viajes, los veranos, los cumpleaños… Toca uno para verlos en la línea del tiempo o seguidos, uno tras otro.', 'The memories by theme: trips, summers, birthdays… Tap one to see them on the timeline, or one after another.')) + '</p></div></section>';
+    var apart = (S.list || []).some(function (m) { return m.aparte && (m.tags || []).length; }) ? apartHtml() : '';
+    h += apart + '<div id="rc-items">';
+    if (!list.length) h += '<p class="fam-empty rc-none">' + esc(T('Todavía no hay colecciones: aparecen cuando un tema tiene al menos 3 recuerdos.', 'No collections yet: one shows when a theme has at least 3 memories.')) + '</p>';
+    else h += '<p class="rc-count" role="status">' + esc(plural(list.length, T('colección', 'collection'), T('colecciones', 'collections'))) + '</p><ul class="rc-cols">' + list.map(colCard).join('') + '</ul>';
+    return h + '</div>';
+  }
+  /** The collection the timeline shows now: a tag filter (not on a person's page) that is one of the cards. */
+  function colNow() {
+    if (!C || !S.f.tag || personPage() || S.view !== 'list') return null;
+    var k = E.fold(S.f.tag);
+    return colls().filter(function (c) { return c.key === k; })[0] || null;
+  }
+  function colHero(c) {
+    return '<section class="rc-hero rc-colhero"><span class="rc-colbig" aria-hidden="true">' + A.tema(c.icon, 44) + '</span><div>' +
+      '<p class="rc-small rc-allback"><a class="rc-plain" href="recuerdos.html?colecciones=1" data-act="colecciones">' + A.icon.back + '<span>' + esc(T('Colecciones', 'Collections')) + '</span></a></p>' +
+      '<h1>' + esc(c.name) + '</h1><p class="rc-small">' + esc(colCount(c)) + '</p>' +
+      segHeroBtn() + '</div></section>';
+  }
+
+  // ---------------------------------------------------------------
+  // "Ver seguido": a set of memories one after another, for watching together on a TV or a
+  // phone. A full-window player: a short title card before each clip (its date, title and
+  // place; about 3 s, "Saltar" skips it), then the clip, then the next. Play / pause,
+  // previous, next, "3 de 22", "Al azar", "Pantalla completa" where the browser has it, close;
+  // the keys: space, ← →, Esc. Oldest first. Only tape moments with their clip play (albums
+  // and recordings are left out, and how many is said). The address keeps it (&seguido=1, with
+  // &anio= for a year and &azar=<seed> shuffled), and where it was left is kept in this tab
+  // (sessionStorage), so closing and opening it again goes on from there. The first play comes
+  // from the button pressed (no sound before a tap); the screen stays awake while it plays (Wake
+  // Lock, when there is one). Each clip counts in Actividad as a moment opened and played.
+  // ---------------------------------------------------------------
+  var CARD_MS = 3000;
+  var P = null;      // the open player: { q: { src, y, spot, seed }, ids, skipped, i, key, phase, playing, pushed, title, back, timer, lock }
+  var pl = null;     // its <dialog>
+  function sstore() { try { return window.sessionStorage; } catch (e) { return null; } }
+  /** The memories a queue is made of: what the timeline shows (or one year of it), or a spot of the map. */
+  function segList(q) {
+    if (q.src === 'spot') return M && S.spById[q.spot] ? (M.bySpot(mapList())[q.spot] || []) : [];
+    var list = filtered();
+    return q.src === 'year' ? list.filter(function (m) { return m.date && m.date.y === q.y; }) : list;
+  }
+  function nPlayable(list) { return C ? list.filter(C.playable).length : 0; }
+  function segBtn(label, attrs, cls) {
+    return '<button type="button" class="' + (cls || 'fam-btn small rc-segbtn') + '" data-act="seguido"' + (attrs || '') + '>' + A.icon.series + '<span>' + esc(label) + '</span></button>';
+  }
+  // on a person's page and a collection's header: the timeline as it is filtered now
+  function segHeroBtn() { return C && nPlayable(filtered()) ? '<p class="rc-add">' + segBtn(T('Ver seguido', 'Play all')) + '</p>' : ''; }
+  // under the filters, for any other filtered timeline
+  function segCountBtn(list) {
+    if (!C || !active() || personPage() || colNow()) return '';
+    var n = nPlayable(list);
+    return n ? segBtn(n === 1 ? T('Ver este video', 'Watch this video') : T('Ver estos ' + n + ' seguidos', 'Play these ' + n), '', 'fam-btn small ghost rc-segbtn') : '';
+  }
+  function segYearBtn(y) {
+    if (!C || nPlayable(y.items) < 2) return '';
+    return segBtn(T('Ver ' + y.y + ' seguido', 'Play ' + y.y), ' data-src="year" data-y="' + y.y + '"', 'rc-plain rc-yseg');
+  }
+  function segTitle(q) {
+    if (q.src === 'spot') { var sp = S.spById[q.spot]; return sp ? sp.name : T('Un lugar', 'A place'); }
+    var bits = [], c = colNow(), p = isPersonKey(S.f.person) ? S.persons[S.f.person] : null;
+    if (p) bits.push(p.name);
+    if (c) bits.push(c.name); else if (S.f.tag) bits.push(S.f.tag);
+    if (S.f.spot && S.spById[S.f.spot]) bits.push(S.spById[S.f.spot].name);
+    else if (S.f.place) bits.push(S.f.place);
+    var md = E.parseMd(S.f.day);
+    if (md) bits.push(T(md.d + ' de ' + MONTHS[md.m - 1], MONTHS_EN[md.m - 1] + ' ' + md.d));
+    if (String(S.f.q || '').trim()) bits.push('«' + String(S.f.q).trim() + '»');
+    if (q.src === 'year') bits.push(String(q.y));
+    return bits.length ? bits.join(' · ') : T('Recuerdos', 'Memories');
+  }
+  /** The player's part of the address: &seguido=1 (&anio=, &azar=). */
+  function segParams() {
+    if (!P) return '';
+    return 'seguido=1' + (P.q.src === 'year' ? '&anio=' + P.q.y : '') + (P.q.seed ? '&azar=' + P.q.seed : '');
+  }
+  function withParams(qs, extra) { return extra ? (qs ? qs + '&' + extra : '?' + extra) : qs; }
+  /** The player asked for by the address: { on, y, seed }. */
+  function readSeg() {
+    var p = new URLSearchParams(location.search.replace(/^\?/, ''));
+    var y = /^(1[89]|20)\d\d$/.test(p.get('anio') || '') ? +p.get('anio') : null, seed = /^\d{1,10}$/.test(p.get('azar') || '') ? +p.get('azar') : null;
+    return { on: p.get('seguido') === '1', y: y, seed: C && C.okSeed(seed) ? seed : null };
+  }
+  function cur() { return P && S.byId[P.ids[P.i]]; }
+
+  // ---- open and close ----
+  /** Open a queue. gesture: from a button pressed (the first play may have sound; a step in history). */
+  function openSeguido(q, gesture, back) {
+    if (!C) return false;
+    var list = segList(q), qq = C.playQueue(list, q.seed);
+    if (!qq.ids.length) return false;
+    if (P) hidePlayer(true);
+    stopDichos();
+    var key = C.queueKey(qq.ids);
+    P = { q: q, ids: qq.ids, skipped: qq.skipped, key: key, i: C.resumeAt(sstore(), key, qq.ids.length), phase: 'card', playing: false, pushed: !!gesture, title: segTitle(q), back: back || null, timer: null, lock: null };
+    if (gesture) history.pushState({ rc: 1 }, '', location.pathname + queryString() + location.hash);
+    var d = playerEl();
+    d.innerHTML = playerHtml();
+    var v = d.querySelector('.rc-pv');
+    v.addEventListener('play', onPlay);
+    v.addEventListener('pause', onPause);
+    v.addEventListener('ended', onEnded);
+    v.addEventListener('error', onError);
+    v.addEventListener('timeupdate', onTime);
+    if (!d.open) { if (typeof d.showModal === 'function') d.showModal(); else d.setAttribute('open', ''); }
+    document.documentElement.classList.add('rc-noscroll');
+    if (gesture) {
+      // the press lets this <video> play with sound later (a phone remembers it per element)
+      P.mute = 2;   // the play and the pause this makes are not the person's
+      try { v.src = clipOf(cur()); var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); v.pause(); } catch (e) {}
+      P.playing = true;
+    }
+    go(P.i);
+    var b = d.querySelector('[data-pact="toggle"]'); if (b) b.focus({ preventScroll: true });
+    return true;
+  }
+  function clipOf(m) { return m && m.open ? m.open.clip : ''; }
+  /** Close the player (the close button, Esc): Back when its press added a step, else the address loses &seguido. */
+  function closeSeguido() {
+    if (!P) return;
+    if (P.pushed) { history.back(); return; }
+    var p = P;
+    P = null;
+    history.replaceState(history.state, '', location.pathname + queryString() + location.hash);
+    P = p;
+    hidePlayer();
+  }
+  function hidePlayer(quiet) {
+    if (!P) return;
+    var p = P;
+    clearTimeout(p.timer);
+    P = null;
+    lockOff(p);
+    if (pl) {
+      var v = pl.querySelector('.rc-pv');
+      if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} }
+      if (document.fullscreenElement === pl && document.exitFullscreen) { try { document.exitFullscreen().catch(function () {}); } catch (e) {} }
+      if (pl.open) { if (typeof pl.close === 'function') pl.close(); else pl.removeAttribute('open'); }
+      pl.innerHTML = '';
+    }
+    if (!S.open && !S.msheet) document.documentElement.classList.remove('rc-noscroll');
+    if (quiet) return;
+    var back = p.back && p.back.isConnected ? p.back : root.querySelector('.rc-segbtn');
+    if (back) back.focus({ preventScroll: true });
+  }
+  /** The address asks for the player (a link kept, or Forward): open it, waiting for a tap to play. */
+  function seguidoFromAddress() {
+    var w = readSeg();
+    if (!w.on) { if (P) hidePlayer(); return; }
+    if (P || !S.list || !C) return;
+    var q = null, sm = /^#sitio-([a-z0-9-]{1,40})$/.exec(location.hash);
+    if (S.view === 'mapa' && sm && S.spById[sm[1]]) q = { src: 'spot', spot: sm[1], seed: w.seed };
+    else if (S.view === 'list') q = w.y ? { src: 'year', y: w.y, seed: w.seed } : { src: 'list', seed: w.seed };
+    if (!q || !openSeguido(q, false)) {
+      // nothing to play there: the address without it
+      var p = new URLSearchParams(location.search.replace(/^\?/, ''));
+      ['seguido', 'anio', 'azar'].forEach(function (k) { p.delete(k); });
+      var s = p.toString();
+      history.replaceState(history.state, '', location.pathname + (s ? '?' + s : '') + location.hash);
+    }
+  }
+
+  // ---- the overlay ----
+  function playerEl() {
+    if (pl) return pl;
+    pl = document.createElement('dialog');
+    pl.className = 'rc-play';
+    pl.id = 'rc-play';
+    pl.setAttribute('aria-labelledby', 'rc-ptitle');
+    document.body.appendChild(pl);
+    pl.addEventListener('cancel', function (ev) { ev.preventDefault(); closeSeguido(); });
+    pl.addEventListener('click', playerClick);
+    pl.addEventListener('keydown', playerKey);
+    return pl;
+  }
+  function pbtn(act, icon, label, cls) {
+    return '<button type="button" class="rc-pbtn' + (cls ? ' ' + cls : '') + '" data-pact="' + act + '" aria-label="' + esc(label) + '" title="' + esc(label) + '">' + icon + '</button>';
+  }
+  function canFull() { return !!(document.fullscreenEnabled && pl && pl.requestFullscreen); }
+  function playerHtml() {
+    return '<div class="rc-ptop"><div class="rc-phead"><p class="rc-pkind">' + A.icon.series + '<span>' + esc(T('Ver seguido', 'Play all')) + '</span></p>' +
+      '<h2 class="rc-ptitle" id="rc-ptitle">' + esc(P.title) + '</h2></div>' +
+      '<div class="rc-ptools">' +
+      '<button type="button" class="rc-pchip" data-pact="shuffle" aria-pressed="' + (!!P.q.seed) + '">' + A.icon.shuffle + '<span>' + esc(T('Al azar', 'Shuffle')) + '</span></button>' +
+      (canFull() ? pbtn('full', A.icon.full, T('Pantalla completa', 'Full screen')) : '') +
+      pbtn('close', A.icon.close, T('Cerrar', 'Close')) + '</div></div>' +
+      '<div class="rc-pstage"><video class="rc-pv" playsinline preload="metadata"></video>' +
+      '<div class="rc-pcard" id="rc-pcard" aria-live="polite"></div></div>' +
+      '<div class="rc-pbot"><div class="rc-pclip" aria-hidden="true"><span id="rc-pclipbar"></span></div>' +
+      '<div class="rc-pctl"><p class="rc-pnum" id="rc-pnum" role="status"></p><div class="rc-pbtns">' +
+      pbtn('prev', A.icon.skipprev, T('Anterior', 'Previous')) +
+      pbtn('toggle', A.icon.play, T('Reproducir', 'Play'), 'big') +
+      pbtn('next', A.icon.skipnext, T('Siguiente', 'Next')) + '</div><span class="rc-pspace"></span></div>' +
+      '<div class="rc-pline" aria-hidden="true"><span id="rc-pbar"></span></div></div>' +
+      '<video class="rc-pnext" preload="metadata" muted playsinline aria-hidden="true" tabindex="-1"></video>';
+  }
+  function cardHtml() {
+    if (P.phase === 'done') {
+      return '<div class="rc-pcbox"><p class="rc-pcdate">' + esc(T('Eso es todo', 'That is all')) + '</p>' +
+        '<p class="rc-pctitle">' + esc(plural(P.ids.length, T('video', 'video'), T('videos', 'videos'))) + '</p>' +
+        '<div class="rc-pcacts"><button type="button" class="fam-btn" data-pact="again">' + A.icon.play + '<span>' + esc(T('Ver otra vez', 'Watch again')) + '</span></button>' +
+        '<button type="button" class="fam-btn ghost" data-pact="close">' + esc(T('Cerrar', 'Close')) + '</button></div></div>';
+    }
+    var m = cur();
+    if (!m) return '';
+    var h = '<div class="rc-pcbox"><p class="rc-pcdate">' + esc(dateText(m.date)) + '</p><p class="rc-pctitle">' + esc(m.title) + '</p>' +
+      (m.place ? '<p class="rc-pcplace">' + A.icon.pin + '<span>' + esc(m.place) + '</span></p>' : '');
+    if (P.i === 0 && P.skipped) h += '<p class="rc-pcskip">' + esc(P.skipped === 1 ? T('1 recuerdo sin video no se incluye.', '1 memory without a video is left out.') : T(P.skipped + ' recuerdos sin video no se incluyen.', P.skipped + ' memories without a video are left out.')) + '</p>';
+    h += '<div class="rc-pcacts">' + (P.playing
+      ? '<button type="button" class="fam-btn ghost rc-pskip" data-pact="skip"><span>' + esc(T('Saltar', 'Skip')) + '</span>' + A.icon.next + '</button>'
+      : '<button type="button" class="fam-btn rc-pstart" data-pact="toggle">' + A.icon.play + '<span>' + esc(P.i > 0 ? T('Seguir', 'Go on') : T('Empezar', 'Start')) + '</span></button>') + '</div>';
+    return h + '</div>';
+  }
+  function paint() {
+    if (!P || !pl) return;
+    var card = pl.querySelector('#rc-pcard');
+    if (card) {
+      card.hidden = P.phase === 'clip';
+      if (P.phase !== 'clip') card.innerHTML = cardHtml();
+    }
+    var num = pl.querySelector('#rc-pnum');
+    if (num) num.textContent = P.phase === 'done' ? T('Fin', 'The end') : T((P.i + 1) + ' de ' + P.ids.length, (P.i + 1) + ' of ' + P.ids.length);
+    var bar = pl.querySelector('#rc-pbar');
+    if (bar) bar.style.width = (P.phase === 'done' ? 100 : Math.round((P.i + 1) / P.ids.length * 1000) / 10) + '%';
+    var t = pl.querySelector('.rc-pbtns [data-pact="toggle"]');
+    if (t) {
+      var lbl = P.playing ? T('Pausa', 'Pause') : T('Reproducir', 'Play');
+      t.innerHTML = P.playing ? A.icon.pause : A.icon.play;
+      t.setAttribute('aria-label', lbl); t.title = lbl;
+      t.disabled = P.phase === 'done';
+    }
+    var pv = pl.querySelector('[data-pact="prev"]'), nx = pl.querySelector('[data-pact="next"]');
+    if (pv) pv.disabled = P.phase !== 'done' && P.i === 0;
+    if (nx) nx.disabled = P.phase === 'done';
+    var sh = pl.querySelector('[data-pact="shuffle"]');
+    if (sh) sh.setAttribute('aria-pressed', String(!!P.q.seed));
+    pl.classList.toggle('playing', !!P.playing);
+  }
+
+  // ---- playing ----
+  /** Item i: its title card (the clip waits under it; the next clip's length is asked for). */
+  function go(i) {
+    if (!P) return;
+    clearTimeout(P.timer);
+    P.i = Math.max(0, Math.min(P.ids.length - 1, i));
+    P.phase = 'card';
+    C.resumeSave(sstore(), P.key, P.i);
+    var m = cur(), v = pl.querySelector('.rc-pv');
+    var src = clipOf(m);
+    if (v.getAttribute('src') !== src) { try { v.pause(); } catch (e) {} v.setAttribute('src', src); if (localUrl(m.cover)) v.setAttribute('poster', m.cover); else v.removeAttribute('poster'); }
+    else { try { v.pause(); v.currentTime = 0; } catch (e) {} }
+    var nb = pl.querySelector('#rc-pclipbar'); if (nb) nb.style.width = '0%';
+    var nxt = pl.querySelector('.rc-pnext'), nm = S.byId[P.ids[P.i + 1]];
+    if (nxt) { if (nm) { if (nxt.getAttribute('src') !== clipOf(nm)) nxt.setAttribute('src', clipOf(nm)); } else nxt.removeAttribute('src'); }
+    paint();
+    if (P.playing) { P.timer = setTimeout(function () { if (P && P.phase === 'card' && P.playing) clipNow(); }, CARD_MS); lockOn(); }
+  }
+  function clipNow() {
+    if (!P) return;
+    clearTimeout(P.timer);
+    P.phase = 'clip';
+    P.playing = true;
+    P.mute = 0;
+    paint();
+    var v = pl.querySelector('.rc-pv');
+    try {
+      var pr = v.play();
+      if (pr && pr.catch) pr.catch(function () { if (P && P.phase === 'clip' && v.paused) { P.playing = false; P.phase = 'card'; paint(); } });
+    } catch (e) {}
+    lockOn();
+  }
+  function toggle() {
+    if (!P) return;
+    if (P.phase === 'done') return;
+    var v = pl.querySelector('.rc-pv');
+    if (P.phase === 'card') {
+      if (P.playing) { clearTimeout(P.timer); P.playing = false; paint(); lockOff(P); }
+      else clipNow();   // the tap plays now (with sound)
+      return;
+    }
+    if (v.paused) { P.playing = true; try { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {} lockOn(); }
+    else { P.playing = false; v.pause(); lockOff(P); }
+    paint();
+  }
+  function step(d) {
+    if (!P) return;
+    if (P.phase === 'done') { if (d < 0) go(P.ids.length - 1); return; }
+    var j = P.i + d;
+    if (j < 0) j = 0;
+    if (j >= P.ids.length) { finish(); return; }
+    go(j);
+  }
+  function finish() {
+    if (!P) return;
+    clearTimeout(P.timer);
+    var v = pl.querySelector('.rc-pv');
+    try { v.pause(); } catch (e) {}
+    P.phase = 'done'; P.playing = false;
+    C.resumeClear(sstore(), P.key);
+    lockOff(P);
+    paint();
+    var a = pl.querySelector('[data-pact="again"]'); if (a) a.focus({ preventScroll: true });
+  }
+  function onPlay() {
+    if (!P) return;
+    if (P.mute) { P.mute--; return; }
+    var m = cur();
+    if (P.phase !== 'clip') { P.phase = 'clip'; clearTimeout(P.timer); }
+    P.playing = true;
+    paint();
+    // Actividad: as a moment opened and played on its sheet (the same one twice within a minute is one)
+    if (m) { seen('memory', m.id); seen('play', m.id); }
+    lockOn();
+  }
+  function onPause() {
+    var v = pl && pl.querySelector('.rc-pv');
+    if (!P) return;
+    if (P.mute) { P.mute--; return; }
+    if (P.phase !== 'clip' || (v && v.ended)) return;
+    P.playing = false; paint(); lockOff(P);
+  }
+  function onEnded() { if (P && P.phase === 'clip') { P.playing = true; step(1); } }
+  function onError() { if (P && P.phase === 'clip' && P.playing) step(1); }
+  function onTime() {
+    var v = pl && pl.querySelector('.rc-pv'), b = pl && pl.querySelector('#rc-pclipbar');
+    if (v && b && v.duration > 0) b.style.width = Math.min(100, Math.round(v.currentTime / v.duration * 1000) / 10) + '%';
+  }
+  /** "Al azar" on or off: the same clip goes on, the others in the new order. */
+  function reshuffle() {
+    if (!P) return;
+    var id = P.ids[P.i];
+    P.q.seed = P.q.seed ? null : 1 + Math.floor(Math.random() * 4294967294);
+    var qq = C.playQueue(segList(P.q), P.q.seed);
+    if (!qq.ids.length) return;
+    P.ids = qq.ids; P.skipped = qq.skipped; P.key = C.queueKey(qq.ids);
+    var at = P.ids.indexOf(id);
+    if (P.phase === 'done') { P.i = 0; P.phase = 'card'; go(0); }
+    else { P.i = at >= 0 ? at : 0; C.resumeSave(sstore(), P.key, P.i); }
+    history.replaceState(history.state, '', location.pathname + queryString() + location.hash);
+    paint();
+    var nxt = pl.querySelector('.rc-pnext'), nm = S.byId[P.ids[P.i + 1]];
+    if (nxt) { if (nm) nxt.setAttribute('src', clipOf(nm)); else nxt.removeAttribute('src'); }
+  }
+  function fullScreen() {
+    if (!pl) return;
+    try {
+      if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); return; }
+      var r = pl.requestFullscreen(); if (r && r.catch) r.catch(function () {});
+    } catch (e) {}
+  }
+  // ---- the screen stays awake while it plays ----
+  function lockOn() {
+    var p = P;
+    if (!p || p.lock || p.asking || !navigator.wakeLock || typeof navigator.wakeLock.request !== 'function') return;
+    p.asking = true;
+    try {
+      navigator.wakeLock.request('screen').then(function (l) {
+        p.asking = false;
+        if (P !== p || !p.playing) { l.release().catch(function () {}); return; }
+        p.lock = l;
+        l.addEventListener('release', function () { if (p.lock === l) p.lock = null; });
+      }, function () { p.asking = false; });
+    } catch (e) { p.asking = false; }
+  }
+  function lockOff(p) {
+    if (!p || !p.lock) return;
+    var l = p.lock; p.lock = null;
+    try { l.release().catch(function () {}); } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', function () { if (P && P.playing && document.visibilityState === 'visible') lockOn(); });
+  function playerClick(ev) {
+    var b = ev.target.closest ? ev.target.closest('[data-pact]') : null;
+    if (!b || !P) return;
+    var a = b.getAttribute('data-pact');
+    if (a === 'close') closeSeguido();
+    else if (a === 'toggle') toggle();
+    else if (a === 'skip') clipNow();
+    else if (a === 'prev') step(-1);
+    else if (a === 'next') step(1);
+    else if (a === 'again') { P.playing = true; go(0); clipNow(); }
+    else if (a === 'shuffle') reshuffle();
+    else if (a === 'full') fullScreen();
+  }
+  function playerKey(ev) {
+    if (!P || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    var t = ev.target, onBtn = t && t.tagName === 'BUTTON' && t.getAttribute('data-pact') !== 'toggle';
+    if (ev.key === ' ' || ev.key === 'Spacebar' || ev.key === 'k') { if (onBtn && ev.key !== 'k') return; ev.preventDefault(); toggle(); }
+    else if (ev.key === 'ArrowLeft') { ev.preventDefault(); step(-1); }
+    else if (ev.key === 'ArrowRight') { ev.preventDefault(); step(1); }
   }
 
   // ---------------------------------------------------------------
@@ -1494,6 +1947,7 @@
         '<button type="button" class="rc-kind" data-act="morder" data-v="new" aria-pressed="' + (X.order !== 'old') + '">' + esc(T('Más nuevos primero', 'Newest first')) + '</button>' +
         '<button type="button" class="rc-kind" data-act="morder" data-v="old" aria-pressed="' + (X.order === 'old') + '">' + esc(T('Más antiguos primero', 'Oldest first')) + '</button></div>';
     }
+    if (C && nPlayable(list)) h += '<p class="rc-add">' + segBtn(nPlayable(list) === 1 ? T('Ver el video', 'Watch the video') : T('Ver seguido', 'Play all') + ' (' + nPlayable(list) + ')', ' data-src="spot" data-sid="' + esc(sp.id) + '"', 'fam-btn small rc-segbtn') + '</p>';
     h += list.length ? '<ul class="rc-mcards">' + list.map(spotCard).join('') + '</ul>'
       : '<p class="fam-empty">' + esc(T('Ningún recuerdo aquí con estos filtros.', 'No memory here with these filters.')) + '</p>';
     h += '<p class="rc-add"><a class="rc-plain" href="recuerdos.html?sitio=' + encodeURIComponent(sp.id) + '" data-act="msitio" data-sid="' + esc(sp.id) + '">' + A.icon.open +
@@ -1519,6 +1973,7 @@
     var act = el.getAttribute('data-act'), X = S.msheet;
     if (!X) return;
     if (act === 'mclose') { closeSpot(); return; }
+    if (act === 'seguido') { var ss = el.getAttribute('data-sid'); if (S.spById[ss]) openSeguido({ src: 'spot', spot: ss, seed: null }, true, el); return; }
     if (act === 'morder') { X.order = el.getAttribute('data-v') === 'old' ? 'old' : 'new'; renderSpotSheet(); var b = msheet.querySelector('[data-act="morder"][data-v="' + X.order + '"]'); if (b) b.focus(); return; }
     if (act === 'mpick') {
       X.ids = [el.getAttribute('data-sid')];
@@ -1937,7 +2392,7 @@
     document.documentElement.classList.remove('rc-noscroll');
     // back to the card it came from
     var back = wasAdding ? root.querySelector('.rc-aladd') : S.back && ((S.msheet && msheet && msheet.querySelector('a.rc-open[data-id="' + S.back + '"]')) || root.querySelector('a.rc-open[data-id="' + S.back + '"]'));
-    if (S.msheet) document.documentElement.classList.add('rc-noscroll');
+    if (S.msheet || P) document.documentElement.classList.add('rc-noscroll');
     if (back) back.focus({ preventScroll: false });
   }
   // the close button, Escape, the backdrop: back in history when a card opened it here, else the address loses its #
@@ -2375,6 +2830,23 @@
       return;
     }
     if (a === 'dichos') { if (!plain) return; ev.preventDefault(); goDichos(); return; }
+    if (a === 'colecciones') { if (!plain || !C) return; ev.preventDefault(); goColecciones(); return; }
+    if (a === 'col') {
+      // a collection: the timeline of its tag, with the collection's header
+      if (!plain) return;
+      ev.preventDefault();
+      S.view = 'list';
+      S.f = { q: '', kind: '', person: '', place: '', tag: el.getAttribute('data-tema') || '', day: '', spot: '' };
+      history.pushState({ rc: 1 }, '', location.pathname + E.writeQuery(S.f));
+      renderAll(); window.scrollTo(0, 0);
+      var ch = root.querySelector('h1'); if (ch) { ch.setAttribute('tabindex', '-1'); ch.focus({ preventScroll: true }); }
+      return;
+    }
+    if (a === 'seguido') {
+      var src = el.getAttribute('data-src') === 'year' ? 'year' : 'list', sy = +el.getAttribute('data-y');
+      openSeguido(src === 'year' ? { src: 'year', y: sy, seed: null } : { src: 'list', seed: null }, true, el);
+      return;
+    }
     if (a === 'mapa') { if (!plain || !M) return; ev.preventDefault(); goMapa(); return; }
     if (a === 'nospot') { S.f.spot = ''; update('#rc-q'); return; }
     if (a === 'mframe') {
@@ -2413,7 +2885,7 @@
     if (a === 'noday') { S.f.day = ''; update('#rc-q'); return; }
     if (a === 'dclear') { S.df = { kind: '', who: '' }; update('[data-act="dkind"][data-v=""]'); return; }
     if (a === 'clear') {
-      var wasPerson = isPersonKey(S.f.person);
+      var wasPerson = isPersonKey(S.f.person) || !!colNow();
       S.f = { q: '', kind: '', person: '', place: '', tag: '', day: '', spot: '' };
       if (wasPerson) { renderAll(); writeAddress(); var q0 = document.getElementById('rc-q'); if (q0) q0.focus(); return; }
       var q = document.getElementById('rc-q'); if (q) q.value = '';
@@ -2449,6 +2921,13 @@
       S.f.person = t.value;
       renderAll(); writeAddress();
       var sel = document.getElementById('rc-person'); if (sel) sel.focus();
+      return;
+    }
+    if (a === 'tag' && C) {
+      // a collection's header comes and goes with the tag: the page again
+      S.f.tag = t.value;
+      renderAll(); writeAddress();
+      var ts = document.getElementById('rc-tag'); if (ts) ts.focus();
       return;
     }
     if (a === 'place' || a === 'tag') { S.f[a] = t.value; update('#rc-' + a); return; }
@@ -2497,6 +2976,7 @@
     var same = view === S.view && ['q', 'kind', 'person', 'place', 'tag', 'day', 'spot'].every(function (k) { return String(f[k] || '') === String(S.f[k] || ''); }) &&
       df.kind === S.df.kind && df.who === S.df.who &&
       (view !== 'mapa' || (mf.frame === S.mf.frame && mf.from === S.mf.from && mf.to === S.mf.to && mf.person === S.mf.person));
+    if (P && !readSeg().on) hidePlayer();
     if (!same && S.list) {
       S.f = f; S.view = view; S.df = df;
       if (view === 'mapa') S.mf = mf;
@@ -2506,10 +2986,12 @@
       if (view === 'queue') loadQueue();
     }
     fromHash();
+    seguidoFromAddress();
   }
   function readView() {
     if (isAdmin() && /[?&]sugerencias=1(?:&|$)/.test(location.search)) return 'queue';
     if (M && /[?&]mapa=1(?:&|$)/.test(location.search)) return 'mapa';
+    if (C && /[?&]colecciones=1(?:&|$)/.test(location.search)) return 'colecciones';
     return /[?&]dichos=1(?:&|$)/.test(location.search) ? 'dichos' : 'list';
   }
   /** The dichos view's filters from the address: ?clase=<kind>&quien=<a person's key or a name>. */
@@ -2541,6 +3023,7 @@
     S.spById = {};
     S.spots.forEach(function (x) { S.spById[x.id] = x; });
     S.places = lug.places && typeof lug.places === 'object' ? lug.places : null;
+    S.col = d.colecciones && d.colecciones.temas && typeof d.colecciones.temas === 'object' ? { temas: d.colecciones.temas } : { temas: {} };
   }
   function load() {
     oldAlbumAddress();
@@ -2554,6 +3037,7 @@
       renderAll();
       if (S.view === 'queue') loadQueue();
       fromHash();
+      seguidoFromAddress();
     }, function () { S.loading = false; S.err = 1; renderAll(); });
   }
 
