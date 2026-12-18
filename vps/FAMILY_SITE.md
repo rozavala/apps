@@ -1312,6 +1312,101 @@ On the page:
   `normalizeLugares` first, then copy it to `DATA_DIR/_recuerdos/` owned
   by the service user; no restart.
 
+**"Colecciones" — the memories by theme.** A view
+(`recuerdos.html?colecciones=1`, "Colecciones (N)" under the title, next to
+"Dichos y brindis" and "Mapa") with a card for each theme, made from the
+memories' tags ("temas"; videos, albums and dated recordings alike):
+
+- A card for every tag with **at least 3 memories the viewer sees** (the
+  moments set apart follow the switch "Incluir …", as on the timeline), most
+  memories first. Each card: a cover (the picture of one of its memories,
+  picked by the theme's name and the memory's id, so it stays the same from
+  one visit to the next), the theme's name, a small drawing, how many and
+  the years ("22 recuerdos · 1988–2007").
+- Tags are free text. Spellings that fold the same are one theme
+  ("Cumpleaños", "cumpleanos"). The common ones have their own words and
+  drawing (viaje → "Viajes" and a suitcase, verano → "Veranos" and a sun,
+  colegio, cumpleaños, abuelos, navidad, campo, playa, deporte, tenis, casa
+  nueva, aniversario, fiestas patrias, bautizo, nacimiento, música…: the
+  list is `TEMAS` in `js/recuerdos-colecciones-engine.js`, the drawings
+  `tema()` in `js/recuerdos-art.js`). Any other tag shows as written with a
+  generic drawing (a label).
+- A card opens the timeline filtered by that tag (`?tema=<tag>`, the filter
+  that was already there), with the collection's header (name, count, years,
+  "Ver seguido") instead of the usual one, and "Colecciones" to go back.
+
+An admin may rename, hide, reorder or pick the cover of a theme, by hand
+(there is no form for it yet), in one optional file owned by the service
+user:
+
+```json
+{
+  "v": 1,
+  "temas": {
+    "verano": { "name": "Los veranos", "cover": "v-cinta-04-02", "order": 1 },
+    "familia ejemplo": { "hidden": true }
+  }
+}
+```
+
+`DATA_DIR/_recuerdos/colecciones.json`:
+
+- The keys are tags as the page folds them (lower case, no accents, spaces
+  tidied; "Cumpleaños" is read as `cumpleanos`), 1–30 characters; two that
+  fold the same keep the first. At most 500.
+- `name`: the card's name (1–40 characters; longer is cut). `hidden: true`:
+  no card for it (the tag filter still works). `cover`: a memory's id
+  (`v-<segment id>`, `a-<album id>`, `r-<recording id>`), used while that
+  memory has the tag. `order`: a whole number −999 to 999; themes with one
+  come first, smaller first, then the rest by count.
+- Checked on every read (cached by the file's size and time: **a hand edit
+  shows on the next request, no restart**). A bad field is ignored, a
+  theme left with nothing is left out, each logged once (`[family]
+  recuerdos: colecciones.json: tema "x": …`); a file that is not JSON is no
+  touches at all. Nothing in it can crash a request. The list (`GET
+  /api/family/recuerdos`) gives `colecciones: { temas }` as checked.
+- **Check a file before loading it by hand:** `normalizeColecciones(data)`
+  in `vps/family-recuerdos.js` → `{ v: 1, temas, problems }` (never throws;
+  `temas` is an object without a prototype):
+
+  ```
+  node -e 'const r = require("./vps/family-recuerdos.js").normalizeColecciones(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))); console.log(Object.keys(r.temas).length + " temas"); r.problems.forEach(p => console.log(p))' colecciones.json
+  ```
+
+**"Ver seguido" — a set of memories one after another**, for watching
+together on a TV or a phone. A full-window player:
+
+- Ways in: "Ver seguido" on a collection's header and on a person's page
+  (the timeline as it is filtered then), "Ver 1994 seguido" on a year's
+  header (a year with 2 clips or more), "Ver estos N seguidos" under the
+  filters of any other filtered timeline, and "Ver seguido (N)" on a spot's
+  sheet in Mapa. The address keeps it: the filters plus `&seguido=1`
+  (`&anio=1994` for a year, `&azar=<seed>` shuffled; a spot: its `#sitio-`).
+  Opened from such a link, the player waits for a tap ("Empezar"): no sound
+  before one. Back closes it.
+- Before each clip a title card (about 3 s; "Saltar" skips it): the date,
+  the title and the place. Then the clip; at its end the next one's card.
+  Play / pause, previous, next, "3 de 22" and a line of how far, "Al azar"
+  (shuffled; the clip on screen goes on), "Pantalla completa" where the
+  browser has it (not on an iPhone), close. Keys: space, ← →, Esc.
+- Oldest first (date, then tape and time; undated last). Only tape moments
+  with their clip play: albums and dated recordings are left out (the list
+  does not give a recording's file), and the first card says how many
+  ("2 recuerdos sin video no se incluyen").
+- Where it was left is kept in that browser tab (sessionStorage, per queue):
+  closing and opening the same one goes on from there; the end clears it.
+- The screen stays awake while it plays (Wake Lock where the browser has
+  it; a refusal is fine). Only the next clip's length is asked for ahead of
+  time (`preload="metadata"`). The clips are 480p and shown whole, black
+  bars around, never cropped. With "reduce motion" on, no fades.
+- Actividad: each clip that plays counts as on its sheet, a moment opened
+  and played (`memory` and `play`; the same one again within a minute is
+  one).
+- **After deploying:** nothing is needed (no `colecciones.json`: every
+  theme as it comes). A file made by hand: check it with
+  `normalizeColecciones` first, then copy it to `DATA_DIR/_recuerdos/`
+  owned by the service user; no restart.
+
 **Display names.** The tree comes from a GEDCOM export, and some of its
 names are wrong or too long for the page (a grandfather recorded with a
 first given name nobody ever called him by). An optional file says how

@@ -513,3 +513,99 @@ a.rc-sug-mem:focus-visible { outline: 3px solid var(--fam-clay); outline-offset:
 .rc-munt { min-width: 0; font-weight: 800; overflow-wrap: anywhere; }
 .rc-munt small { color: var(--rc-muted); font-weight: 700; }
 .rc-mun .fam-btn { display: inline-flex; align-items: center; gap: 6px; }
+
+/* ---------- "Colecciones": the memories by theme (js/recuerdos.js coleccionesPage) ---------- */
+.rc-cols { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.rc-col {
+  position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; padding: 8px 8px 10px;
+  background: var(--rc-paper); border: 1px solid #EADFD0; border-radius: 12px; color: inherit; text-decoration: none;
+  box-shadow: 0 1px 0 #EFE6D8, 0 10px 22px -18px rgba(60,30,20,.5);
+}
+.rc-col:hover { border-color: #D9BFA8; }
+.rc-col:focus-visible { outline: 3px solid var(--fam-clay); outline-offset: 2px; }
+.rc-colpic { position: relative; display: block; aspect-ratio: 4 / 3; overflow: visible; margin-bottom: 22px; }
+.rc-colpic > img, .rc-colpic > .rc-ph, .rc-colpic > .al-ph { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 6px; border: 1px solid #E6D8C6; background: #EFE6DA; }
+.rc-colico {
+  position: absolute; left: 8px; bottom: -20px; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%;
+  background: #FBF1E6; color: var(--rc-rust); border: 2px solid #fff; box-shadow: 0 3px 8px -2px rgba(60,30,20,.35);
+}
+.rc-coltxt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rc-colname { font-family: var(--font-display); font-weight: 800; font-size: 1.12rem; line-height: 1.15; color: var(--fam-ink); overflow-wrap: anywhere; }
+.rc-colnum { color: var(--rc-muted); font-weight: 800; font-size: .86rem; line-height: 1.25; }
+.rc-colnum span { white-space: nowrap; }
+.rc-colhero { grid-template-columns: 76px minmax(0, 1fr); }
+.rc-colbig { display: grid; place-items: center; width: 76px; height: 76px; border-radius: 50%; background: #fff; color: var(--rc-rust); border: 2px solid #EBD5C2; }
+@media (min-width: 640px) { .rc-cols { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } }
+@media (min-width: 1000px) { .rc-cols { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* ---------- "Ver seguido": the buttons that start it ---------- */
+.rc-countbtns { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.rc-segbtn { display: inline-flex; align-items: center; gap: 8px; }
+.rc-yrow { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin: 10px 0 8px; border-bottom: 2px solid var(--rc-line); }
+.rc-yrow .rc-yh { margin: 0; border-bottom: 0; }
+.rc-yseg { background: none; border: 0; padding: 0 2px; font: 800 .95rem var(--font-body); cursor: pointer; }
+.rc-yseg .rc-ico { width: 20px; height: 20px; }
+
+/* ---------- "Ver seguido": the player, the whole window, black around the picture ---------- */
+.rc-play {
+  --rc-rust: #7A3B26; --rc-rust-dk: #57281A;
+  position: fixed; inset: 0; width: 100%; max-width: 100%; height: 100%; max-height: 100%; margin: 0; padding: 0; border: 0;
+  background: #000; color: #fff; font-family: var(--font-body); line-height: 1.35; overflow: hidden;
+}
+.rc-play[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.rc-play::backdrop { background: #000; }
+.rc-play *, .rc-play *::before, .rc-play *::after { box-sizing: border-box; }
+.rc-play .fam-btn { background: var(--rc-rust); color: #fff; }
+.rc-play .fam-btn.ghost { background: rgba(255,255,255,.08); color: #fff; border: 2px solid rgba(255,255,255,.5); }
+.rc-ptop {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left));
+  background: linear-gradient(#000, rgba(0,0,0,.6));
+}
+.rc-phead { min-width: 0; }
+.rc-pkind { display: flex; align-items: center; gap: 6px; margin: 0; color: #E8C9B6; font-weight: 800; font-size: .85rem; }
+.rc-pkind .rc-ico { width: 18px; height: 18px; }
+.rc-ptitle { margin: 0; font-family: var(--font-display); font-weight: 800; font-size: 1.15rem; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-ptools { display: flex; align-items: center; gap: 6px; flex: none; }
+.rc-pbtn, .rc-pchip {
+  display: inline-grid; place-items: center; min-width: 48px; height: 48px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35);
+  background: rgba(255,255,255,.08); color: #fff; cursor: pointer; padding: 0;
+}
+.rc-pchip { display: inline-flex; align-items: center; gap: 6px; border-radius: 99px; padding: 0 14px 0 10px; font: 800 .95rem var(--font-body); }
+.rc-pchip .rc-ico { width: 20px; height: 20px; }
+.rc-pchip[aria-pressed="true"] { background: #F2E1D3; color: var(--rc-rust-dk); border-color: #F2E1D3; }
+.rc-pbtn.big { min-width: 64px; height: 64px; background: #fff; color: #000; border-color: #fff; }
+.rc-pbtn.big .rc-ico { width: 30px; height: 30px; }
+.rc-pbtn[disabled] { opacity: .35; cursor: default; }
+.rc-pbtn:focus-visible, .rc-pchip:focus-visible, .rc-play .fam-btn:focus-visible { outline: 3px solid #F2B84B; outline-offset: 2px; }
+.rc-pstage { position: relative; min-height: 0; background: #000; }
+/* the clip whole, as large as it fits: black bars, never cropped */
+.rc-pv { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.rc-pnext { display: none; }
+.rc-pcard { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.93); text-align: center; overflow-y: auto; }
+.rc-pcard[hidden] { display: none; }
+.rc-pcbox { max-width: 34em; }
+.rc-pcdate { margin: 0 0 6px; color: #F2B84B; font-family: var(--font-display); font-weight: 800; font-size: clamp(1.3rem, 4.2vw, 2.6rem); line-height: 1.1; }
+.rc-pctitle { margin: 0 0 8px; font-family: var(--font-display); font-weight: 800; font-size: clamp(1.5rem, 5vw, 3.2rem); line-height: 1.1; overflow-wrap: anywhere; }
+.rc-pcplace { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 10px; color: #E8DCD2; font-weight: 700; font-size: clamp(1rem, 2.6vw, 1.5rem); }
+.rc-pcskip { margin: 6px 0 10px; color: #CDBFB4; font-weight: 700; font-size: .95rem; }
+.rc-pcacts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 8px; }
+.rc-pcacts .fam-btn { display: inline-flex; align-items: center; gap: 8px; }
+.rc-pbot { padding: 6px max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); background: linear-gradient(rgba(0,0,0,.6), #000); }
+.rc-pclip, .rc-pline { height: 4px; border-radius: 2px; background: rgba(255,255,255,.2); overflow: hidden; }
+.rc-pclip span, .rc-pline span { display: block; height: 100%; width: 0; background: #F2B84B; }
+.rc-pline { margin-top: 8px; height: 3px; }
+.rc-pline span { background: #fff; }
+.rc-pctl { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; margin-top: 8px; }
+.rc-pnum { margin: 0; font-weight: 800; font-size: 1.05rem; white-space: nowrap; }
+.rc-pbtns { display: flex; align-items: center; gap: 14px; }
+@media (max-width: 380px) { .rc-pchip span { display: none; } .rc-pchip { padding: 0; width: 48px; justify-content: center; } }
+@media (prefers-reduced-motion: no-preference) {
+  .rc-pcard:not([hidden]) { animation: rc-pfade .35s ease-out; }
+  @keyframes rc-pfade { from { opacity: 0; } to { opacity: 1; } }
+}
+@media (max-width: 380px) {
+  .rc-colhero { grid-template-columns: 52px minmax(0, 1fr); }
+  .rc-colbig { width: 52px; height: 52px; }
+  .rc-colbig .rc-ico { width: 32px; height: 32px; }
+}

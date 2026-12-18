@@ -12,6 +12,9 @@
                               js/albumes-art.js draws those when it is
                               loaded); its colours picked by the memory's id
      icon.<name>              small line icons for the buttons
+     tema(name, px)           a theme's small drawing for "Colecciones"
+                              (a suitcase for trips, a sun for summers…;
+                              a tag for any other theme)
    ================================================================ */
 (function (root) {
   'use strict';
@@ -51,8 +54,45 @@
     stop: ico('<rect x="7" y="7" width="10" height="10" rx="1"/>'),
     time: ico('<circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 2"/>'),
     cake: ico('<path d="M4 20h16M5 20v-7h14v7"/><path d="M5 16c1.5 1 3 1 4.5 0s3-1 4.5 0 3 1 4.5 0"/><path d="M12 13V9"/><path d="M12 7c-.8-.8-.8-1.8 0-3 .8 1.2.8 2.2 0 3z"/>'),
-    first: ico('<path d="M6 21V4"/><path d="M6 4h11l-2.5 4L17 12H6"/>')
+    first: ico('<path d="M6 21V4"/><path d="M6 4h11l-2.5 4L17 12H6"/>'),
+    // "Ver seguido": the player's buttons
+    pause: ico('<path d="M8 5v14M16 5v14"/>'),
+    skipprev: ico('<path d="M6 5v14"/><path d="M18 5L9 12l9 7z"/>'),
+    skipnext: ico('<path d="M18 5v14"/><path d="M6 5l9 7-9 7z"/>'),
+    shuffle: ico('<path d="M3 7h3.5c4.5 0 6.5 10 11 10H21"/><path d="M3 17h3.5c1.8 0 3-1.5 4-3.3M13.5 10.3c1-1.8 2.2-3.3 4-3.3H21"/><path d="M18.5 4.5L21 7l-2.5 2.5M18.5 14.5L21 17l-2.5 2.5"/>'),
+    full: ico('<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
+    shelf: ico('<path d="M4 4v16M9 4v16M14 5l4 15"/><path d="M3 20h18"/>'),
+    series: ico('<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M8 9.5v5l4-2.5z"/><path d="M19 8v8M22 9.5v5"/>')
   };
+
+  // ---------------------------------------------------------------
+  // "Colecciones": a small drawing for each common theme (js/recuerdos-colecciones-engine.js
+  // TEMAS says which), in the icons' line style; 'tema' for any other
+  // ---------------------------------------------------------------
+  var TEMA = {
+    viaje: '<rect x="4" y="8" width="16" height="11" rx="2"/><path d="M9 8V5.5A1.5 1.5 0 0110.5 4h3A1.5 1.5 0 0115 5.5V8"/><path d="M4 13h16"/><path d="M8 19v1.5M16 19v1.5"/>',
+    verano: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>',
+    invierno: '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/><path d="M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5"/>',
+    colegio: '<path d="M3 9l9-5 9 5-9 5z"/><path d="M7 11.2V16c1.5 1.4 3.2 2 5 2s3.5-.6 5-2v-4.8"/><path d="M21 9v5"/>',
+    cumple: '<path d="M4 20h16M5 20v-7h14v7"/><path d="M5 16c1.5 1 3 1 4.5 0s3-1 4.5 0 3 1 4.5 0"/><path d="M12 13V9"/><path d="M12 7c-.8-.8-.8-1.8 0-3 .8 1.2.8 2.2 0 3z"/>',
+    abuelos: '<circle cx="8" cy="6.5" r="2.5"/><circle cx="16" cy="6.5" r="2.5"/><path d="M4 20v-4.5A3.5 3.5 0 017.5 12h1A3.5 3.5 0 0112 15.5V20"/><path d="M12 20v-4.5a3.5 3.5 0 013.5-3.5h1a3.5 3.5 0 013.5 3.5V20"/><path d="M19.5 14.5V21"/>',
+    navidad: '<path d="M12 3.5l1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2-1.6-1.5 2.2-.3z"/><path d="M12 9l-5 6h3l-4 4h12l-4-4h3z"/><path d="M12 19v2"/>',
+    anonuevo: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/><circle cx="12" cy="12" r="1.5"/>',
+    campo: '<path d="M3 20h18"/><path d="M5 20v-8l5-4 5 4v8"/><path d="M8.5 20v-4h3v4"/><path d="M18 20v-6"/><circle cx="18" cy="11" r="3"/>',
+    playa: '<path d="M4 11a8 8 0 0116 0z"/><path d="M12 11l-2.5 9"/><path d="M2.5 20c1.5-1 3-1 4.5 0s3 1 4.5 0 3-1 4.5 0 3 1 4.5 0"/>',
+    deporte: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5l3.8 2.8-1.5 4.4H9.7l-1.5-4.4z"/><path d="M12 3.5v4M15.8 10.3l4.4-1.4M14.3 14.7l2.7 3.6M9.7 14.7L7 18.3M8.2 10.3L3.8 8.9"/>',
+    tenis: '<ellipse cx="10" cy="9" rx="5.5" ry="6" transform="rotate(-35 10 9)"/><path d="M13.3 13.6L20 20.5"/><path d="M6.2 7.6l7.3 4.6M8 4.8l4.5 7.4"/><circle cx="19" cy="6" r="1.8"/>',
+    casa: '<path d="M3 11l9-7 9 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5h4v5"/>',
+    aniversario: '<circle cx="9" cy="14" r="5"/><circle cx="15" cy="14" r="5"/><path d="M10 5.5l2-2.5 2 2.5-2 2.5z"/>',
+    patrias: '<path d="M5 21V4"/><path d="M5 5h14v9H5"/><path d="M5 9.5h14"/><path d="M5 5h5v4.5H5z"/>',
+    bautizo: '<path d="M12 3.5s-6 6.5-6 10.5a6 6 0 0012 0c0-4-6-10.5-6-10.5z"/><path d="M9.5 15a2.5 2.5 0 002.5 2.5"/>',
+    nacimiento: '<circle cx="16.5" cy="18.5" r="1.8"/><circle cx="8" cy="18.5" r="1.8"/><path d="M4 9h15a7 7 0 01-7 7h-1a7 7 0 01-7-7z"/><path d="M12 9V3.5A5.5 5.5 0 0117.5 9"/><path d="M19 9l2-2.5"/>',
+    musica: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
+    familia: '<path d="M12 20s-7.5-4.6-7.5-10A4.2 4.2 0 0112 7.6 4.2 4.2 0 0119.5 10c0 5.4-7.5 10-7.5 10z"/>',
+    tema: '<path d="M4 4h7l9 9-7 7-9-9z"/><circle cx="8.5" cy="8.5" r="1.6"/>'
+  };
+  /** A theme's drawing (an icon name from TEMAS; unknown: the generic one), px wide. */
+  function tema(name, px) { return ico(TEMA[Object.prototype.hasOwnProperty.call(TEMA, name) ? name : 'tema'], px || 28); }
 
   function logo(px) {
     px = px || 64;
@@ -123,6 +163,6 @@
     return tv(h, label);
   }
 
-  var api = { logo: logo, placeholder: placeholder, icon: icon };
+  var api = { logo: logo, placeholder: placeholder, icon: icon, tema: tema, TEMA: TEMA };
   root.RecuerdosArt = api;
 })(typeof window !== 'undefined' ? window : this);
