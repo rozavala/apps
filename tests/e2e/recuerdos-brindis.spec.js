@@ -256,9 +256,10 @@ test.describe('Dichos y brindis', () => {
     await page.getByRole('checkbox', { name: /Incluir viajes/ }).check();
     await expect(cards).toHaveCount(4);
     await page.getByRole('checkbox', { name: /Incluir viajes/ }).uncheck();
-    // "Escuchar": the moment's clip, just that stretch, in the card
-    const play = brindis.getByRole('button', { name: 'Escuchar: El brindis de la cena' });
-    await expect(play).toContainText('Escuchar · 1 s');
+    // "Ver": the moment's clip, just that stretch, in the card ("Escuchar" plays it in the bar: recuerdos-voces.spec.js)
+    await expect(brindis.getByRole('button', { name: 'Escuchar: El brindis de la cena' })).toContainText('Escuchar · 1 s');
+    const play = brindis.getByRole('button', { name: 'Ver: El brindis de la cena' });
+    await expect(play).toHaveText('Ver');
     await play.click();
     const v = brindis.locator('.rc-dplayer video');
     await expect(v).toHaveAttribute('src', '/api/family/recuerdos/clip/cinta-01-01.mp4#t=0.4,1.4');

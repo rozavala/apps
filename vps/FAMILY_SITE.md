@@ -237,6 +237,9 @@ before (port 3333, `../data`, tailnet only).
                                      (and by an admin's edit or approval on the page)
   _recuerdos/clips/<name>.mp4        the moments' video clips
   _recuerdos/posters/<name>.jpg      their still pictures
+  _recuerdos/voces/<dicho id>.m4a    a dicho's own audio, AAC mono (optional; tools/build-recuerdos-voces.js
+                                     cuts them, see "Voces"); <dicho id>.json beside it: the stretch it was cut
+                                     for; old/: files cut again, moved aside (never deleted)
   _recuerdos/transcripts/<tape id>.txt  what is said on each tape (Whisper, "H:MM:SS text" lines; optional);
                                      searched on the server, never sent to a browser (see "Recuerdos")
   _recuerdos/suggestions/<id>.json   the family's suggestions waiting for review; archive/: the reviewed ones
@@ -1129,13 +1132,18 @@ service user:
 - `id`: 1–40 of a–z, 0–9, `-`, unique (the page makes `d-<8 hex>`).
   `seg`: a tape moment's id. `t0`, `t1`: seconds **into that moment's
   clip** (not the tape), `t1` after `t0`, at most 30 minutes apart.
-  `kind`: `brindis`, `discurso`, `dicho`, `poema` or `cancion`
-  (`DICHO_KINDS` in `js/recuerdos-engine.js`, with their words). `title`:
+  `kind`: `brindis`, `discurso`, `dicho`, `poema`, `cancion` or `voz`
+  (`DICHO_KINDS` in `js/recuerdos-engine.js`, with their words; `voz` is
+  just someone's voice, a greeting or a story that is not a saying: it is
+  in "Voces" and on the person's page, never in the "Dichos y brindis"
+  list, see "Voces" below). `title`:
   1–80 characters. `text`: up to 1500 characters, line breaks kept.
   `who`: up to 20 people, each as a moment's `people` (a name, or `{ name,
   tree | member, unsure? }`). `note` (300), `song` (a song id of Canciones
   y poemas: "Ver en Canciones y poemas" while that app is on and the song
-  is there), and who added and changed it, when: optional.
+  is there), `revisar` (`true` while an admin has still to check who
+  speaks and where it starts and ends; see "Por revisar" under "Voces"),
+  and who added and changed it, when: optional.
 - Checked on every read (cached by the file's size and time: **a hand
   edit shows on the next request, no restart**). A bad entry is left out
   and logged once (`[family] recuerdos: dichos.json: dicho 3 (x): …`), an
@@ -1159,7 +1167,8 @@ service user:
 
 The list (`GET /api/family/recuerdos`) gives `dichos: [{ id, memory, t0,
 t1, kind, title, text, who: [{ key?, name, unsure }], note, date, place,
-moment, cover, clip, aparte?, song?: { id, title } }]`, by their moment's
+moment, cover, clip, aparte?, song?: { id, title }, audio? }]` (`audio`:
+its own file, see "Voces"), by their moment's
 place on the timeline, then their time, to everyone signed in. A dicho's
 `text` is written by an admin and is sent; the speech search (`GET
 dicho`) still never sends what is said in the transcripts.
@@ -1169,13 +1178,16 @@ On the page:
 - "Dichos y brindis (N)" under the title leads to the list
   (`recuerdos.html?dichos=1`): cards with the kind, the title, who says
   it (a linked person leads to their page), the date and place, the words
-  as a quote and the note; "Escuchar" plays just that stretch in the card
-  (the clip with `#t=t0,t1`, paused at `t1` too, since a phone may ignore
-  a fragment's end; one at a time); "Ver el momento completo" opens the
+  as a quote and the note; "Escuchar" plays it in the voices' bar at the
+  bottom (see "Voces"; the list goes on after it); "Ver" plays just that
+  stretch of the video in the card (the clip with `#t=t0,t1`, paused at
+  `t1` too, since a phone may ignore a fragment's end; one at a time);
+  "Ver el momento completo" opens the
   moment's sheet. Filters by kind and by person (`&clase=brindis`,
   `&quien=<a person's key or a name>`), in the address.
 - A person's page lists "Sus dichos y brindis" over their memories (all
-  of them, set apart or not, like the rest of a person's page).
+  of them, set apart or not, like the rest of a person's page; not the
+  `voz` ones, which are in "Su voz").
 - A video's sheet lists "En este momento": each dicho in it with its
   words and its times, a tap moving the clip there.
 - Admins: "Agregar dicho" on a video's sheet (the kind, the title, where
@@ -1193,6 +1205,98 @@ On the page:
   entries it does not touch stay as they were. Each change is a log line
   (`[family] recuerdos: dicho d-1a2b3c4d added by p…`), as the other
   Recuerdos edits.
+
+**"Voces" — the family's voices as audio.** Every dicho is someone's
+voice; Voces lets the family listen to them one after another, on a phone
+in a pocket too.
+
+- **Audio files (optional).** `DATA_DIR/_recuerdos/voces/<dicho id>.m4a`:
+  AAC, mono, just the stretch (`t0` to `t1`), with its **sidecar**
+  `<dicho id>.json`, `{ "v": 1, "t0": 65, "t1": 92.5 }`: the stretch it
+  was cut for, as `dichos.json` said then (the tool writes both). The list
+  gives the dicho `audio: "/api/family/recuerdos/voz/<id>.m4a"` only while
+  the sidecar matches its `t0` and `t1` (to a twentieth of a second); a
+  file cut for another stretch (an admin nudged the start or the end), or
+  without a sidecar, is **stale**: admins see `audioStale: true` and the
+  page plays the clip instead until the tool cuts it again. The folder is
+  looked at on every request (a file added shows on the next one, no
+  restart). Without a file, every player plays the moment's clip from `t0`
+  to `t1` (its sound; the screen must stay on for that one). A file made
+  by hand needs its sidecar too.
+- **Cut them with `tools/build-recuerdos-voces.js`** (as the service user,
+  so the files are theirs):
+
+  ```
+  node tools/build-recuerdos-voces.js /opt/zavala-sync/data-family --dry-run   # what it would cut
+  node tools/build-recuerdos-voces.js /opt/zavala-sync/data-family
+  ```
+
+  For each dicho of `dichos.json` (checked with `normalizeDichos`) whose
+  file is not there, it finds its moment's clip and runs ffmpeg: `-ss t0
+  -to t1 -vn -ac 1 -c:a aac -b:a 96k`, `loudnorm=I=-18:TP=-2`, a 0.3 s fade
+  in and a 1 s fade out, `+faststart`; through `taskset -c 6,7 nice -n 10`
+  when those are there. Each file is written as `.<id>.part.m4a` and renamed
+  when ffmpeg is done (the site never serves half a file; a failed one is
+  left for a look), then its sidecar. A file whose sidecar matches is kept;
+  a stale one is cut again, the old file and its sidecar first moved to
+  `voces/old/<id>-<time>.m4a` (never deleted; clear that folder by hand when
+  you like). `--dry-run` says which are stale and why. A dicho without its
+  moment or clip is skipped and said. Run it again after adding dichos or
+  after a review session.
+- **Served** at `/api/family/recuerdos/voz/<dicho id>.m4a` like the clips:
+  anyone signed in while Recuerdos is on, GET and HEAD, only names of the
+  pattern (1–40 of a–z, 0–9, `-`, then `.m4a`; anything else, `..` and
+  `%2e%2e` included, is a 404), only from that folder, `audio/mp4`, byte
+  ranges (iOS needs them to seek), ETag, `nosniff`.
+- **The view** (`recuerdos.html?voces=1`, "Voces (N)" under the title next
+  to "Dichos y brindis"; N: how many people): a card a person who speaks in
+  some entry (initials, the name, linked to their page when linked, how
+  many recordings and the years), most first; "Escuchar todas" plays that
+  person's in date order (oldest first, undated last); "Escuchar todo"
+  plays everyone's. Moments set apart follow the switch, as on the
+  timeline.
+- **A person's page:** "Su voz" (only when they speak in some entry,
+  matched by their tree or roster link like the rest of the page; all of
+  them, set apart or not): a row each, oldest first, with a play button,
+  the title ("(¿?)" when their part is "por confirmar"), the date, how
+  long, and "Ver el video" (the moment's sheet, its clip from `t0`).
+- **The player:** one bar at the bottom of the page for all of these (the
+  title, who, the date, previous / play-pause / next, the progress to drag,
+  "3 de 12"); it stays while moving around Recuerdos. A plain `<audio>`
+  with the Media Session API (the lock screen shows the title, who as the
+  artist, the moment's picture, and previous / next), so it goes on with
+  the screen locked. An entry without its own file plays its clip's
+  stretch in a hidden `<video>`, stopped at `t1`. A video started anywhere
+  on the page pauses the bar; "Escuchar" pauses the videos.
+- **Por revisar (admins).** Entries loaded with `"revisar": true` (the
+  speaker is a guess, the stretch rough) show a "Por revisar" badge to
+  admins only (the family sees them as any other, a name marked unsure
+  with "(¿?)"; the list sends `revisar` and `audioStale` to admins only).
+  Voces has "Por revisar (N)" (`recuerdos.html?voces=1&revisar=1`): those
+  entries, oldest first, "Escuchar todas (N)" plays them in the bar. On
+  each row and in the bar, on the entry playing, an admin may:
+  - **Confirmar**: `revisar` and every unsure mark on it go;
+  - **Cambiar persona**: who speaks, one or more, searched in the tree and
+    the family (the same search as "¿Nos ayudas?"; kept as a tree or roster
+    link with the name); the people picked count as sure, `revisar` stays
+    until "Confirmar";
+  - **Editar**: the title, the kind, and the start and end by ±1 s (the end
+    at least half a second after the start). A new start or end makes the
+    cut audio stale (above): the bar plays the clip from the new start
+    until the tool cuts it again;
+  - **No es voz / Quitar** (asked once): the entry is deleted.
+
+  A row's "Cambiar persona", "Editar" or "Quitar" plays that entry in the
+  bar and opens the form there, so it is corrected while it sounds. They
+  are the dichos' own admin routes (`PUT` / `DELETE
+  /api/family/recuerdos/dichos/<id>`: a 404 for anyone else, checked
+  strictly, the file before copied to `history/_dichos/`, a log line); a
+  `PUT` without `revisar` keeps it as it was (so the "Dichos y brindis"
+  form does not clear it).
+- **Actividad:** a listen counts as its moment played (`play`, the moment's
+  id), once per entry in a browser tab's session.
+- **After deploying:** nothing is needed; the voices play from the clips.
+  For the lock screen, run the tool (above) on the server.
 
 **"Mapa" — the memories on a map.** Where each memory happened, as dots
 on a map of Chile or of the world. The map is drawn on the page from
@@ -1817,7 +1921,11 @@ site count as desktop.
   `tests/e2e/recuerdos-dicho.spec.js` (the search by what is said: a line's moment, the query, the
   ranking, the never-the-text rule, a phone; `DICHO_SHOTS=<folder>`),
   `tests/unit/family-recuerdos-aparte.spec.js` and `tests/e2e/recuerdos-aparte.spec.js` (moments set
-  apart: the check, where they are hidden and shown, the switch, the hub; `APARTE_SHOTS=<folder>`), `tests/unit/family-activity.spec.js`, `tests/e2e/actividad.spec.js`
+  apart: the check, where they are hidden and shown, the switch, the hub; `APARTE_SHOTS=<folder>`),
+  `tests/unit/family-recuerdos-voces.spec.js` (the kind `voz`, `js/recuerdos-voces-engine.js`, the
+  audio route, `tools/build-recuerdos-voces.js` on an invented folder) and
+  `tests/e2e/recuerdos-voces.spec.js` (the view, "Su voz", the bar, the clip fallback, "Escuchar" in
+  Dichos, Actividad; `VOCES_SHOTS=<folder>`), `tests/unit/family-activity.spec.js`, `tests/e2e/actividad.spec.js`
   (`ACT_SHOTS=<folder>`), `tests/unit/family-hub-server.spec.js` (the family photo, Patrón de lancha's
   catalog entry and each person's own progress), `tests/unit/familia-events.spec.js` (the events' order),
   `tests/e2e/familia-photo.spec.js` (the photo on the hub and in the settings; Patrón de lancha on this

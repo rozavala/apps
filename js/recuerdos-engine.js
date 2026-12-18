@@ -32,9 +32,10 @@
                           month, else one of the day (one per day among
                           several, the same all day)
      localDay(date)       the device's own day, 'YYYY-MM-DD'
-     DICHO_KINDS, dichoMatches(d, f), dichoPeople(list)
-                          "Dichos y brindis": the kinds, the filters (kind,
-                          person) and the people to filter by
+     DICHO_KINDS, dichoMatches(d, f), dichoPeople(list), whoKey(p)
+                          "Dichos y brindis": the kinds (voz: a voice, not a
+                          saying; only in Voces), the filters (kind, person),
+                          the people to filter by and a person's key there
      isBirthdayMoment(m)  does a memory read as a birthday (a tag or its
                           title: cumpleaños, cumple, birthday)
      birthdayNear(dt, bday)  the year of the birthday a date is within 10
@@ -359,7 +360,10 @@
     discurso: { es: 'Discurso', en: 'Speech' },
     dicho: { es: 'Dicho', en: 'Saying' },
     poema: { es: 'Poema', en: 'Poem' },
-    cancion: { es: 'Canción', en: 'Song' }
+    cancion: { es: 'Canción', en: 'Song' },
+    // just someone's voice (a greeting, a story) that is not a saying: in Voces and on the
+    // person's page ("Su voz"), never in the "Dichos y brindis" list
+    voz: { es: 'Voz', en: 'Voice' }
   };
   /** The key a person of a dicho is filtered by: their key when linked, else their folded name. */
   function whoKey(p) { var o = personOf(p); return o.key || fold(o.name); }
@@ -537,7 +541,7 @@
     dateKey: dateKey, dateLabel: dateLabel, fromIso: fromIso, sortMemories: sortMemories, timeline: timeline,
     matches: matches, normFilters: normFilters, facets: facets, readQuery: readQuery, writeQuery: writeQuery,
     pickToday: pickToday, ofTheDay: ofTheDay, parseDay: parseDay, parseMd: parseMd, localDay: localDay, exactDay: exactDay, onDay: onDay, clock: clock, minutes: minutes,
-    DICHO_KINDS: DICHO_KINDS, dichoMatches: dichoMatches, dichoPeople: dichoPeople,
+    DICHO_KINDS: DICHO_KINDS, dichoMatches: dichoMatches, dichoPeople: dichoPeople, whoKey: whoKey,
     BDAY_WINDOW: BDAY_WINDOW, isBirthdayMoment: isBirthdayMoment, birthdayNear: birthdayNear, cumplesOf: cumplesOf, firstOnTape: firstOnTape, ageAt: ageAt,
     APARTE: APARTE, APARTE_ID: APARTE_ID, isGroup: isGroup, groups: groups, isApart: isApart, apart: apart,
     apartKey: apartKey, apartStored: apartStored, apartStore: apartStore
