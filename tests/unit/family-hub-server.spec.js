@@ -247,7 +247,11 @@ test.describe('Patrón de lancha on the family site', () => {
     expect(page.status).toBe(200);
     const html = await page.text();
     expect(html).toContain('<meta name="zs-site" content="family">');
-    expect(html).not.toMatch(/rel="manifest"/);
+    // the household's manifest and iOS title go; the family app's go in
+    expect(html).not.toContain('manifest.json');
+    expect(html.match(/rel="manifest"/g)).toHaveLength(1);
+    expect(html).toContain('<link rel="manifest" href="/familia.webmanifest" crossorigin="use-credentials">');
+    expect(html).toContain('<meta name="apple-mobile-web-app-title" content="Zavala Guzmán">');
     for (const u of ['/js/patron-lancha.js', '/js/patron-lancha-data.js', '/js/patron-lancha-art.js', '/css/patron-lancha.css', '/js/sync.js', '/js/family-seen.js']) {
       expect((await req('GET', u, { as: UNCLE })).status, u).toBe(200);
     }

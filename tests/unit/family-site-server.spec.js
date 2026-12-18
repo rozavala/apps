@@ -36,6 +36,8 @@ function makeSite(dir) {
     copy(page);
     if (page.endsWith('.html')) for (const a of FS.pageAssets(fs.readFileSync(path.join(REPO, page), 'utf8'))) copy(a);
   }
+  // the family app's manifest and its icons (vps/family-site.js APP_MANIFEST)
+  for (const f of ['familia.webmanifest', 'icons/familia.svg', 'icons/familia-180.png', 'icons/familia-192.png', 'icons/familia-512.png', 'icons/familia-maskable-512.png']) copy(f);
   copy('vps/server.js');
   copy('vps/family-site.js');
   const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
@@ -88,7 +90,7 @@ async function me(as) { return (await req('GET', '/api/me', { as })).json(); }
 test.describe.configure({ mode: 'serial' });
 
 test('without a valid Cloudflare Access login every request is refused, static files included', async () => {
-  for (const u of ['/', '/familia.html', '/arbol-familiar.html', '/js/auth.js', '/api/ping', '/api/me', '/api/kids', '/nope']) {
+  for (const u of ['/', '/familia.html', '/arbol-familiar.html', '/js/auth.js', '/familia.webmanifest', '/icons/familia-512.png', '/icons/familia-180.png', '/api/ping', '/api/me', '/api/kids', '/nope']) {
     expect((await req('GET', u)).status, u).toBe(403);
   }
   // a header naming an email is not a login
@@ -129,19 +131,82 @@ test('only the hub, enabled app pages and the files they load are served', async
   expect((await req('PUT', '/api/profiles', { as: ADMIN, body: [{ name: 'x' }] })).status).toBe(404);
 });
 
-test('pages carry the signed-in person (no email) and the family-site flag, never a manifest', async () => {
+test('pages carry the signed-in person (no email), the family-site flag and the family app\'s tags, never the household\'s manifest', async () => {
   const html = await (await req('GET', '/', { as: COUSIN })).text();
   const m = await me(COUSIN);
   expect(html).toContain('<meta name="zs-site" content="family">');
   expect(html).toContain('&quot;id&quot;:&quot;' + m.id + '&quot;');
   expect(html).not.toContain(COUSIN);
-  expect(html).not.toMatch(/rel="manifest"/);
-  const arbol = await (await req('GET', '/arbol-familiar.html', { as: COUSIN })).text();
-  expect(arbol).toContain('<meta name="zs-site" content="family">');
-  expect(arbol).not.toMatch(/rel="manifest"/);
+  for (const page of ['/', '/arbol-familiar.html']) {
+    const h = await (await req('GET', page, { as: COUSIN })).text();
+    const head = h.slice(0, h.indexOf('</head>'));
+    expect(h, page).toContain('<meta name="zs-site" content="family">');
+    // one manifest, the family's, fetched with the Access cookie
+    expect(head.match(/rel="manifest"/g), page).toHaveLength(1);
+    expect(head).toContain('<link rel="manifest" href="/familia.webmanifest" crossorigin="use-credentials">');
+    expect(head).not.toContain('manifest.json');
+    // iOS: a PNG touch icon (never the SVG), the app's name, full screen
+    expect(head.match(/rel="apple-touch-icon"/g), page).toHaveLength(1);
+    expect(head).toContain('<link rel="apple-touch-icon" href="/icons/familia-180.png">');
+    expect(head).toContain('<meta name="apple-mobile-web-app-capable" content="yes">');
+    expect(head).toContain('<meta name="mobile-web-app-capable" content="yes">');
+    expect(head).toContain('<meta name="apple-mobile-web-app-title" content="Zavala Guzmán">');
+    expect(head.match(/apple-mobile-web-app-status-bar-style/g), page).toHaveLength(1);
+    expect(head).not.toContain('Patrón');
+  }
   const r = await req('GET', '/', { as: COUSIN });
   expect(r.headers.get('cache-control')).toBe('no-store');
   expect(r.headers.get('x-frame-options')).toBe('DENY');
+});
+
+test('the family app\'s manifest and icons: only with a login, and every icon it names is there', async () => {
+  for (const u of ['/familia.webmanifest', '/icons/familia-192.png', '/icons/familia-180.png', '/icons/familia.svg']) {
+    expect((await req('GET', u)).status, u).toBe(403);
+    expect((await req('GET', u, { headers: { cookie: 'CF_Authorization=nope' } })).status, u).toBe(403);
+  }
+  const r = await req('GET', '/familia.webmanifest', { headers: { cookie: 'CF_Authorization=' + tok(UNCLE) } });
+  expect(r.status).toBe(200);
+  expect(r.headers.get('content-type')).toBe('application/manifest+json; charset=utf-8');
+  expect(r.headers.get('cache-control')).toBe('private, no-cache');
+  const man = await r.json();
+  expect(man).toMatchObject({ name: 'Zavala Guzmán', short_name: 'Familia', start_url: '/', scope: '/', display: 'standalone', theme_color: '#2C6B41' });
+  expect(man.background_color).toMatch(/^#[0-9A-F]{6}$/i);
+  const sizes = man.icons.map(i => i.sizes + ' ' + (i.purpose || 'any'));
+  expect(sizes).toEqual(expect.arrayContaining(['192x192 any', '512x512 any', '512x512 maskable']));
+  for (const i of man.icons.concat([{ src: '/icons/familia-180.png', sizes: '180x180' }])) {
+    const ir = await req('GET', new URL(i.src, base + '/familia.webmanifest').pathname, { as: UNCLE });
+    expect(ir.status, i.src).toBe(200);
+    expect(ir.headers.get('content-type'), i.src).toBe('image/png');
+    const png = Buffer.from(await ir.arrayBuffer());
+    expect(png.subarray(1, 4).toString(), i.src).toBe('PNG');
+    expect(png.readUInt32BE(16) + 'x' + png.readUInt32BE(20), i.src).toBe(i.sizes);
+  }
+  expect((await req('GET', '/icons/familia.svg', { as: UNCLE })).headers.get('content-type')).toBe('image/svg+xml');
+  // read only, and the household's manifest and service worker are still not here
+  expect((await req('PUT', '/familia.webmanifest', { as: ADMIN, body: '{}', headers: { 'content-type': 'application/json' } })).status).toBe(405);
+  for (const u of ['/manifest.json', '/sw.js', '/familia.webmanifest/', '/icons/', '/icons/familia-1024.png']) expect((await req('GET', u, { as: UNCLE })).status, u).toBe(404);
+});
+
+test('the household site keeps its own manifest and tags: the family app\'s are only written in by the family server', async () => {
+  const hh = JSON.parse(fs.readFileSync(path.join(REPO, 'manifest.json'), 'utf8'));
+  expect(hh.name).not.toContain('Guzmán');
+  for (const page of ['index.html', 'arbol-familiar.html', 'patron-lancha.html', 'familia.html', 'recuerdos.html']) {
+    const h = fs.readFileSync(path.join(REPO, page), 'utf8');
+    expect(h, page).not.toContain('familia.webmanifest');
+    expect(h, page).not.toContain('familia-180.png');
+    expect(h, page).not.toContain('Zavala Guzmán');
+  }
+  expect(fs.readFileSync(path.join(REPO, 'index.html'), 'utf8')).toMatch(/<link rel="manifest" href="manifest.json">/);
+  expect(fs.readFileSync(path.join(REPO, 'sw.js'), 'utf8')).not.toContain('familia.webmanifest');
+  // and the family server writes them in exactly once, even into a page that had its own
+  const page = '<html><head><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icons/icon.svg">\n<meta name="apple-mobile-web-app-title" content="Otra"><meta name="apple-mobile-web-app-capable" content="yes"></head><body></body></html>';
+  const out = FS.injectPage(page, { id: 'p1' });
+  expect(out.match(/rel="manifest"/g)).toHaveLength(1);
+  expect(out.match(/apple-mobile-web-app-capable/g)).toHaveLength(1);
+  expect(out).not.toContain('Otra');
+  expect(out).not.toContain('icons/icon.svg');
+  expect(out.indexOf('<meta name="zs-site"')).toBeLessThan(out.indexOf('rel="manifest"'));
+  expect(out.indexOf('rel="manifest"')).toBeLessThan(out.indexOf('</head>'));
 });
 
 test('/api/me: a person is made on the first visit, keeps one id, and changes only their own language, never a name', async () => {

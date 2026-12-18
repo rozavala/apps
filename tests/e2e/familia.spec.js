@@ -249,6 +249,117 @@ test('phone width (390 px): nothing scrolls sideways and the tap targets are big
   }
 });
 
+test.describe('Instalar como app', () => {
+  const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+  const IPAD = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
+  // what Chrome hands the page when it would install the site: a stand-in that records the prompt
+  const offerInstall = (page, outcome = 'accepted') => page.evaluate((o) => {
+    const e = /** @type {any} */ (new Event('beforeinstallprompt', { cancelable: true }));
+    e.prompt = () => { /** @type {any} */ (window).__prompted = ((/** @type {any} */ (window).__prompted) || 0) + 1; };
+    e.userChoice = Promise.resolve({ outcome: o });
+    window.dispatchEvent(e);
+    return e.defaultPrevented;
+  }, outcome);
+  // an iPadOS Safari: says it is a Mac, has a touch screen
+  const ipad = (page) => page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => 5 }));
+  // opened from the home screen: display-mode standalone (Chrome, Android) and navigator.standalone (iOS)
+  const asApp = (page) => page.addInitScript(() => {
+    const mm = window.matchMedia.bind(window);
+    window.matchMedia = (q) => /display-mode:\s*standalone/.test(q) ? /** @type {any} */ ({ matches: true, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }) : mm(q);
+    Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true });
+  });
+
+  test('the page carries the family app\'s manifest (fetched with the login cookie) and the iOS tags', async ({ page }) => {
+    await open(page);
+    const tags = await page.evaluate(() => {
+      const man = /** @type {HTMLLinkElement[]} */ ([...document.querySelectorAll('link[rel=manifest]')]);
+      const meta = (n) => { const m = document.querySelector('meta[name="' + n + '"]'); return m && m.getAttribute('content'); };
+      return {
+        manifests: man.map(l => l.getAttribute('href') + ' ' + l.crossOrigin),
+        touch: [...document.querySelectorAll('link[rel=apple-touch-icon]')].map(l => l.getAttribute('href')),
+        capable: meta('apple-mobile-web-app-capable'), mobile: meta('mobile-web-app-capable'),
+        title: meta('apple-mobile-web-app-title'), bar: meta('apple-mobile-web-app-status-bar-style')
+      };
+    });
+    expect(tags).toEqual({ manifests: ['/familia.webmanifest use-credentials'], touch: ['/icons/familia-180.png'], capable: 'yes', mobile: 'yes', title: 'Zavala Guzmán', bar: 'default' });
+  });
+
+  test('Chrome: an "Instalar" button once the browser offers it; it opens the browser\'s own prompt', async ({ page }) => {
+    await open(page);
+    await expect(page.locator('.fam-greet')).toBeVisible();
+    // a desktop Chrome that has not offered to install: nothing to say yet
+    await expect(page.locator('.fam-install')).toHaveCount(0);
+    expect(await offerInstall(page)).toBe(true);
+    const hint = page.locator('.fam-install');
+    await expect(hint).toBeVisible();
+    await expect(hint.locator('h2')).toHaveText('Instalar como app');
+    await expect(hint.locator('[data-act=installhide]')).toHaveAttribute('aria-label', 'No mostrar más');
+    await page.locator('[data-act=install]').click();
+    expect(await page.evaluate(() => /** @type {any} */ (window).__prompted)).toBe(1);
+    await expect(hint).toHaveCount(0);
+    // bilingual like the rest of the hub
+    await offerInstall(page);
+    await page.locator('[data-act=lang][data-lang=en]').click();
+    await expect(page.locator('.fam-install h2')).toHaveText('Install as an app');
+    await expect(page.locator('[data-act=install]')).toHaveText('Install');
+  });
+
+  test('iPhone and iPad: the steps (Compartir, then "Agregar a inicio")', async ({ browser }) => {
+    for (const [ua, isPad] of [[IPHONE, false], [IPAD, true]]) {
+      const ctx = await browser.newContext({ userAgent: /** @type {string} */ (ua), viewport: { width: 390, height: 844 } });
+      const page = await ctx.newPage();
+      if (isPad) await ipad(page);
+      await open(page);
+      const hint = page.locator('.fam-install');
+      await expect(hint, String(ua)).toBeVisible();
+      await expect(hint).toContainText('Compartir');
+      await expect(hint).toContainText('“Agregar a inicio”');
+      await expect(hint.locator('[data-act=install]')).toHaveCount(0);
+      const sw = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(sw).toBeLessThanOrEqual(390);
+      const x = await hint.locator('[data-act=installhide]').boundingBox();
+      expect(x && x.height).toBeGreaterThanOrEqual(44);
+      await ctx.close();
+    }
+    // a Mac without a touch screen is a Mac: no steps
+    const mac = await browser.newContext({ userAgent: IPAD });
+    const page = await mac.newPage();
+    await open(page);
+    await expect(page.locator('.fam-greet')).toBeVisible();
+    await expect(page.locator('.fam-install')).toHaveCount(0);
+    await mac.close();
+  });
+
+  test('"×" hides it for good in this browser; the browser\'s own install is then left alone', async ({ browser }) => {
+    const ctx = await browser.newContext({ userAgent: IPHONE });
+    const page = await ctx.newPage();
+    await open(page);
+    await expect(page.locator('.fam-install')).toBeVisible();
+    await page.locator('[data-act=installhide]').click();
+    await expect(page.locator('.fam-install')).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem('zs_fam_install_hint'))).toBe('hidden');
+    await page.reload();
+    await expect(page.locator('.fam-greet')).toBeVisible();
+    await expect(page.locator('.fam-install')).toHaveCount(0);
+    expect(await offerInstall(page)).toBe(false);
+    await expect(page.locator('.fam-install')).toHaveCount(0);
+    await ctx.close();
+  });
+
+  test('opened as the app (standalone): no hint, on Chrome or iOS', async ({ browser }) => {
+    for (const ua of [undefined, IPHONE]) {
+      const ctx = await browser.newContext(ua ? { userAgent: ua } : {});
+      const page = await ctx.newPage();
+      await asApp(page);
+      await open(page);
+      await expect(page.locator('.fam-greet')).toBeVisible();
+      expect(await offerInstall(page)).toBe(false);
+      await expect(page.locator('.fam-install')).toHaveCount(0);
+      await ctx.close();
+    }
+  });
+});
+
 // 2026-12-05, mid-morning in California (the config pins America/Los_Angeles)
 const TODAY = '2026-12-05T10:00:00-08:00';
 const ROSTER = [

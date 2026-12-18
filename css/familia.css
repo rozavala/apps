@@ -363,6 +363,27 @@
 .fam-actlink .fam-go { color: var(--fam-green); }
 
 /* ---------- iPad and desktop ---------- */
+/* ---------- "Instalar como app" (js/familia.js installHint) ---------- */
+.fam-install {
+  position: relative; display: flex; align-items: center; gap: 12px;
+  margin: 0 0 16px; padding: 12px 52px 12px 12px;
+  background: var(--fam-sand); border: 1px solid #E6DAC6; border-radius: 16px;
+}
+.fam-install-art { flex: none; display: flex; }
+.fam-install-txt { min-width: 0; flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.fam-install h2 { flex-basis: 100%; margin: 0; font: 800 1rem var(--font-body); color: var(--fam-green-dk); }
+.fam-install p { margin: 0; flex: 1 1 14em; font-size: .95rem; color: var(--fam-ink); }
+.fam-install .fam-install-go { min-height: 44px; padding: 0 22px; font-size: 1rem; }
+.fam-nowrap { white-space: nowrap; }
+.fam-share { vertical-align: -3px; margin-right: 3px; color: #1A73E8; }
+.fam-install-x {
+  position: absolute; top: 4px; right: 4px; width: 44px; height: 44px;
+  border: 0; border-radius: 12px; background: none; cursor: pointer;
+  font: 700 1.5rem/1 var(--font-body); color: var(--text-muted);
+}
+.fam-install-x:hover { color: var(--fam-ink); background: rgba(0,0,0,.05); }
+.fam-install-x:focus-visible, .fam-install-go:focus-visible { outline: 3px solid var(--fam-clay); outline-offset: 2px; }
+
 @media (min-width: 620px) {
   .fam-wrap { padding-left: 24px; padding-right: 24px; }
   .fam-bdlist { grid-template-columns: 1fr 1fr; }
