@@ -1,6 +1,6 @@
 // @ts-check
 // vps/family-activity.js and its routes in vps/family-site.js: Actividad, the
-// owner-only dashboard of who uses apps.rozavala.com. The event store on its
+// owner-only dashboard of who uses zavalaguzman.com. The event store on its
 // own (what is kept, day files in Pacific time, the size guard, retention, a
 // failing disk), visits and time from events, and the real handler on a bare
 // http server (127.0.0.1, a random port) over a temporary data folder, with

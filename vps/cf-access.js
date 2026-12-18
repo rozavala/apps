@@ -1,7 +1,7 @@
 /* ================================================================
    CLOUDFLARE ACCESS — who is asking (vps/cf-access.js)
 
-   apps.rozavala.com sits behind Cloudflare Access (Google login). Access
+   zavalaguzman.com sits behind Cloudflare Access (Google login). Access
    puts a signed JWT on every request it lets through: the
    `Cf-Access-Jwt-Assertion` header, and the `CF_Authorization` cookie.
    The family site verifies that token on every request before doing

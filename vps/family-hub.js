@@ -1,5 +1,5 @@
 /* ================================================================
-   THE HUB'S FAMILY PHOTO — apps.rozavala.com (vps/family-hub.js)
+   THE HUB'S FAMILY PHOTO — zavalaguzman.com (vps/family-hub.js)
 
    One wide photo of the whole family over the hub (familia.html), chosen
    by an admin. Its caption and its vertical focus are settings like the

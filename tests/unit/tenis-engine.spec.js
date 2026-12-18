@@ -1,6 +1,6 @@
 // @ts-check
 // js/tenis-engine.js: the maths of the family doubles tournament (Tenis on
-// apps.rozavala.com). Categories from age, balanced pairs, snake-seeded
+// zavalaguzman.com). Categories from age, balanced pairs, snake-seeded
 // groups, the one-court schedule, standings and the knockout. Plain Node:
 // no page. Every player is invented.
 const { test, expect } = require('@playwright/test');

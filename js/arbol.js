@@ -32,7 +32,7 @@
    Everything the file says is UNTRUSTED text: it is only ever drawn through
    esc() or as SVG text, never as markup.
 
-   On the extended-family site (apps.rozavala.com, js/auth.js) the reader is
+   On the extended-family site (zavalaguzman.com, js/auth.js) the reader is
    a grown-up signed in with their own Google account, and the tree is the
    extended family's own (its own server). There:
      - no PIN: a family admin (FAMILY_ADMINS) opens the 🔒 area directly;

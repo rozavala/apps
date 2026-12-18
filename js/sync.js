@@ -46,7 +46,7 @@ var CloudSync = (function() {
   var SYNC_SERVER = 'https://all-options-dev.tail57521e.ts.net';
   // ──────────────────────────────────────────────────────────
 
-  // The extended-family site (apps.rozavala.com, see js/auth.js): its own
+  // The extended-family site (zavalaguzman.com, see js/auth.js): its own
   // server is the page's origin, behind the same Cloudflare Access login.
   // There, only the signed-in person's data and the shared tree sync: no
   // household items, no profiles.

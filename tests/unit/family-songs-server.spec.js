@@ -1,6 +1,6 @@
 // @ts-check
 // vps/family-songs.js through vps/family-site.js: the songbook's API on
-// apps.rozavala.com. The real handler on a bare http server (127.0.0.1, a
+// zavalaguzman.com. The real handler on a bare http server (127.0.0.1, a
 // random port) over a temporary data folder, with Cloudflare Access played
 // by tests/helpers/fake-access.js. Who may add, edit and delete what, the
 // admin's history and restore, the checks on every field, the recordings

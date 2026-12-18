@@ -1,6 +1,6 @@
 // @ts-check
 // The family's photo albums inside Recuerdos (recuerdos.html on
-// apps.rozavala.com): "Agregar un álbum", an album's sheet, its editor
+// zavalaguzman.com): "Agregar un álbum", an album's sheet, its editor
 // (who added it, or an admin), delete and bring back, the cover, the old
 // albumes.html addresses, the hub and Actividad. The pages are the real
 // files with the tags the family server writes into them (vps/family-site.js

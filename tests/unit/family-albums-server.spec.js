@@ -1,6 +1,6 @@
 // @ts-check
 // vps/family-albums.js through vps/family-site.js: the photo albums' API on
-// apps.rozavala.com. The real handler on a bare http server (127.0.0.1, a
+// zavalaguzman.com. The real handler on a bare http server (127.0.0.1, a
 // random port) over a temporary data folder, Cloudflare Access played by
 // tests/helpers/fake-access.js, and the cover fetcher replaced by a fake
 // (nothing reaches Google). A pasted link cleaned and looked up once, who

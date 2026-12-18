@@ -1,7 +1,7 @@
 /* ================================================================
    CANCIONERO — the family's songs and poems (js/cancionero.js)
 
-   apps.rozavala.com/cancionero.html, a catalog app of the family site (an
+   zavalaguzman.com/cancionero.html, a catalog app of the family site (an
    admin turns it on in the hub's settings). The server keeps and checks
    everything (vps/family-songs.js); the music is js/cancionero-engine.js
    (ChordPro, chords, voicings, ABC), the same on both sides; the pictures
@@ -1515,7 +1515,7 @@
 
   function elsewhere() {
     root.innerHTML = '<section class="fam-hello"><h1>Canciones y poemas</h1>' +
-      '<p>Esta página es parte del sitio de la familia en apps.rozavala.com. · This page belongs to the family site at apps.rozavala.com.</p>' +
+      '<p>Esta página es parte del sitio de la familia en zavalaguzman.com. · This page belongs to the family site at zavalaguzman.com.</p>' +
       '<a class="fam-btn" href="index.html">Ir a las apps · Go to the apps</a></section>';
   }
 

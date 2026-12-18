@@ -1,5 +1,5 @@
 /* ================================================================
-   THE EXTENDED-FAMILY SITE — apps.rozavala.com (vps/family-site.js)
+   THE EXTENDED-FAMILY SITE — zavalaguzman.com (vps/family-site.js)
 
    The same server code as the household sync server, run a second time
    with ZS_SITE=family (port 3360, its own DATA_DIR) behind a Cloudflare
@@ -557,8 +557,17 @@ function injectPage(html, me) {
  * statsViewers: who may see Actividad (FAMILY_STATS_VIEWERS); empty or missing: the admins.
  * Returns a plain Node (req, res) handler.
  */
+// The family site's address, and the older ones that still reach it (the same
+// Cloudflare Access application, the same tunnel). A page opened on an older
+// one is sent to the same page here; the API answers on all of them, so a
+// page still open on an old address keeps working until it is reloaded.
+const FAMILY_HOST = 'zavalaguzman.com';
+const FAMILY_OLD_HOSTS = ['apps.rozavala.com', 'www.zavalaguzman.com'];
+
 function createHandler(opts) {
   const dataDir = opts.dataDir;
+  const canonicalHost = opts.canonicalHost === undefined ? FAMILY_HOST : opts.canonicalHost;
+  const oldHosts = new Set(opts.oldHosts || FAMILY_OLD_HOSTS);
   const rootDir = opts.rootDir || ROOT;
   const verifier = opts.verifier;
   const admins = new Set((opts.admins || []).map(e => String(e).trim().toLowerCase()).filter(Boolean));
@@ -1167,6 +1176,16 @@ function createHandler(opts) {
       // 3. Route.
       try { pathname = new URL(req.url || '/', 'http://family.invalid').pathname; }
       catch { return send(res, 400, { error: 'bad request' }); }
+      // A page asked for on an older address: the same page on the site's own address
+      // (a fixed host, never one taken from the request).
+      if (canonicalHost && (req.method === 'GET' || req.method === 'HEAD') && !(pathname === '/api' || pathname.startsWith('/api/'))) {
+        const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase().replace(/:\d+$/, '');
+        if (oldHosts.has(host)) {
+          const url = String(req.url || '/');
+          res.writeHead(302, { Location: 'https://' + canonicalHost + (url.startsWith('/') ? url : '/'), 'Cache-Control': 'no-store' });
+          return res.end();
+        }
+      }
       if (pathname === '/api' || pathname.startsWith('/api/')) {
         let segs;
         try { segs = pathname.slice(1).split('/').map(decodeURIComponent); }
@@ -1221,4 +1240,4 @@ function main({ port, dataDir, env, fail }) {
   return server;
 }
 
-module.exports = { main, createHandler, injectPage, pageAssets, cleanLink, defaultName, membersStore, CATALOG, HUB, STATS_PAGE };
+module.exports = { main, createHandler, FAMILY_HOST, FAMILY_OLD_HOSTS, injectPage, pageAssets, cleanLink, defaultName, membersStore, CATALOG, HUB, STATS_PAGE };

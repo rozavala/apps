@@ -1,6 +1,6 @@
 // @ts-check
 // vps/family-recuerdos.js through vps/family-site.js: Recuerdos, one timeline
-// of the family's memories on apps.rozavala.com. The real handler on a bare
+// of the family's memories on zavalaguzman.com. The real handler on a bare
 // http server (127.0.0.1, a random port) over a temporary data folder, with
 // Cloudflare Access played by tests/helpers/fake-access.js. The tapes' files
 // are written here (the moments, people and places are invented), the clips

@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - 'vps/**'
-      # what the extended-family site (apps.rozavala.com, zavala-family.service) serves
+      # what the extended-family site (zavalaguzman.com, zavala-family.service) serves
       # straight from this checkout: its pages and the files they load
       - 'familia.html'
       - 'arbol-familiar.html'

@@ -156,7 +156,7 @@ function getGreeting() {
 // English, which is what the shared screens always were; nothing changes
 // until a parent picks one.
 
-// ── The extended-family site (apps.rozavala.com) ─────────────────
+// ── The extended-family site (zavalaguzman.com) ─────────────────
 // There, vps/family-site.js writes two tags into every page it serves:
 //   <meta name="zs-site" content="family">
 //   <meta name="zs-family" content='{"id":"p…","name":…,"lang":…,"isAdmin":…}'>
@@ -164,7 +164,7 @@ function getGreeting() {
 // user is that person: no profile picker, no kid PIN, no local profiles.
 // Their data is keyed by their id (zsUserKey), not by their name, so a
 // new name keeps everything. On the household site none of this applies.
-var ZS_FAMILY_HOST = 'apps.rozavala.com';
+var ZS_FAMILY_HOSTS = ['zavalaguzman.com', 'www.zavalaguzman.com', 'apps.rozavala.com'];
 var ZS_FAMILY_ID = /^p[a-f0-9]{12}$/;
 var _zsFam;   // undefined until read; null off the family site
 
@@ -173,7 +173,7 @@ function _zsFamilyRead() {
   _zsFam = null;
   try {
     var site = document.querySelector('meta[name="zs-site"]');
-    if ((site && site.getAttribute('content') === 'family') || location.hostname === ZS_FAMILY_HOST) {
+    if ((site && site.getAttribute('content') === 'family') || ZS_FAMILY_HOSTS.indexOf(location.hostname) >= 0) {
       _zsFam = { me: null, user: null };
       var tag = document.querySelector('meta[name="zs-family"]'), me = null;
       try { me = tag ? JSON.parse(tag.getAttribute('content')) : null; } catch (e) { me = null; }

@@ -8,7 +8,7 @@
    - Does NOT run on index.html (hub has its own nav)
    - Does NOT run on little-maestro.html (LM has its own header)
    - On all other app pages: creates nav inside .app container
-   - On the extended-family site (apps.rozavala.com): home is the
+   - On the extended-family site (zavalaguzman.com): home is the
      family hub (/), never index.html
    - If no user is logged in, redirects to index.html — EXCEPT on
      pages that declare themselves household-scoped with

@@ -1,7 +1,7 @@
 /* ================================================================
    ÁLBUMES — the whole family's Google Photos albums (js/albumes.js)
 
-   apps.rozavala.com/albumes.html: the older home of the family's albums.
+   zavalaguzman.com/albumes.html: the older home of the family's albums.
    The albums now live in Recuerdos (recuerdos.html: its timeline, an
    album's sheet, "Agregar un álbum"); while Recuerdos is on, the server
    sends this page's address there (the #/nuevo and #/a/<id>/editar
@@ -315,7 +315,7 @@
 
   function elsewhere() {
     root.innerHTML = '<section class="fam-hello"><h1>Álbumes de fotos</h1>' +
-      '<p>Esta página es parte del sitio de la familia en apps.rozavala.com. · This page belongs to the family site at apps.rozavala.com.</p>' +
+      '<p>Esta página es parte del sitio de la familia en zavalaguzman.com. · This page belongs to the family site at zavalaguzman.com.</p>' +
       '<a class="fam-btn" href="index.html">Ir a las apps · Go to the apps</a></section>';
   }
 

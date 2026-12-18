@@ -2,7 +2,7 @@ const path = require('path');
 
 // Two sites run from this file:
 //   - the household sync server (default): tailnet only, port 3333, ../data;
-//   - the extended-family site (ZS_SITE=family): apps.rozavala.com behind
+//   - the extended-family site (ZS_SITE=family): zavalaguzman.com behind
 //     Cloudflare Access, see vps/family-site.js and vps/FAMILY_SITE.md.
 // PORT and DATA_DIR come from the service's environment (read before .env is
 // loaded, so vps/.env can never move either server).

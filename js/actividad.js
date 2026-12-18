@@ -1,7 +1,7 @@
 /* ================================================================
    ACTIVIDAD — who uses the family site (js/actividad.js)
 
-   apps.rozavala.com/actividad.html, for the site's organizer only: the
+   zavalaguzman.com/actividad.html, for the site's organizer only: the
    server serves the page and its API (/api/family/activity…) only to
    FAMILY_STATS_VIEWERS (else FAMILY_ADMINS) and answers everyone else
    404. What it shows comes from vps/family-activity.js:
@@ -398,7 +398,7 @@
   // Start
   // ---------------------------------------------------------------
   if (typeof zsFamilySite !== 'function' || !zsFamilySite()) {
-    root.innerHTML = '<section class="fam-hello"><h1>Actividad</h1><p>Esta página es parte del sitio de la familia (apps.rozavala.com). · This page is part of the family site.</p></section>';
+    root.innerHTML = '<section class="fam-hello"><h1>Actividad</h1><p>Esta página es parte del sitio de la familia (zavalaguzman.com). · This page is part of the family site.</p></section>';
     return;
   }
   var first = typeof zsFamilyMe === 'function' ? zsFamilyMe() : null;

@@ -1,6 +1,6 @@
 // @ts-check
 // vps/family-tennis.js through vps/family-site.js: the family tennis
-// tournament's API on apps.rozavala.com. The real handler on a bare http
+// tournament's API on zavalaguzman.com. The real handler on a bare http
 // server (127.0.0.1, a random port) over a temporary data folder, with
 // Cloudflare Access played by tests/helpers/fake-access.js. Who may change
 // whose entry (themselves, their own kids, an admin), what only an admin
