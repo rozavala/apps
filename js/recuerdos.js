@@ -1,7 +1,7 @@
 /* ================================================================
    RECUERDOS — one timeline of the family's memories (js/recuerdos.js)
 
-   apps.rozavala.com/recuerdos.html, a catalog app of the family site (an
+   zavalaguzman.com/recuerdos.html, a catalog app of the family site (an
    admin turns it on in the hub's settings). The home-video tapes'
    moments (a short clip each), the family's photo albums and the dated
    recordings of Canciones y poemas, by event, newest first, grouped by
@@ -2680,7 +2680,7 @@
 
   function elsewhere() {
     root.innerHTML = '<section class="fam-hello"><h1>Recuerdos</h1>' +
-      '<p>Esta página es parte del sitio de la familia en apps.rozavala.com. · This page belongs to the family site at apps.rozavala.com.</p>' +
+      '<p>Esta página es parte del sitio de la familia en zavalaguzman.com. · This page belongs to the family site at zavalaguzman.com.</p>' +
       '<a class="fam-btn" href="index.html">Ir a las apps · Go to the apps</a></section>';
   }
 

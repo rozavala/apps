@@ -1,6 +1,6 @@
 // @ts-check
 // vps/family-navidad.js through vps/family-site.js: the Christmas play's API
-// on apps.rozavala.com. The real handler on a bare http server (127.0.0.1, a
+// on zavalaguzman.com. The real handler on a bare http server (127.0.0.1, a
 // random port) over a temporary data folder, with Cloudflare Access played by
 // tests/helpers/fake-access.js. Who may tick whose costume and answer for
 // whom (themselves, their own kids, an admin), what only an admin does, the

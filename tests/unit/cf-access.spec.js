@@ -1,5 +1,5 @@
 // @ts-check
-// vps/cf-access.js: the Cloudflare Access login check behind apps.rozavala.com.
+// vps/cf-access.js: the Cloudflare Access login check behind zavalaguzman.com.
 // A key made in the test, its JWKS served on 127.0.0.1; nothing reaches Cloudflare.
 const { test, expect } = require('@playwright/test');
 const access = require('../../vps/cf-access.js');

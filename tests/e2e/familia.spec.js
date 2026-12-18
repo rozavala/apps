@@ -1,5 +1,5 @@
 // @ts-check
-// The extended family's home page (familia.html on apps.rozavala.com). The page
+// The extended family's home page (familia.html on zavalaguzman.com). The page
 // is the real file with the two tags the family server writes into it
 // (vps/family-site.js injectPage); the API is a fake one inside the test.
 // People and emails are invented.
@@ -227,7 +227,7 @@ test.describe('Actividad (the owner-only dashboard)', () => {
 
 test('off the family site it only says where it belongs', async ({ page }) => {
   await open(page, { inject: false });
-  await expect(page.locator('.fam-hello')).toContainText('apps.rozavala.com');
+  await expect(page.locator('.fam-hello')).toContainText('zavalaguzman.com');
   await expect(page.locator('.fam-hello a')).toHaveAttribute('href', 'index.html');
   await expect(page.locator('.fam-card')).toHaveCount(0);
   // no greeting, no person, and nothing asked of the API

@@ -1,5 +1,5 @@
 // @ts-check
-// Tenis, the family doubles tournament (tenis.html on apps.rozavala.com), in
+// Tenis, the family doubles tournament (tenis.html on zavalaguzman.com), in
 // a browser. The page is the real file with the two tags the family server
 // writes into it (vps/family-site.js injectPage), and its /api/... calls are
 // answered by a stand-in for the site: the real handler on 127.0.0.1 over a

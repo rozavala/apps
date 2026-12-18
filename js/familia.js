@@ -1,7 +1,7 @@
 /* ================================================================
    FAMILIA — the extended family's home page (js/familia.js)
 
-   apps.rozavala.com/ (vps/family-site.js serves familia.html there).
+   zavalaguzman.com/ (vps/family-site.js serves familia.html there).
    Everyone signs in with their own Google account (Cloudflare Access);
    js/auth.js knows who from the page itself (zsFamilyMe). This page:
      - greets the person by their first given name, in one line in the
@@ -711,7 +711,7 @@
 
   function elsewhere() {
     root.innerHTML = '<section class="fam-hello">' + ART.hills() + '<h1>Familia</h1>' +
-      '<p>Esta página es la entrada de la familia en apps.rozavala.com. · This page is the family’s home at apps.rozavala.com.</p>' +
+      '<p>Esta página es la entrada de la familia en zavalaguzman.com. · This page is the family’s home at zavalaguzman.com.</p>' +
       '<a class="fam-btn" href="index.html">Ir a las apps · Go to the apps</a></section>';
   }
 

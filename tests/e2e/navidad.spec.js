@@ -1,6 +1,6 @@
 // @ts-check
 // Navidad, the family's Christmas play and lunch (navidad.html on
-// apps.rozavala.com), in a browser. The page is the real file with the two
+// zavalaguzman.com), in a browser. The page is the real file with the two
 // tags the family server writes into it (vps/family-site.js injectPage), and
 // its /api/... calls are answered by a stand-in for the site: the real handler
 // on 127.0.0.1 over a temporary folder, with Cloudflare Access played by

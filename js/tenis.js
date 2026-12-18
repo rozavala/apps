@@ -1,7 +1,7 @@
 /* ================================================================
    TENIS — the family doubles tournament (js/tenis.js)
 
-   apps.rozavala.com/tenis.html, a catalog app of the family site (an
+   zavalaguzman.com/tenis.html, a catalog app of the family site (an
    admin turns it on in the hub's settings). The server keeps and
    checks everything (vps/family-tennis.js); the maths is
    js/tenis-engine.js, the same on both sides. This page:
@@ -624,7 +624,7 @@
 
   function elsewhere() {
     root.innerHTML = '<section class="fam-hello"><h1>Tenis</h1>' +
-      '<p>Esta página es parte del sitio de la familia en apps.rozavala.com. · This page belongs to the family site at apps.rozavala.com.</p>' +
+      '<p>Esta página es parte del sitio de la familia en zavalaguzman.com. · This page belongs to the family site at zavalaguzman.com.</p>' +
       '<a class="fam-btn" href="index.html">Ir a las apps · Go to the apps</a></section>';
   }
 

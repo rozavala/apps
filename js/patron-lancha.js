@@ -13,7 +13,7 @@
      exams[]            historial de exámenes (NUEVO, últimos 30):
                         {t, p, c, n, s, m:{modId:[aciertos,total]}}
 
-   En el sitio de la familia (apps.rozavala.com, js/auth.js zsFamilySite):
+   En el sitio de la familia (zavalaguzman.com, js/auth.js zsFamilySite):
    la clave es zs_patron_<id de la persona> (zsUserKey), y sync.js la guarda
    en el servidor de la familia como /api/kids/<id>/patron: cada persona, su
    propio progreso. Allí la flecha vuelve a "Familia" (/), y no se usa el

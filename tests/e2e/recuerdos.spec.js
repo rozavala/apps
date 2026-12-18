@@ -1,6 +1,6 @@
 // @ts-check
 // Recuerdos, one timeline of the family's memories (recuerdos.html on
-// apps.rozavala.com), in a browser. The page is the real file with the tags
+// zavalaguzman.com), in a browser. The page is the real file with the tags
 // the family server writes into it (vps/family-site.js injectPage), and its
 // /api/... calls (the memories, the clips with their byte ranges, the
 // posters) are answered by a stand-in for the site: the real handler on

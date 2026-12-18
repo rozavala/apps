@@ -16,7 +16,7 @@
   'use strict';
   if (typeof window === 'undefined') return;
   if (!('serviceWorker' in navigator)) return;
-  // Not on the extended-family site (apps.rozavala.com): every request there
+  // Not on the extended-family site (zavalaguzman.com): every request there
   // must pass Cloudflare Access, and a cached page would outlive the login
   // (and keep serving a stale copy after a sign-out). It is online-only.
   if (typeof zsFamilySite === 'function' && zsFamilySite()) return;

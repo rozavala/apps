@@ -1,4 +1,4 @@
-# ~/.config/systemd/user/zavala-family-cloudflared.service — outbound Cloudflare Tunnel for apps.rozavala.com
+# ~/.config/systemd/user/zavala-family-cloudflared.service — outbound Cloudflare Tunnel for zavalaguzman.com
 # Routes ONLY to the family site on 127.0.0.1:3360 (zavala-family.service); the public hostname,
 # the route and the Access application are set up in the Cloudflare dashboard.
 # Stays inactive until ~/.local/state/zavala-family/cloudflared.env (0600, TUNNEL_TOKEN=...) exists.

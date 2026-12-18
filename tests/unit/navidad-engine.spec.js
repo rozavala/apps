@@ -1,6 +1,6 @@
 // @ts-check
 // js/navidad-engine.js: the Christmas play's logic (Navidad on
-// apps.rozavala.com): ages on the day, costume progress, who says what,
+// zavalaguzman.com): ages on the day, costume progress, who says what,
 // "Mis líneas" and the practice cues. And vps/family-kin.js, the
 // "yourself and your own kids" rule shared by Tenis and Navidad. Plain
 // Node: no page. Every person, role and line is invented.

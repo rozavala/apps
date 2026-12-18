@@ -1,5 +1,5 @@
 // @ts-check
-// vps/family-site.js: apps.rozavala.com, the extended-family site. The real
+// vps/family-site.js: zavalaguzman.com, the extended-family site. The real
 // handler on a bare http server (127.0.0.1, a random port) over a temporary
 // copy of the site, with Cloudflare Access played by tests/helpers/fake-access.js.
 // Every email is invented; nothing reaches Cloudflare or the real servers.
@@ -385,4 +385,30 @@ test('email links: at most 500', async () => {
   expect((await req('PUT', '/api/family/links', { as: ADMIN, body: { email: email(7), treeId: 'I8' } })).status).toBe(200);
   expect((await req('PUT', '/api/family/links', { as: ADMIN, body: { email: email(7), treeId: null } })).status).toBe(200);
   expect((await req('PUT', '/api/family/links', { as: ADMIN, body: { email: 'one.more@example.com', treeId: 'I1' } })).status).toBe(200);
+});
+
+test('a page asked for on an older address goes to the same page on zavalaguzman.com; the API answers everywhere', async () => {
+  const get = (p, headers, method = 'GET', as = UNCLE) => new Promise((resolve, reject) => {
+    const r = http.request(base + '/', { method, path: p, headers: Object.assign(as ? { 'cf-access-jwt-assertion': tok(as) } : {}, headers) }, (res) => {
+      res.resume(); res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location }));
+    });
+    r.on('error', reject); r.end();
+  });
+  expect(FS.FAMILY_HOST).toBe('zavalaguzman.com');
+  for (const h of ['apps.rozavala.com', 'APPS.rozavala.com:443', 'www.zavalaguzman.com']) {
+    expect(await get('/recuerdos.html?mapa=1', { host: h })).toEqual({ status: 302, location: 'https://zavalaguzman.com/recuerdos.html?mapa=1' });
+    expect(await get('/', { 'x-forwarded-host': h })).toEqual({ status: 302, location: 'https://zavalaguzman.com/' });
+    expect((await get('/familia.html', { host: h }, 'HEAD')).status).toBe(302);
+    // the API is not moved: a page still open on the old address keeps working
+    expect((await get('/api/ping', { host: h })).status).toBe(200);
+    // no login, no redirect either: refused as before
+    expect((await get('/', { host: h }, 'GET', null)).status).toBe(403);
+  }
+  // the site's own address and any other host (tests, a preview) are served where they are
+  for (const h of ['zavalaguzman.com', '127.0.0.1', 'evil.example']) {
+    expect((await get('/familia.html', { host: h })).status, h).toBe(200);
+  }
+  // the target is always the fixed address, never one taken from the request
+  const r = /** @type {any} */ (await get('//evil.example/x', { host: 'apps.rozavala.com' }));
+  expect(r.location.startsWith('https://zavalaguzman.com/')).toBe(true);
 });

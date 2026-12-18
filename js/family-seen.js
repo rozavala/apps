@@ -1,7 +1,7 @@
 /* ================================================================
    FAMILY-SEEN — the family site's small beacon for Actividad (js/family-seen.js)
 
-   On apps.rozavala.com the server records which pages a signed-in person
+   On zavalaguzman.com the server records which pages a signed-in person
    opens (vps/family-activity.js). A few things happen inside a page
    without asking the server, so the page says them itself with a
    same-origin POST to /api/family/seen:

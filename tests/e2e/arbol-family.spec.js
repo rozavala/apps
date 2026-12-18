@@ -1,5 +1,5 @@
 // @ts-check
-// Árbol familiar on the extended-family site (apps.rozavala.com), on the
+// Árbol familiar on the extended-family site (zavalaguzman.com), on the
 // FICTIONAL sample family (tests/helpers/gedcom-samples.js). The page is the
 // real file with the tags the family server writes into it
 // (vps/family-site.js injectPage); its server, the page's own origin there,

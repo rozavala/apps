@@ -1,7 +1,7 @@
 /* ================================================================
    NAVIDAD — the family's Christmas play and lunch (js/navidad.js)
 
-   apps.rozavala.com/navidad.html, a catalog app of the family site (an
+   zavalaguzman.com/navidad.html, a catalog app of the family site (an
    admin turns it on in the hub's settings). The server keeps and checks
    everything (vps/family-navidad.js); the play's logic is
    js/navidad-engine.js, the same on both sides; the costume avatars are
@@ -894,7 +894,7 @@
 
   function elsewhere() {
     root.innerHTML = '<section class="fam-hello"><h1>Navidad</h1>' +
-      '<p>Esta página es parte del sitio de la familia en apps.rozavala.com. · This page belongs to the family site at apps.rozavala.com.</p>' +
+      '<p>Esta página es parte del sitio de la familia en zavalaguzman.com. · This page belongs to the family site at zavalaguzman.com.</p>' +
       '<a class="fam-btn" href="index.html">Ir a las apps · Go to the apps</a></section>';
   }
 

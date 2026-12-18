@@ -1,5 +1,5 @@
 // @ts-check
-// Actividad (actividad.html on apps.rozavala.com): the owner-only dashboard of
+// Actividad (actividad.html on zavalaguzman.com): the owner-only dashboard of
 // who uses the family site. The page is the real file with the tags the family
 // server writes into it (vps/family-site.js injectPage); the API is a fake one in
 // the test, whose answers are made by the server's own vps/family-activity.js

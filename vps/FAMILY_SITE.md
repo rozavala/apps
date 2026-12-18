@@ -1,11 +1,11 @@
-# apps.rozavala.com — the extended-family site
+# zavalaguzman.com — the extended-family site
 
 *Un sitio para los abuelos, tíos y primos: cada uno entra con su cuenta de Google y comparten un árbol familiar propio, aparte del de la casa.*
 
 The same server code as the household sync server (`vps/server.js`), run a
 second time as `zavala-family.service` with `ZS_SITE=family`, its own port
 (3360) and its own data folder. A Cloudflare Tunnel publishes it as
-`https://apps.rozavala.com`, and Cloudflare Access (Google login) stands in
+`https://zavalaguzman.com`, and Cloudflare Access (Google login) stands in
 front of it. It follows the pattern of `casas.rozavala.com`.
 
 What the family gets:
@@ -346,8 +346,10 @@ a terminal.
    keeps running the code it started with.
 
 6. **Cloudflare** (dashboard, as for casas.rozavala.com):
-   - a tunnel with the public hostname `apps.rozavala.com` → `http://127.0.0.1:3360`;
-   - a self-hosted Access application for `apps.rozavala.com` with the Google
+   - a tunnel with the public hostnames `zavalaguzman.com` and
+     `www.zavalaguzman.com` → `http://127.0.0.1:3360` (and `apps.rozavala.com`,
+     the site's first address, which still works);
+   - a self-hosted Access application for all three hostnames with the Google
      login and an Allow policy listing the family's emails;
    - copy its AUD tag into `family.env` (step 3), then
      `sudo systemctl restart zavala-family.service`.
@@ -363,10 +365,21 @@ a terminal.
    systemctl --user enable --now zavala-family-cloudflared.service
    ```
 
-8. Open https://apps.rozavala.com and sign in. As an admin, open Árbol
+8. Open https://zavalaguzman.com and sign in. As an admin, open Árbol
    familiar → Administrar to import the family's GEDCOM file, then add
    yourself to the roster (Ajustes → Miembros de la familia) so the hub
    greets you by your own name rather than one made from your email.
+
+### The older address
+
+The site began at `apps.rozavala.com`. That name and `www.zavalaguzman.com`
+stay on the same tunnel and the same Access application, and the server
+(`FAMILY_HOST` / `FAMILY_OLD_HOSTS` in `vps/family-site.js`) answers a page
+asked for on either with a 302 to the same path on `zavalaguzman.com`. The
+API answers on every address, so a page left open on the old one keeps
+working until it is reloaded. Each address has its own browser storage, so
+the few things a browser keeps for itself (not the synced data) start over
+once on the new one.
 
 ## Everyday
 

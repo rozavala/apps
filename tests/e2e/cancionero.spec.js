@@ -1,6 +1,6 @@
 // @ts-check
 // Cancionero, the family's songs and poems (cancionero.html on
-// apps.rozavala.com), in a browser. The page is the real file with the tags
+// zavalaguzman.com), in a browser. The page is the real file with the tags
 // the family server writes into it (vps/family-site.js injectPage), and its
 // /api/... calls (JSON, the uploads and the recordings' byte ranges) are
 // answered by a stand-in for the site: the real handler on 127.0.0.1 over a
@@ -549,7 +549,7 @@ test.describe('Cancionero', () => {
     await page.route(/tail57521e\.ts\.net/, r => r.abort());
     await page.goto('/cancionero.html');
     await expect(page.getByRole('heading', { level: 1, name: 'Canciones y poemas' })).toBeVisible();
-    await expect(page.locator('#cn-root')).toContainText('apps.rozavala.com');
+    await expect(page.locator('#cn-root')).toContainText('zavalaguzman.com');
   });
 });
 
