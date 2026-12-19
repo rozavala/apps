@@ -66,6 +66,14 @@
        admins; the server says so with canSeeActivity): a link to
        actividad.html in the settings. Nobody else sees it, and the server
        answers them 404;
+     - "Instalar como app": a small hint under the top bar to put the site on
+       the home screen as an app (vps/FAMILY_SITE.md "Instalar como app"):
+       on Chrome and Edge (Android, computers) an "Instalar" button, once the
+       browser offers it (beforeinstallprompt); on an iPhone or iPad the steps
+       (Compartir, then "Agregar a inicio"; iPadOS says it is a Mac: told
+       apart by its touch screen). Never when already opened as the app
+       (display-mode standalone, navigator.standalone); "×" hides it for good
+       in this browser (localStorage zs_fam_install_hint);
      - at the bottom, one line saying the site records which pages are
        visited and that only the organizer sees it.
    Off the family site it just says where it belongs.
@@ -245,6 +253,56 @@
       '<button type="button" data-act="lang" data-lang="es" aria-pressed="' + (l !== 'en') + '">ES</button>' +
       '<button type="button" data-act="lang" data-lang="en" aria-pressed="' + (l === 'en') + '">EN</button></div></header>';
   }
+
+  // "Instalar como app": the site on the home screen as an app. Chrome and Edge offer it
+  // themselves (beforeinstallprompt: an "Instalar" button); Safari on an iPhone or iPad has
+  // no such event, so it gets the steps. Nothing on other browsers, inside the app, or after "×".
+  var INSTALL_KEY = 'zs_fam_install_hint';
+  var install = { prompt: null };
+  function standalone() {
+    try { if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) return true; } catch (e) {}
+    return window.navigator.standalone === true;
+  }
+  // iPadOS asks for desktop pages and says it is a Mac: a Mac with a touch screen is an iPad
+  function isIOS() {
+    var ua = navigator.userAgent || '';
+    return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  }
+  function installHidden() {
+    try { return window.localStorage.getItem(INSTALL_KEY) === 'hidden'; } catch (e) { return false; }
+  }
+  var SHARE_ICON = '<svg class="fam-share" width="18" height="20" viewBox="0 0 18 20" aria-hidden="true" focusable="false">' +
+    '<path d="M9 13V2M5 5.5 9 1.5l4 4M6 8H3.5A1.5 1.5 0 0 0 2 9.5v8A1.5 1.5 0 0 0 3.5 19h11a1.5 1.5 0 0 0 1.5-1.5v-8A1.5 1.5 0 0 0 14.5 8H12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>';
+  function installHint() {
+    if (standalone() || installHidden()) return '';
+    var body;
+    if (install.prompt) {
+      body = '<p>' + esc(T('Ábrela como una app, con su propio ícono.', 'Open it like an app, with its own icon.')) + '</p>' +
+        '<button class="fam-btn fam-install-go" type="button" data-act="install">' + esc(T('Instalar', 'Install')) + '</button>';
+    } else if (isIOS()) {
+      body = '<p>' + esc(T('Ábrela como una app: toca ', 'Open it like an app: tap ')) + '<b class="fam-nowrap">' + SHARE_ICON + esc(T('Compartir', 'Share')) + '</b>' +
+        esc(T(' y luego ', ', then ')) + '<b>' + esc(T('“Agregar a inicio”', '“Add to Home Screen”')) + '</b>.</p>';
+    } else return '';
+    return '<aside class="fam-install" aria-labelledby="fam-install-h"><div class="fam-install-art">' + ART.emblem() + '</div>' +
+      '<div class="fam-install-txt"><h2 id="fam-install-h">' + esc(T('Instalar como app', 'Install as an app')) + '</h2>' + body + '</div>' +
+      '<button class="fam-install-x" type="button" data-act="installhide" aria-label="' + esc(T('No mostrar más', 'Don’t show again')) + '">×</button></aside>';
+  }
+  function installNow() {
+    var p = install.prompt;
+    if (!p) return;
+    install.prompt = null;
+    p.prompt();
+    var done = function() { render(); };
+    if (p.userChoice && p.userChoice.then) p.userChoice.then(done, done); else done();
+  }
+  window.addEventListener('beforeinstallprompt', function(e) {
+    // left alone after "×" (or inside the app): the browser's own install stays as it is
+    if (standalone() || installHidden()) return;
+    e.preventDefault();
+    install.prompt = e;
+    if (S.me) render();
+  });
+  window.addEventListener('appinstalled', function() { install.prompt = null; if (S.me) render(); });
 
   // The greeting's name: the first given name ("Pedro Prueba" -> "Pedro"); a family
   // title stays with the name after it ("Tía Carmen", not "Tía"). Lists keep the full name.
@@ -706,7 +764,7 @@
       return;
     }
     // the photo, what is coming, the apps; then the day's small cards, the settings, the footer
-    root.innerHTML = top() + banner() + events() + cards() + birthdays() + cancionero() + recuerdos() + admin() + foot();
+    root.innerHTML = top() + installHint() + banner() + events() + cards() + birthdays() + cancionero() + recuerdos() + admin() + foot();
   }
 
   function elsewhere() {
@@ -885,6 +943,11 @@
     var act = el.getAttribute('data-act');
     if (act === 'lang') setLang(el.getAttribute('data-lang'));
     else if (act === 'reload') location.reload();
+    else if (act === 'install') installNow();
+    else if (act === 'installhide') {
+      try { window.localStorage.setItem(INSTALL_KEY, 'hidden'); } catch (e) {}
+      install.prompt = null; render();
+    }
     else if (act === 'linkadd' && S.draft && S.draft.links.length < 8) { S.draft.links.push({ title: { es: '', en: '' }, about: { es: '', en: '' }, url: 'https://' }); S.msg = null; render(); }
     else if (act === 'linkdel' && S.draft) { S.draft.links.splice(parseInt(el.getAttribute('data-i'), 10), 1); S.msg = null; render(); }
     else if (act === 'save') saveSettings();

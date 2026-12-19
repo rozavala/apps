@@ -41,7 +41,8 @@
        change them; PUT /api/me refuses a name.
      - Static files: an exact list, worked out at start from the hub page
        and the catalog pages' own <script>/<link> tags (js/, css/, icons/
-       only). No directory listings, no dotfiles, nothing from vps/ or
+       only), plus the app's manifest and icons (familia.webmanifest, the
+       site installed as an app; behind the login like the rest). No directory listings, no dotfiles, nothing from vps/ or
        any data folder; a path is never joined from the request.
      - Actividad (vps/family-activity.js): each signed-in person's page loads
        and a few things opened in them are recorded (fixed values and checked
@@ -173,8 +174,16 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.webp': 'image/webp',
-  '.woff2': 'font/woff2'
+  '.woff2': 'font/woff2',
+  '.webmanifest': 'application/manifest+json; charset=utf-8'
 };
+// The site as an app on a phone, an iPad or a computer ("Agregar a inicio", "Instalar app"):
+// its own manifest, icons and iOS tags (see injectPage and vps/FAMILY_SITE.md "Instalar como
+// app"). Served like every other file: only with a login. No service worker: online-only.
+const APP_MANIFEST = 'familia.webmanifest';
+const APP_TOUCH_ICON = 'icons/familia-180.png';
+const APP_FAVICON = 'icons/familia.svg';
+const APP_TITLE = 'Zavala Guzmán';
 const ASSET_RE = /^(?:js|css|icons)\/[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*\.(?:js|css|svg|png|webp|woff2)$/;
 
 // ---------------------------------------------------------------
@@ -532,19 +541,44 @@ function staticIndex(rootDir) {
     }
   }
   addPage(HUB, 'hub', ['/', '/' + HUB]);
+  // the app's manifest and the icons it and the pages' head tags name: with the hub, always on
+  if (add('/' + APP_MANIFEST, APP_MANIFEST, 'hub', false)) {
+    let icons = [];
+    try { icons = JSON.parse(fs.readFileSync(files.get('/' + APP_MANIFEST).file, 'utf8')).icons || []; }
+    catch { console.warn('[family] ' + APP_MANIFEST + ' is not valid JSON'); }
+    for (const i of icons) {
+      const rel = String((i && i.src) || '').replace(/^\//, '');
+      if (!ASSET_RE.test(rel) || rel.indexOf('..') !== -1 || !add('/' + rel, rel, 'hub', false)) console.warn('[family] ' + APP_MANIFEST + ' names an icon that is not here: ' + rel);
+    }
+  } else console.warn('[family] ' + APP_MANIFEST + ' is missing: the site cannot be installed as an app');
+  for (const rel of [APP_TOUCH_ICON, APP_FAVICON]) if (!add('/' + rel, rel, 'hub', false)) console.warn('[family] ' + rel + ' is missing');
   for (const app of CATALOG) addPage(app.page, app.id, ['/' + app.page]);
   addPage(STATS_PAGE, 'stats', ['/' + STATS_PAGE]);
   return files;
 }
 
 // The person and the site flag go into every page, so the scripts know at once
-// who is signed in (js/auth.js reads them). The manifest link goes: it points at
-// the household's start page.
+// who is signed in (js/auth.js reads them). The page's own manifest and icon tags go
+// (they are the household's: its manifest points at the household's start page, and
+// iOS ignores an SVG touch icon); the family app's go in instead, at the end of the
+// head. The manifest is fetched with credentials: without the Access cookie it is a 403.
+const APP_TAGS =
+  '<link rel="manifest" href="/' + APP_MANIFEST + '" crossorigin="use-credentials">' +
+  '<link rel="icon" type="image/svg+xml" href="/' + APP_FAVICON + '">' +
+  '<link rel="apple-touch-icon" href="/' + APP_TOUCH_ICON + '">' +
+  '<meta name="apple-mobile-web-app-capable" content="yes">' +
+  '<meta name="mobile-web-app-capable" content="yes">' +
+  '<meta name="apple-mobile-web-app-title" content="' + escAttr(APP_TITLE) + '">' +
+  '<meta name="apple-mobile-web-app-status-bar-style" content="default">' +
+  '<meta name="application-name" content="' + escAttr(APP_TITLE) + '">';
 function injectPage(html, me) {
   const tags = '<meta name="zs-site" content="family"><meta name="zs-family" content="' + escAttr(JSON.stringify(me)) + '">';
-  html = html.replace(/<link\b[^>]*\brel=["']manifest["'][^>]*>\s*/i, '');
+  html = html.replace(/<link\b[^>]*\brel=["'](?:manifest|icon|shortcut icon|apple-touch-icon(?:-precomposed)?)["'][^>]*>[ \t]*\r?\n?/gi, '');
+  html = html.replace(/<meta\b[^>]*\bname=["'](?:apple-mobile-web-app-[a-z-]+|mobile-web-app-capable|application-name)["'][^>]*>[ \t]*\r?\n?/gi, '');
+  const end = html.search(/<\/head\s*>/i);
+  if (end !== -1) html = html.slice(0, end) + APP_TAGS + html.slice(end);
   const m = /<head\b[^>]*>/i.exec(html);
-  return m ? html.slice(0, m.index + m[0].length) + tags + html.slice(m.index + m[0].length) : tags + html;
+  return m ? html.slice(0, m.index + m[0].length) + tags + html.slice(m.index + m[0].length) : tags + APP_TAGS + html;
 }
 
 // ---------------------------------------------------------------
@@ -1240,4 +1274,4 @@ function main({ port, dataDir, env, fail }) {
   return server;
 }
 
-module.exports = { main, createHandler, FAMILY_HOST, FAMILY_OLD_HOSTS, injectPage, pageAssets, cleanLink, defaultName, membersStore, CATALOG, HUB, STATS_PAGE };
+module.exports = { main, createHandler, APP_MANIFEST, FAMILY_HOST, FAMILY_OLD_HOSTS, injectPage, pageAssets, cleanLink, defaultName, membersStore, CATALOG, HUB, STATS_PAGE };

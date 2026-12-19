@@ -169,11 +169,13 @@ before (port 3333, `../data`, tailnet only).
   starts with a dot.
 - **Static files are an exact list**, worked out at start from the hub page
   and the catalog pages' own `<script>`/`<link>` tags (`js/`, `css/`,
-  `icons/` only). `/` is the hub; an app page is served only while it is
+  `icons/` only), plus the app's manifest and icons (`familia.webmanifest`,
+  see "Instalar como app"). `/` is the hub; an app page is served only while it is
   turned on. Never `vps/`, any data folder, `.git`, dotfiles or a directory
   listing. A file path is never built from the request.
 - **No service worker** on this site (`js/pwa.js`): every request must pass
-  Access, and a cached page would outlive a sign-out. It is online-only.
+  Access, and a cached page would outlive a sign-out. It is online-only,
+  installed as an app too (see "Instalar como app").
 - **The port is the family site's alone.** 3334 is taken on the DEV box by
   the private Finance app; the first install pointed the tunnel at it and
   the family service could not start (EADDRINUSE), so the tunnel reached
@@ -416,6 +418,65 @@ once on the new one.
 - **A tree change to undo:** the last 10 copies of each tree piece are in
   `DATA_DIR/.history/_household/`. Copy a manifest (`family_tree`) and its
   pieces with the same `ts` back into `_household/`.
+
+## Instalar como app
+
+*El sitio se puede poner en la pantalla de inicio del teléfono, del iPad o
+del computador y abrirse como una app: con su nombre («Zavala Guzmán»,
+«Familia» bajo el ícono), su ícono (un árbol sobre «ZG») y a pantalla
+completa, en la página de la familia. Sigue necesitando internet y la
+sesión de Google, igual que en el navegador.*
+
+**How to install it**
+
+- **iPhone, iPad (Safari):** open zavalaguzman.com, tap Compartir (Share),
+  then «Agregar a inicio» (Add to Home Screen). The name is already filled in.
+- **Android (Chrome), computer (Chrome, Edge):** the hub shows «Instalar como
+  app» with an «Instalar» button when the browser offers it; or the browser's
+  menu → «Instalar app» / «Agregar a la pantalla principal».
+- The hub's hint («Instalar como app», under the greeting) only shows where
+  it helps: an «Instalar» button on Chrome and Edge once the browser offers to
+  install (`beforeinstallprompt`), the steps on an iPhone or iPad (iPadOS says
+  it is a Mac: a Mac with a touch screen is taken for an iPad). Never inside the
+  app itself (`display-mode: standalone`, `navigator.standalone`), never on
+  other browsers. «×» hides it for good in that browser
+  (`localStorage` `zs_fam_install_hint`); the browser's own install menu stays.
+- Inside the app there is no browser back button on an iPhone: every page has
+  «‹ Familia» at the top, and Android's back gesture works as usual.
+
+**How it works**
+
+- `familia.webmanifest` (the repo root; `application/manifest+json`): name,
+  short name, `start_url` and `scope` `/`, `display: standalone`, the hub's
+  colours, and the icons `icons/familia-192.png`, `icons/familia-512.png` and
+  `icons/familia-maskable-512.png` (the drawing inside the safe zone).
+- The family server writes the app's tags into every page it serves
+  (`injectPage` in `vps/family-site.js`), at the end of the head: the manifest
+  link with `crossorigin="use-credentials"` (without it Chrome fetches the
+  manifest without the Access cookie and gets a 403), `icons/familia.svg` as the
+  tab icon, `icons/familia-180.png` as the `apple-touch-icon` (iOS ignores an
+  SVG one), `apple-mobile-web-app-capable` and `mobile-web-app-capable` `yes`,
+  `apple-mobile-web-app-title` «Zavala Guzmán» and the status bar style
+  `default`. The page's own manifest, icon and `apple-mobile-web-app-*` tags
+  (the household's) are taken out first. The html files themselves are not
+  changed: the household site keeps its own manifest, icon and tags.
+- The manifest and the icons are on the static list with the hub: like every
+  other file, only with an Access login (a 403 without one).
+- **No service worker.** Chrome installs a site with a manifest without one
+  (checked with Chrome 159's installability check, `Page.getInstallabilityErrors`:
+  no errors on the local family server with a fake Access login). The app is
+  online-only: no page or API answer is cached, so nothing outlives a sign-out.
+- The icons are drawn in `icons/familia.svg` and `icons/familia-maskable.svg`;
+  `node tools/render-family-icons.js` makes the PNGs (system Chrome via
+  Playwright). Run it after changing either SVG and commit the PNGs.
+
+**How often it asks to sign in again (operator).** The installed app keeps
+the browser's cookies, so the Cloudflare Access session decides it: when the
+session ends, the next start shows the Google login again. Set it in the
+Cloudflare dashboard: Zero Trust → Access → Applications → the family site's
+application → Session duration. A long one (1 month) suits the family; with
+the default (24 hours) the app asks every day. The Access session duration is
+a dashboard setting only: nothing in this repository changes it.
 
 ## Invitados (guests)
 
@@ -1896,7 +1957,9 @@ site count as desktop.
 - Client: `js/auth.js` (`zsFamilySite`, `zsFamilyMe`, `zsUserKey`),
   `js/sync.js` (same-origin server, only the person's data),
   `js/nav.js` (home is `/`), `js/pwa.js` (no service worker),
-  `js/timer.js` and `js/off-hours.js` (off), `js/familia.js` (the hub).
+  `js/timer.js` and `js/off-hours.js` (off), `js/familia.js` (the hub, with the
+  "Instalar como app" hint); the app: `familia.webmanifest`, `icons/familia*`,
+  `tools/render-family-icons.js`, `APP_TAGS` in `vps/family-site.js`.
 - Tests: `tests/unit/cf-access.spec.js`, `tests/unit/family-site-server.spec.js`,
   `tests/unit/family-members-server.spec.js`, `tests/unit/family-tree.spec.js`,
   `tests/unit/kids-store.spec.js`, `tests/e2e/familia.spec.js`,

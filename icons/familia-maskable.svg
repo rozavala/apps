@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- icons/familia.svg for a maskable icon (and iOS): the background fills the square and
+       the drawing is scaled into the central safe zone (a circle of 80% of the width).
+       PNG renders: tools/render-family-icons.js. -->
+  <rect width="512" height="512" fill="#2C6B41"/>
+  <g transform="translate(256 256) scale(0.82) translate(-256 -254)">
+    <ellipse cx="256" cy="318" rx="118" ry="16" fill="#1F4F30"/>
+    <path d="M256 318V196M256 262l-40-30M256 244l38-30" stroke="#F6EFE3" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <circle cx="190" cy="170" r="58" fill="#8CC07F"/>
+    <circle cx="322" cy="170" r="58" fill="#6DAE63"/>
+    <circle cx="256" cy="126" r="68" fill="#A9D49B"/>
+    <circle cx="206" cy="140" r="12" fill="#F2C14E"/>
+    <circle cx="300" cy="118" r="12" fill="#E9874F"/>
+    <circle cx="330" cy="188" r="12" fill="#F2C14E"/>
+    <circle cx="176" cy="196" r="12" fill="#E9874F"/>
+    <path d="M168 362h62l-62 78h62" stroke="#F6EFE3" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <path d="M340 376a40 40 0 1 0 4 34h-30" stroke="#F6EFE3" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+</svg>
