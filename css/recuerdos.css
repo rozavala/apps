@@ -248,6 +248,41 @@ html.rc-noscroll, html.rc-noscroll body { overflow: hidden; }
 .rc-adminbox { margin: 14px 0 0; padding-top: 12px; border-top: 1px dashed var(--rc-line); }
 .rc-saved { color: #2C6B41; margin-top: 8px !important; }
 
+/* "Lo que recuerda la familia": the family's notes, open to all (unlike "¿Nos ayudas?", private) */
+.rc-notas { margin: 18px 0 6px; padding: 14px; border-radius: 14px; background: var(--rc-paper); border: 2px solid var(--rc-line); }
+.rc-notas h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-family: var(--font-display); font-weight: 800; font-size: 1.15rem; color: var(--rc-rust-dk); }
+.rc-nlist { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 10px; }
+.rc-nota { padding: 10px 12px; border-radius: 12px; background: var(--rc-cream); border-left: 4px solid #D9BFA8; min-width: 0; }
+.rc-nota.hidden-n { opacity: .72; border-left-color: #B9A99A; background: #F3EEE8; }
+.rc-nota.editing { background: #fff; border-left-color: var(--rc-rust); }
+.rc-nby { margin: 0; font-size: .9rem; color: var(--rc-muted); overflow-wrap: anywhere; }
+.rc-nby b { color: #4E3226; }
+.rc-nhid { display: inline-block; margin-top: 2px; padding: 1px 8px; border-radius: 999px; background: #E8DED3; color: #4E3E34; font-size: .8rem; font-weight: 800; }
+.rc-ntext { margin: 6px 0 0; white-space: pre-line; overflow-wrap: anywhere; line-height: 1.45; color: #2F241E; }
+.rc-ntime {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 36px; margin-top: 6px; padding: 2px 12px 2px 8px;
+  border-radius: 999px; border: 2px solid #E0CDB9; background: #fff; color: var(--rc-rust-dk); font: 800 .92rem var(--font-body); cursor: pointer;
+}
+.rc-ntime:hover { border-color: var(--rc-rust); }
+.rc-ntime:focus-visible, .rc-nbtn:focus-visible { outline: 3px solid var(--fam-clay); outline-offset: 2px; }
+.rc-nacts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; }
+.rc-nq { font-weight: 800; color: #4E3226; }
+.rc-nbtn { min-height: 44px; padding: 0 6px; border: 0; background: none; color: var(--rc-rust); font: 800 .92rem var(--font-body); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.rc-nbtn:hover { color: var(--rc-rust-dk); }
+.rc-nform .fam-row { margin-top: 8px; }
+.rc-nwho { margin: 6px 0 0; color: var(--rc-muted); }
+.rc-notas .rc-echk { margin-top: 2px; }
+/* on a card: how many; on the front: the latest few */
+.rc-ncount { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; color: var(--rc-rust); font-size: .85rem; font-weight: 800; }
+.rc-latest { margin: 14px 0 6px; padding: 12px 14px; border-radius: 14px; background: var(--rc-paper); border: 1px solid var(--rc-line); }
+.rc-lh { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-family: var(--font-display); font-weight: 800; font-size: 1.1rem; color: var(--rc-rust-dk); }
+.rc-latest ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.rc-lnote { display: grid; gap: 2px; min-height: 44px; padding: 6px 4px; border-radius: 10px; text-decoration: none; color: inherit; }
+.rc-lnote:hover .rc-ltext { text-decoration: underline; }
+.rc-lnote:focus-visible { outline: 3px solid var(--fam-clay); outline-offset: 2px; }
+.rc-ltext { color: #2F241E; font-style: italic; overflow-wrap: anywhere; }
+.rc-lby { color: var(--rc-muted); font-size: .88rem; overflow-wrap: anywhere; }
+
 /* the admin's moment editor */
 .rc-edit { display: grid; gap: 2px; }
 .rc-efs { margin: 12px 0 0; padding: 10px 12px 12px; border: 1px solid var(--rc-line); border-radius: 12px; min-width: 0; }
