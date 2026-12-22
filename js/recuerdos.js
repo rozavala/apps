@@ -86,7 +86,9 @@
        completa", Esc), from a collection, a year's header, a person's
        page, any filtered timeline and a spot of the map; the address
        keeps it (&seguido=1, &anio=, &azar=); where it was left is kept
-       in the tab;
+       in the tab. The hub's "Ponme recuerdos" links to the whole
+       timeline shuffled with &ya=1: it starts by itself (where the
+       browser lets it play without a tap here; else "Empezar");
      - "Voces" (?voces=1, from "Voces (N)" at the top): the family's
        voices as audio, a card a person ("Escuchar todas", and "Escuchar
        todo"); "Su voz" on a person's page; "Escuchar" on a dicho's card
@@ -1627,11 +1629,11 @@
     return 'seguido=1' + (P.q.src === 'year' ? '&anio=' + P.q.y : '') + (P.q.seed ? '&azar=' + P.q.seed : '');
   }
   function withParams(qs, extra) { return extra ? (qs ? qs + '&' + extra : '?' + extra) : qs; }
-  /** The player asked for by the address: { on, y, seed }. */
+  /** The player asked for by the address: { on, y, seed, now } (now: &ya=1, the hub's "Ponme recuerdos"). */
   function readSeg() {
     var p = new URLSearchParams(location.search.replace(/^\?/, ''));
     var y = /^(1[89]|20)\d\d$/.test(p.get('anio') || '') ? +p.get('anio') : null, seed = /^\d{1,10}$/.test(p.get('azar') || '') ? +p.get('azar') : null;
-    return { on: p.get('seguido') === '1', y: y, seed: C && C.okSeed(seed) ? seed : null };
+    return { on: p.get('seguido') === '1', y: y, seed: C && C.okSeed(seed) ? seed : null, now: p.get('ya') === '1' };
   }
   function cur() { return P && S.byId[P.ids[P.i]]; }
 
@@ -1703,10 +1705,19 @@
     var q = null, sm = /^#sitio-([a-z0-9-]{1,40})$/.exec(location.hash);
     if (S.view === 'mapa' && sm && S.spById[sm[1]]) q = { src: 'spot', spot: sm[1], seed: w.seed };
     else if (S.view === 'list') q = w.y ? { src: 'year', y: w.y, seed: w.seed } : { src: 'list', seed: w.seed };
-    if (!q || !openSeguido(q, false)) {
+    if (q && openSeguido(q, false)) {
+      // &ya=1 (the hub's "Ponme recuerdos", one tap there): it starts by itself, as if "Empezar"
+      // were pressed; a browser that wants a tap on this page first (no sound before one) stops
+      // it at the first clip with "Empezar" (clipNow). The address keeps the rest, not &ya.
+      if (w.now) {
+        history.replaceState(history.state, '', location.pathname + queryString() + location.hash);
+        P.playing = true;
+        go(P.i);
+      }
+    } else {
       // nothing to play there: the address without it
       var p = new URLSearchParams(location.search.replace(/^\?/, ''));
-      ['seguido', 'anio', 'azar'].forEach(function (k) { p.delete(k); });
+      ['seguido', 'anio', 'azar', 'ya'].forEach(function (k) { p.delete(k); });
       var s = p.toString();
       history.replaceState(history.state, '', location.pathname + (s ? '?' + s : '') + location.hash);
     }

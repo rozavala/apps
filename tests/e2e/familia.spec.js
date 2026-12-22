@@ -83,19 +83,27 @@ async function open(page, o = {}) {
   return api;
 }
 
-test('greets the person by name, in Spanish, with a card for each app and link', async ({ page }) => {
+test('greets the person by name, in Spanish; the tree under Personas, a link card under Más', async ({ page }) => {
   await open(page);
   await expect(page.locator('.fam-greet')).toHaveText('Hola, Abuela');
   await expect(page.locator('html')).toHaveAttribute('lang', 'es');
-  const cards = page.locator('.fam-card');
-  await expect(cards).toHaveCount(2);
-  await expect(cards.nth(0)).toHaveAttribute('href', 'arbol-familiar.html');
-  await expect(cards.nth(0)).toContainText('Árbol familiar');
-  await expect(cards.nth(1)).toHaveAttribute('href', 'https://casas.rozavala.com/');
-  await expect(cards.nth(1)).toContainText('Casas');
-  await expect(cards.nth(1)).toContainText('casas.rozavala.com');
+  // only the tree is on: one choice, Personas (Ver and Escuchar have nothing in them)
+  await expect(page.locator('.fam-door')).toHaveCount(1);
+  await expect(page.locator('#fam-door-personas .fam-door-txt b')).toHaveText('Personas');
+  await page.locator('#fam-door-personas').click();
+  const tree = page.locator('#fam-g-personas a.fam-row-go');
+  await expect(tree).toHaveCount(1);
+  await expect(tree).toHaveAttribute('href', 'arbol-familiar.html');
+  await expect(tree).toContainText('Árbol familiar');
+  const links = page.locator('.fam-more a.fam-morelink');
+  await expect(links).toHaveCount(1);
+  await expect(links).toHaveAttribute('href', 'https://casas.rozavala.com/');
+  await expect(links).toContainText('Casas');
+  await expect(links).toContainText('casas.rozavala.com');
   // hand-drawn art, not emoji
-  await expect(cards.nth(0).locator('svg')).toHaveCount(2);
+  await expect(page.locator('#fam-door-personas svg')).toHaveCount(2);
+  await expect(tree.locator('svg')).toHaveCount(2);
+  expect(await page.locator('#fam-root').textContent()).not.toMatch(/\p{Extended_Pictographic}/u);
   // nobody's list of the family on the hub (the admins have it in the settings)
   await expect(page.locator('.fam-people')).toHaveCount(0);
   await expect(page.getByText('Tío Pedro')).toHaveCount(0);
@@ -105,10 +113,13 @@ test('greets the person by name, in Spanish, with a card for each app and link',
   await expect(page.locator('#fam-admin')).toHaveCount(0);
 });
 
-test('an app that is turned off has no card; an unsafe link is never drawn', async ({ page }) => {
+test('an app that is turned off is not offered; an unsafe link is never drawn', async ({ page }) => {
   await open(page, { apps: [Object.assign({ enabled: false }, ARBOL)], links: [{ title: { es: 'Malo' }, url: 'javascript:alert(1)' }, { title: { es: 'Fotos' }, url: 'https://example.com/fotos' }] });
-  await expect(page.locator('.fam-card')).toHaveCount(1);
-  await expect(page.locator('.fam-card')).toHaveAttribute('href', 'https://example.com/fotos');
+  await expect(page.locator('.fam-morelink')).toHaveCount(1);
+  await expect(page.locator('.fam-morelink')).toHaveAttribute('href', 'https://example.com/fotos');
+  // nothing in any of the three choices (and nobody's birthday known): none drawn
+  await expect(page.locator('.fam-door')).toHaveCount(0);
+  await expect(page.locator('a[href="arbol-familiar.html"]')).toHaveCount(0);
   await expect(page.locator('a[href^="javascript"]')).toHaveCount(0);
 });
 
@@ -141,8 +152,11 @@ test('English with one tap, saved with the person', async ({ page }) => {
   const api = await open(page);
   await page.click('[data-act=lang][data-lang=en]');
   await expect(page.locator('.fam-greet')).toHaveText('Hello, Abuela');
-  await expect(page.locator('.fam-card').nth(0)).toContainText('Family tree');
-  await expect(page.locator('.fam-card').nth(1)).toContainText('Houses');
+  await expect(page.locator('#fam-door-personas .fam-door-txt b')).toHaveText('People');
+  await page.locator('#fam-door-personas').click();
+  await expect(page.locator('#fam-g-personas .fam-row-go')).toContainText('Family tree');
+  await expect(page.locator('.fam-morelink')).toContainText('Houses');
+  await expect(page.locator('#fam-more-h')).toHaveText('More');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect.poll(() => api.puts.length).toBe(1);
   expect(api.puts[0]).toEqual({ url: '/api/me', body: { lang: 'en' } });
@@ -179,9 +193,10 @@ test('an admin turns an app off and edits the link cards; bad addresses are caug
       { title: { es: 'Fotos del verano', en: '' }, about: { es: '', en: '' }, url: 'https://example.com/fotos' }
     ]
   });
-  await expect(page.locator('.fam-card')).toHaveCount(2);
-  await expect(page.locator('.fam-card').nth(1)).toContainText('Fotos del verano');
-  await expect(page.locator('.fam-card[href="arbol-familiar.html"]')).toHaveCount(0);
+  await expect(page.locator('.fam-morelink')).toHaveCount(2);
+  await expect(page.locator('.fam-morelink').nth(1)).toContainText('Fotos del verano');
+  await expect(page.locator('a[href="arbol-familiar.html"]')).toHaveCount(0);
+  await expect(page.locator('.fam-door')).toHaveCount(0);
   // the panel stays open after the save
   await expect(admin).toHaveAttribute('open', '');
   await admin.locator('[data-act=linkdel][data-i="1"]').click();
@@ -240,10 +255,11 @@ test('phone width (390 px): nothing scrolls sideways and the tap targets are big
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, { me: { isAdmin: true } });
   await page.locator('#fam-admin summary').click();
-  await expect(page.locator('.fam-card')).toHaveCount(2);
+  await page.locator('#fam-door-personas').click();
+  await expect(page.locator('.fam-row-go')).toHaveCount(1);
   const sw = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(sw).toBeLessThanOrEqual(390);
-  for (const sel of ['.fam-card', '.fam-lang button', '#fam-admin summary', '[data-act=save]']) {
+  for (const sel of ['.fam-door', '.fam-row-go', '.fam-morelink', '.fam-lang button', '#fam-admin summary', '[data-act=save]']) {
     const b = await page.locator(sel).first().boundingBox();
     expect(b && b.height, sel).toBeGreaterThanOrEqual(44);
   }
@@ -374,9 +390,12 @@ test.describe('upcoming birthdays', () => {
   test('the next 30 days, soonest first, in Spanish, then English; drawn art, no emoji', async ({ page }) => {
     await page.clock.setFixedTime(new Date(TODAY));
     await open(page, { people: ROSTER });
-    const card = page.locator('.fam-bdays');
-    await expect(card.locator('h2')).toHaveText('Próximos cumpleaños');
-    await expect(card.locator('h2 svg')).toHaveCount(1);
+    // today's birthday is said on the Personas button; the list is inside it
+    await expect(page.locator('#fam-door-personas small')).toHaveText('Hoy está de cumpleaños Abuela');
+    await page.locator('#fam-door-personas').click();
+    const card = page.locator('#fam-g-personas .fam-bdays');
+    await expect(card.locator('h3')).toHaveText('Próximos cumpleaños');
+    await expect(card.locator('h3 svg')).toHaveCount(1);
     const rows = card.locator('.fam-bday');
     // Lola's (5 January) is 31 days away, Pablo has no birthday
     await expect(rows).toHaveCount(3);
@@ -389,12 +408,9 @@ test.describe('upcoming birthdays', () => {
     await expect(rows.nth(2)).toContainText('3 de enero · En 29 días');
     await expect(rows.nth(2)).not.toContainText('cumpl');      // no year, no age
     await expect(rows.nth(0).locator('.fam-cal')).toHaveText('dic5');
-    // the card comes after the apps (what is coming and the apps come first)
-    const order = await page.evaluate(() => [...document.querySelectorAll('#fam-root > section')].map(s => s.className));
-    expect(order.indexOf('fam-sec fam-bdays')).toBeGreaterThan(order.indexOf('fam-sec'));
     expect(await card.textContent()).not.toMatch(/\p{Extended_Pictographic}/u);
     await page.click('[data-act=lang][data-lang=en]');
-    await expect(card.locator('h2')).toHaveText('Upcoming birthdays');
+    await expect(card.locator('h3')).toHaveText('Upcoming birthdays');
     await expect(rows.nth(0)).toContainText('Abuela (you)');
     await expect(rows.nth(0)).toContainText('December 5 · Today! · turns 76');
     await expect(rows.nth(1)).toContainText('December 6 · Tomorrow · will turn 8');
@@ -405,6 +421,7 @@ test.describe('upcoming birthdays', () => {
   test('a 29 February is on the 28th in other years', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2027-02-20T10:00:00-08:00'));
     await open(page, { people: [{ id: 'p0123456789ab', name: 'Abuela', signsIn: true }, { id: 'p00000000000f', name: 'Leo Bisiesto', signsIn: false, birthday: { m: 2, d: 29, y: 2008 } }] });
+    await page.locator('#fam-door-personas').click();
     await expect(page.locator('.fam-bday')).toHaveCount(1);
     await expect(page.locator('.fam-bday')).toContainText('28 de febrero · En 8 días · cumplirá 19');
   });
@@ -412,16 +429,26 @@ test.describe('upcoming birthdays', () => {
   test('nobody soon: a short note; nobody with a birthday: no card at all', async ({ page }) => {
     await page.clock.setFixedTime(new Date(TODAY));
     await open(page, { people: [{ id: 'p0123456789ab', name: 'Abuela', signsIn: true, birthday: { m: 6, d: 1 } }] });
+    await page.locator('#fam-door-personas').click();
     await expect(page.locator('.fam-bdays .fam-empty')).toHaveText('Nadie cumple años en los próximos 30 días.');
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await open(page, { people: [{ id: 'p0123456789ab', name: 'Abuela', signsIn: true }] });
     await expect(page.locator('.fam-greet')).toHaveText('Hola, Abuela');
+    await page.locator('#fam-door-personas').click();
+    await expect(page.locator('#fam-g-personas a.fam-row-go')).toHaveCount(1);
     await expect(page.locator('.fam-bdays')).toHaveCount(0);
+    // no tree either, and nobody's birthday: no Personas at all
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await open(page, { apps: [Object.assign({ enabled: false }, ARBOL)], people: [{ id: 'p0123456789ab', name: 'Abuela', signsIn: true }] });
+    await expect(page.locator('.fam-greet')).toHaveText('Hola, Abuela');
+    await expect(page.locator('.fam-morelink')).toHaveCount(1);
+    await expect(page.locator('#fam-door-personas')).toHaveCount(0);
   });
 
   test('a name in the list is text, never markup', async ({ page }) => {
     await page.clock.setFixedTime(new Date(TODAY));
     await open(page, { people: [{ id: 'p00000000000a', name: '<img src=x onerror="window.__x=1">', signsIn: false, birthday: { m: 12, d: 7 } }] });
+    await page.locator('#fam-door-personas').click();
     await expect(page.locator('.fam-bday')).toContainText('<img src=x');
     expect(await page.evaluate(() => /** @type {any} */ (window).__x)).toBeUndefined();
   });
@@ -538,6 +565,7 @@ test.describe('members (admins)', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.clock.setFixedTime(new Date(TODAY));
     await open(page, { me: { isAdmin: true }, tree: TREE, people: ROSTER.map(p => p.id === 'p0123456789ab' ? p : Object.assign({ email: 'una.persona.con.un.correo.muy.largo@example.com' }, p)) });
+    await page.locator('#fam-door-personas').click();
     await page.locator('#fam-admin summary').click();
     await page.locator('[data-act=madd]').click();
     await page.fill('#fam-mq', 'sofia');

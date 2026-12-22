@@ -320,7 +320,7 @@ test.describe('Tenis', () => {
     await expect(card).toContainText('Campeonato de prueba');
     await expect(card).toContainText('Inscríbete y revisa tu nivel');
     await expect(card).toContainText('Todavía no confirmas');
-    await expect(page.locator('.fam-card[href="tenis.html"]')).toContainText('Campeonato de tenis');
+    await expect(page.locator('.fam-more a.fam-morelink[href="tenis.html"]')).toContainText('Campeonato de tenis');
     await publish(S);
     await page.reload();
     await expect(card).toContainText('Próximo partido');

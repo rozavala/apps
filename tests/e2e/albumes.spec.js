@@ -414,7 +414,8 @@ test.describe('Álbumes', () => {
     await expect(card.locator('img')).toHaveAttribute('src', /^\/api\/family\/albumes\/covers\//);
     await expect(card).toHaveAttribute('href', share('Cumple19'));
     await expect(card).toHaveAttribute('target', '_blank');
-    // the app's own card is in the list too
-    await expect(page.locator('.fam-card', { hasText: 'Álbumes de fotos' })).toBeVisible();
+    // the app itself is under "Ver" (Recuerdos is off here)
+    await page.locator('#fam-door-ver').click();
+    await expect(page.locator('#fam-g-ver a.fam-row-go', { hasText: 'Álbumes de fotos' })).toHaveAttribute('href', 'albumes.html');
   });
 });

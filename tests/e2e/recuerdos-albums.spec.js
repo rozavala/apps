@@ -449,8 +449,11 @@ test.describe('Albums in Recuerdos', () => {
     S = await site({ apps: { recuerdos: true, albumes: true } });
     await page.setViewportSize({ width: 390, height: 844 });
     await S.open(page, LUIS, '/familia.html');
-    await expect(page.locator('.fam-card', { hasText: 'Recuerdos' })).toHaveAttribute('href', 'recuerdos.html');
-    await expect(page.locator('.fam-card', { hasText: 'Álbumes de fotos' })).toHaveCount(0);
+    // under "Ver": Recuerdos, and its albums inside it (never the old albumes.html)
+    await page.locator('#fam-door-ver').click();
+    await expect(page.locator('#fam-g-ver a.fam-row-go', { hasText: 'Todos los recuerdos' })).toHaveAttribute('href', 'recuerdos.html');
+    await expect(page.locator('#fam-g-ver a.fam-row-go', { hasText: 'Álbumes de fotos' })).toHaveAttribute('href', 'recuerdos.html?tipo=albumes');
+    await expect(page.locator('a[href="albumes.html"]')).toHaveCount(0);
     const card = page.locator('a.fam-recu');
     await expect(card).toHaveCount(1);
     // 5 Dec 2026: nothing of this very day; the album of 3 December 2019, two days before, said as such
