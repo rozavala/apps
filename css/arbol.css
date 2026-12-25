@@ -341,3 +341,6 @@ img.ar-face { border-radius: 50%; object-fit: cover; background: #fff3d6; displa
 /* the family site: a person's memories in Recuerdos (js/arbol.js recuerdosBtn) */
 .ar-btn.ar-recu { background: #7A3B26; box-shadow: 0 3px 0 #57281A; text-decoration: none; }
 .ar-btn.ar-recu:focus-visible { outline: 3px solid var(--ar-gold); outline-offset: 2px; }
+
+/* Círculos: a read-only visitor's notice */
+.ar-ro { margin: 12px 0; padding: 10px 14px; border-radius: 12px; background: #EEF5EE; border: 1px solid #BFD8C4; color: #24452E; font-weight: 700; }

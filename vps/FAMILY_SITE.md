@@ -127,7 +127,8 @@ before (port 3333, `../data`, tailnet only).
 - **Only what it needs.** `/api/kids…` (sync), `/api/files/arbol/…` (the
   tree's photos, documents and voice notes), `/api/ping`, `/api/me`,
   `/api/family/people`, `/api/family/config`, `/api/family/links`,
-  `/api/family/members`, `/api/family/tree-search` and, while Tenis is
+  `/api/family/members`, `/api/family/tree-search`, `/api/family/circulos` and
+  `/api/family/preview` (admins; see "Círculos") and, while Tenis is
   on, `/api/family/tenis/…` (while Navidad is on, `/api/family/navidad/…`; while Cancionero is on, `/api/family/cancionero/…`; while Recuerdos, or the old Álbumes switch, is on, `/api/family/albumes/…`; while Recuerdos is on, `/api/family/recuerdos…`), `/api/family/seen` (the pages' beacon for Actividad) and, for
   Actividad's viewers only, `/api/family/activity…` (a 404 for everyone else). No media, photo reading,
   diag, calendars, scores, market, `/private` or profiles.
@@ -165,7 +166,9 @@ before (port 3333, `../data`, tailnet only).
     `host` (a roster id). The family comes first, then the guests. Emails, admin flags and
     dates are added for admins only. The birthday is no secret beyond
     the tree, which everyone signed in can already read.
-  - Everyone signed in can read everything (shared stats, the tree).
+  - Everyone signed in can read everything (shared stats, the tree), except
+    a member an admin limited to some circles, and someone still waiting
+    for an admin: see **Círculos** below.
 - **Names are checked** (`vps/kids-store.js`, both servers): a kid or app
   name never has `/`, `\`, NUL, a control character or `..`, and never
   starts with a dot.
@@ -194,6 +197,11 @@ before (port 3333, `../data`, tailnet only).
   (the member's email, else an email link to the member's tree person),
   and take that member's id: one member, never two. Emails are shown only
   to admins. Who can sign in at all is decided by the Access policy.
+  Someone the Access policy lets in whom nobody expected (no member with
+  their email, no email link, not an admin) gets nothing until an admin
+  says what they may see: a "Falta que te den acceso" page and a 403 on
+  every API ("Esperando acceso", see **Círculos**). Everyone already in
+  `_people.json` before Círculos keeps their access.
 - **Names** come from the family's own data, worked out on every request
   (`nameOf()` in `vps/family-site.js`), the same in the hub's greeting and
   people list, the birthdays, Tenis, Árbol and the page's `zs-family` tag:
@@ -223,13 +231,15 @@ before (port 3333, `../data`, tailnet only).
 
 ```
 /opt/zavala-sync/data-family/
-  _people.json          email -> { id, name, named, lang, createdAt } (name: see "Names")
+  _people.json          email -> { id, name, named, lang, createdAt, waiting? } (name: see "Names"; waiting: see "Círculos")
   _config.json          apps on/off, link cards, the hub photo's caption and focus
   _hub/photo.<ext>      the hub's family photo (jpg, png or webp); photo.prev.<ext>: the one before it
   _hub/photo.json       { ext, etag, size, at } of the photo shown
   _file_owners.json     photo/recording id -> who added it
   _links.json           email -> a person in the tree (admins' links)
-  _members.json         the roster's own entries: id -> { name, nick?, treeId?, email?, guest?, host?, createdAt }
+  _members.json         the roster's own entries: id -> { name, nick?, treeId?, email?, guest?, host?, circles?, createdAt }
+                        (circles: the ids of the circles that member sees; no circles: everything; see "Círculos")
+  _circulos.json        the circles: { v: 1, circles: { <id>: { name, people, include, exclude, albums } } } (see "Círculos")
   _tenis/<year>.json    the tennis tournament of that year (see "Tenis")
   _navidad/<year>.json  that year's Christmas play and lunch (see "Navidad")
   _navidad/files/<id>.<ext>      its poster pictures (jpg, png, webp)
@@ -256,7 +266,7 @@ before (port 3333, `../data`, tailnet only).
   p<id>/                each person's own app data
   .history/             the last 10 copies of each shared item; _tenis/<year>/ and _navidad/<year>/: the last 30;
                         _cancionero/<song id>/: the last 30 versions of each song (and a deleted song's last one);
-                        _albumes/<album id>/: likewise for each album
+                        _albumes/<album id>/: likewise for each album; _circulos/: _circulos.json before each change (the last 30)
 ```
 
 Back it up like `data/`. It is untracked in the checkout (and ignored by
@@ -391,11 +401,26 @@ once on the new one.
 
 ## Everyday
 
-- **Someone new:** add their email to the Access policy. They appear in
-  `_people.json` on their first visit. To spare them the "who are you in the
-  tree?" question, link their email to their person in Árbol → Administrar →
-  Vincular por correo before they come (it can be changed or removed there;
-  a link they or an admin later make in the tree itself wins).
+- **Someone new:** add their email to the Access policy **and** to the
+  roster first (hub → Ajustes → Miembros de la familia → Agregar un miembro,
+  with their email), or link their email to their tree person in Árbol →
+  Administrar → Vincular por correo. Then they are in on their first visit.
+  Someone who signs in without either waits ("Falta que te den acceso"): they
+  show at the top of Ajustes under "Esperando acceso"; "Dar acceso" → "Qué
+  puede ver" → Guardar lets them in.
+- **Someone who should see only part of the memories** (another branch of
+  the family, say):
+  1. hub → Ajustes → Círculos → "Un círculo nuevo": a name, Crear;
+  2. add the people of the tree whose memories they may see (search, tap);
+  3. "Qué ve": check the list; "Quitar" anything that should not be there;
+     put a memory or an album in by hand from its sheet in Recuerdos
+     (admin box "Quién lo ve (círculos)" → "Poner a mano");
+  4. "Ver como este círculo" to see the site exactly as they will (a bar at
+     the bottom; "Salir de la vista previa" to come back);
+  5. add them as a member with their email, and in "Qué puede ver" choose
+     "Solo lo de algunos círculos" and tick the circle; Guardar;
+  6. add their email to the Access policy and send them the address.
+  They see the hub, Recuerdos (their memories only) and the tree to look at.
 - **The roster:** hub → Ajustes → Miembros de la familia. Add everyone,
   grandchildren included: search their name in the tree and save. For
   someone who will sign in, add the email they use; when they first come
@@ -2037,9 +2062,124 @@ a person: their recent visits (60 at most), each with when, how long, the
 device, the country and what they opened. iPads that ask for the desktop
 site count as desktop.
 
+## Círculos
+
+Limited access, for someone who should see only part of the family's
+memories. The server enforces it on every request; the pages only leave out
+what the server would refuse.
+
+**The model.** `DATA_DIR/_circulos.json` (`vps/family-circulos.js`):
+
+```json
+{ "v": 1, "circles": { "c1a2b3c4d": { "name": "Rama del sur", "people": ["I12", "I40"],
+  "include": ["v-cinta-03-07"], "exclude": ["v-cinta-01-02"], "albums": ["navidad-2010"] } } }
+```
+
+- `people`: tree ids, stored as the admin chose them (never worked out from
+  the tree's relations). A memory where one of them is tagged for sure (a
+  tag "por confirmar" does not count) is in the circle.
+- `include`: memory ids put in by hand (a moment `v-…`, a recording `r-…`).
+- `albums`: album ids. An album or a recording is in a circle only when it is
+  listed (never by its people).
+- `exclude`: memory ids taken out ("Quitar"). Excluded wins, in that circle:
+  over its people, the hand and its albums. Another circle of the same
+  person may still have it.
+- A member's `circles` in `_members.json` (set and read only by admins
+  through the members routes): they see the union of those circles. No
+  `circles`: everything, as before. `circles: []`: nothing. Admins always see
+  everything.
+- **Fails closed.** A file that does not read (not JSON, a wrong `v`, a bad
+  id, a field of the wrong type, too many entries), an unknown circle id in a
+  member's list, or a malformed list: that person sees nothing, never
+  everything. A broken file is logged once; admins see the problem in
+  Ajustes, and no change is written over it (409) until it is fixed by hand.
+- Every change keeps the file before it in `.history/_circulos/` (the last
+  30) and logs a line (`[family] circulos: …`), like the other edits. A
+  change takes effect on the next request (no restart, no cache to wait for:
+  the file is read again when its mtime or size changes).
+
+**Waiting ("Esperando acceso").** On a first visit, someone who is not an
+admin and matches no member (by email) and no email link is stored in
+`_people.json` with `waiting: true`. Until an admin sets what they may see
+(Editar → "Qué puede ver" → Guardar), every page is a short "Falta que te
+den acceso" page (403, nothing of the site, no script) and every API answers
+403 `{ code: 'waiting' }`. The roster shows them to admins only. A member
+added with an email and circles is limited from that person's very first
+request: there is no moment of full access.
+
+**What a limited person gets.** The central gate is `LIMITED_API` in
+`vps/family-site.js` (default-deny: a route not in the table is refused,
+403), then `LIMITED_ROUTES` in `vps/family-recuerdos.js` for each Recuerdos
+route (not listed: 404), then per-item filters. A memory they do not see is
+a 404 exactly like one that does not exist, and leaves no trace in any
+answer: counts, "1 de 3" and the neighbours (worked out over their slice
+only), tape titles of tapes with nothing for them, people, places on the
+map, themes, notes and their authors, dicho search, song links.
+
+| Route | Limited person |
+|---|---|
+| Pages | the hub, `recuerdos.html`, `arbol-familiar.html` and their files; every other app page and Actividad: 404 |
+| `GET /api/ping`, `GET /api/me` | yes (`limited: true`; never their circles) |
+| `PUT /api/me` | their language only |
+| `GET/PUT /api/kids/<their id>/…` | their own bucket |
+| `GET /api/kids/_household/family_tree*` | to read (Árbol); every write 403 |
+| `/api/kids` (list), other people's buckets | 403 |
+| `GET /api/files/arbol/<id>` | the tree's photos, documents and recordings, to read; writes and deletes 403 |
+| `GET /api/family/people` | themselves, and the name of who wrote a note they can read; no emails, circles, birthdays, tree ids |
+| `GET /api/family/config` | Recuerdos and Árbol only; no link cards, no family photo; `PUT` 403 |
+| `GET /api/family/recuerdos` | their memories; persons (cumples, "first"), dichos without song links, the map's spots, Colecciones' themes, notes' counts and latest: all from their slice; no tape link to Google Photos, no link to Canciones |
+| `…/recuerdos/today` | "Un día como hoy" from their slice |
+| `…/recuerdos/clip/<name>` (Range), `poster/<name>`, `voz/<id>` | only of a memory they see; any other: 404 |
+| `…/recuerdos/counts` | counts over their slice |
+| `…/recuerdos/find` | the tree only (not the roster) |
+| `…/recuerdos/dicho?q=` | transcript search in their moments only |
+| `…/recuerdos/notas/<memory>` (list, write, edit, delete) | on a memory they see; their own to write |
+| `POST …/recuerdos/suggestions` | on a memory they see; the queue (`GET`) 404 |
+| `…/recuerdos/moments`, `dichos`, `lugares`, `names` | 404 (admins' editors) |
+| `GET /api/family/albumes/covers/<id>` | the cover of an album they see; other covers 404 |
+| `/api/family/albumes…` (list, albums, today, deleted, writes) | 403 |
+| `POST /api/family/seen` | yes (Actividad) |
+| `/api/family/members`, `tree-search`, `links`, `circulos`, `tenis`, `navidad`, `cancionero`, `hub`, `activity` | 403 |
+| `POST /api/family/preview` | 403 (admins only); `GET …/preview/salir`: yes |
+
+Árbol is read-only for them: the page shows a notice ("Puedes mirar el
+árbol…"), no upload, recording or delete controls, and never stores a
+change (choosing "who am I" lasts only that page). A recording of the
+Cancionero put in a circle shows in Recuerdos without its link to Canciones
+y poemas (that app is not theirs), so it cannot be played from there.
+
+**Admins** (hub → Ajustes → Círculos): create, rename, add or remove
+people (tree search), delete (only while no member sees the circle), and
+"Qué ve": every memory the circle has or has taken out, with why (who is
+tagged, by hand, its album) and one tap "Quitar" / "Volver a poner". From a
+memory's sheet in Recuerdos, "Quién lo ve (círculos)" shows each circle's
+state and puts the memory (or the album) in by hand. Routes:
+`GET /api/family/circulos[?memory=<id>]`, `GET …/circulos/<id>/recuerdos`,
+`POST …/circulos { name }`, `PUT …/circulos/<id> { name?, add?, remove? }`
+(each `{ people?, include?, exclude?, albums? }`), `DELETE …/circulos/<id>`
+(409 while in use). A member's circles: `POST`/`PUT /api/family/members`
+with `circles: [ids]`, or `null` for everything.
+
+**Preview** ("Ver como este círculo"): `POST /api/family/preview { circle }`
+sets an HttpOnly, SameSite=Strict cookie `zs_circulo` (Secure behind
+https, 12 hours). For an admin the site is then exactly that circle's
+(not an admin, no Actividad), read-only (every write 403 `code: 'preview'`),
+with a bar on every page and "Salir de la vista previa"
+(`GET /api/family/preview/salir`: the cookie cleared, back to `/`). It only
+ever narrows an admin's view; a cookie naming no circle shows nothing. For
+anyone who is not an admin the cookie does nothing at all.
+
+**A roster that does not read.** Who is limited is written in `_members.json`,
+so it fails closed too: while the file does not parse (or it is gone and there
+are circles), everyone but an admin gets nothing; an entry that does not check
+gives that person nothing. Edits are refused over a broken file, so it is never
+replaced by an almost empty one. Fix it by hand and restart the service.
+
 ## For developers
 
-- Code: `vps/family-site.js` (routes, people, roster and members, settings, email links, static list),
+- Code: `vps/family-site.js` (routes, people, roster and members, settings, email links, static list,
+  Círculos' gate `LIMITED_API`, waiting, preview), `vps/family-circulos.js` (Círculos: the file, its
+  checks and history, who sees what),
   `vps/family-hub.js` (the hub's family photo: upload, serving, the previous one kept),
   `vps/family-activity.js` (Actividad: the event store, visits, the dashboard's numbers) with
   `js/family-seen.js` (the pages' beacon) and `js/actividad.js` (the dashboard),
@@ -2113,6 +2253,13 @@ site count as desktop.
   `tests/e2e/familia-photo.spec.js` (the photo on the hub and in the settings; Patrón de lancha on this
   site; `HUB_SHOTS=<folder>` also saves screenshots). The albums' tests never reach Google: the handler takes
   `albumsFetch` (a fake) and the fetcher takes a `transport`.
+  `tests/unit/family-circulos-server.spec.js` (Círculos over every route for each kind of person:
+  everything, one circle, two, none, waiting, admin, admin previewing; excluded wins; a broken file;
+  direct file addresses and Range; writes; and a test that fails when a route of `vps/family-site.js`
+  or of Recuerdos is not in `LIMITED_API` / `LIMITED_ROUTES`) and `tests/e2e/familia-circulos.spec.js`
+  (a phone: a limited person's hub, Recuerdos and Árbol, someone waiting, the admin's circles and
+  preview; `CIRCULOS_SHOTS=<folder>`). Other tests pass `openDoor: true` to `createHandler` so
+  their invented people need no member entry (never set in `main()`).
   `tests/helpers/fake-access.js` stands in for Cloudflare Access.
 - Árbol's "who am I" (`meId()` in `js/arbol.js`): the tree's own link
   (`cfg.map[<person id>]`) first; on this site, while there is none, the

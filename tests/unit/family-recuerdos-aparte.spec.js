@@ -168,7 +168,7 @@ test.describe('the server', () => {
     put('_recuerdos/videos/cinta-01.json', TAPE);
     put('_recuerdos/transcripts/cinta-01.txt', TRANSCRIPT);
     const verifier = access.createVerifier({ team: FA.TEAM, aud: FA.AUD, certsUrl: jwks.url });
-    const server = http.createServer(FS.createHandler({ dataDir, rootDir: REPO, verifier, admins: [ADMIN], log: (m) => logs.push(m), now: () => new Date('2026-12-07T20:00:00Z'), activity: { flushMs: -1 } }));
+    const server = http.createServer(FS.createHandler({ openDoor: true, dataDir, rootDir: REPO, verifier, admins: [ADMIN], log: (m) => logs.push(m), now: () => new Date('2026-12-07T20:00:00Z'), activity: { flushMs: -1 } }));
     await new Promise(r => server.listen(0, '127.0.0.1', () => r(null)));
     const base = 'http://127.0.0.1:' + /** @type {any} */ (server.address()).port;
     const json = async (method, url, as, body) => {

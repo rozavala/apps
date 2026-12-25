@@ -54,7 +54,7 @@ async function start(opts = {}) {
   writeTree(dataDir, TREE, 1000);
   const logs = [];
   const verifier = access.createVerifier({ team: FA.TEAM, aud: FA.AUD, certsUrl: jwks.url });
-  const server = http.createServer(FS.createHandler(Object.assign({ dataDir, rootDir: REPO, verifier, admins: [ADMIN], log: (m) => logs.push(m) }, opts)));
+  const server = http.createServer(FS.createHandler(Object.assign({ openDoor: true, dataDir, rootDir: REPO, verifier, admins: [ADMIN], log: (m) => logs.push(m) }, opts)));
   await new Promise(r => server.listen(0, '127.0.0.1', () => r(null)));
   const base = 'http://127.0.0.1:' + /** @type {any} */ (server.address()).port;
   function req(method, url, o = {}) {

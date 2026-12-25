@@ -57,7 +57,7 @@ test.beforeAll(async () => {
   makeSite(root);
   jwks = await FA.jwksServer([key]);
   const verifier = access.createVerifier({ team: FA.TEAM, aud: FA.AUD, certsUrl: jwks.url });
-  const handler = FS.createHandler({ dataDir, rootDir: root, verifier, admins: [' Abuela@Example.com '], log: (m) => logs.push(m) });
+  const handler = FS.createHandler({ openDoor: true, dataDir, rootDir: root, verifier, admins: [' Abuela@Example.com '], log: (m) => logs.push(m) });
   server = http.createServer(handler);
   await new Promise(r => server.listen(0, '127.0.0.1', () => r(null)));
   base = 'http://127.0.0.1:' + /** @type {any} */ (server.address()).port;

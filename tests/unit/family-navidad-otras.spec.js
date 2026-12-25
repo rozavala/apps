@@ -50,7 +50,7 @@ async function start() {
   fs.writeFileSync(path.join(dir, 'family_tree.json'), JSON.stringify({ v: 2, ts: 1000, parts: 1, enc: 'gzip64', len: d.length, people: 3 }));
   const logs = [];
   const verifier = access.createVerifier({ team: FA.TEAM, aud: FA.AUD, certsUrl: jwks.url });
-  const server = http.createServer(FS.createHandler({ dataDir, rootDir: REPO, verifier, admins: [ADMIN], log: (m) => logs.push(m), now: () => new Date('2026-12-05T15:00:00Z') }));
+  const server = http.createServer(FS.createHandler({ openDoor: true, dataDir, rootDir: REPO, verifier, admins: [ADMIN], log: (m) => logs.push(m), now: () => new Date('2026-12-05T15:00:00Z') }));
   await new Promise(r => server.listen(0, '127.0.0.1', () => r(null)));
   const base = 'http://127.0.0.1:' + /** @type {any} */ (server.address()).port;
   function req(method, url, o = {}) {

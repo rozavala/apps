@@ -54,6 +54,13 @@ var Arbol = (function() {
   // the extended-family site: no PIN, admins manage, everyone adds (see above)
   var FAM = typeof zsFamilySite === 'function' && zsFamilySite();
   function famAdmin() { return FAM && !!(user && user.isAdmin); }
+  // Círculos: someone who sees only some circles reads the tree and changes nothing (the server
+  // refuses every write anyway); no upload, recording or delete controls, and a clear notice
+  var RO = FAM && (function() {
+    try { var t = document.querySelector('meta[name="zs-family"]'); return !!(t && (JSON.parse(t.getAttribute('content')) || {}).limited === true); } catch (e) { return false; }
+  })();
+  function roNote() { return RO ? '<p class="ar-ro" role="note">👀 ' + esc(T('Puedes mirar el árbol, sus fotos y grabaciones. Cambiarlo o agregarle cosas lo hacen otros de la familia.', 'You can look at the tree, its photos and recordings. Changing it or adding to it is up to others in the family.')) + '</p>' : ''; }
+  function push(t, ts) { return RO ? Promise.resolve() : ArbolSync.push(t, ts); }
   // the kids' words on the household site, the family's on the family site
   function K(es, en, fes, fen) { return FAM ? T(fes, fen) : T(es, en); }
   var tree = null, treeTs = 0, idx = null, livingSet = null, vcache = {}, ccache = {};
@@ -112,11 +119,12 @@ var Arbol = (function() {
   }
   // Resolves true once saved on this device; the upload to the family server follows on its own.
   function saveTree() {
+    if (RO) { vcache = {}; ccache = {}; return Promise.resolve(true); }   // this page only, never stored
     var ts = Date.now();
     vcache = {}; ccache = {};
     return ArbolDB.put(tree, ts).then(function() {
       treeTs = ts;
-      ArbolSync.push(tree, ts).catch(function(e) { if (typeof Debug !== 'undefined') Debug.error('[Arbol] upload failed', e && e.message); });
+      push(tree, ts).catch(function(e) { if (typeof Debug !== 'undefined') Debug.error('[Arbol] upload failed', e && e.message); });
       return true;
     }, function() { return false; });
   }
@@ -125,8 +133,8 @@ var Arbol = (function() {
   function syncTree() {
     if (syncing || !ArbolSync.online()) return syncing || Promise.resolve();
     syncing = ArbolSync.pull(treeTs).then(function(r) {
-      if (!r) { if (tree) return ArbolSync.push(tree, treeTs || Date.now()); return; }
-      if (r.same) { if (tree && r.ts < treeTs) return ArbolSync.push(tree, treeTs); return; }
+      if (!r) { if (tree) return push(tree, treeTs || Date.now()); return; }
+      if (r.same) { if (tree && r.ts < treeTs) return push(tree, treeTs); return; }
       if (r.empty) {
         if (!tree || treeTs >= r.ts) return;
         return ArbolDB.clear().then(function() { treeTs = 0; refreshFromStore(null); });
@@ -412,7 +420,7 @@ var Arbol = (function() {
       '<h2>' + esc(T('Hola, ' + me.first + '. Este es el árbol de tu familia.', 'Hi, ' + me.first + '. This is your family tree.')) + '</h2>' +
       (s.n ? '<p class="ar-facts">' + esc(T('Ya encontramos ' + s.n + ' antepasados en ' + s.gens + ' generaciones' + (s.countries ? ' y ' + s.countries + (s.countries === 1 ? ' país' : ' países') : '') + '.',
                                              'We found ' + s.n + ' ancestors across ' + s.gens + ' generations' + (s.countries ? ' in ' + s.countries + (s.countries === 1 ? ' country' : ' countries') : '') + '.')) + '</p>' : '') +
-      '</section><div class="ar-cards">' + cards.join('') + '</div>' + parentBtn();
+      '</section>' + roNote() + '<div class="ar-cards">' + cards.join('') + '</div>' + parentBtn();
   }
   function card(act, icon, title, sub, color) {
     return '<button class="ar-card-btn" data-act="open" data-to="' + act + '" style="--c:' + color + '"><span class="ar-card-ico">' + icon + '</span>' +
@@ -898,6 +906,7 @@ var Arbol = (function() {
   // The family site, for everyone who is not an admin: add photos, documents and
   // recordings, and delete what you added yourself.
   function famAddPanel(id) {
+    if (RO) return roNote();
     var U = st.fup;
     if (!U) return '<div class="ar-fadd"><button class="ar-btn alt" data-act="fileadd">📎 ' + esc(T('Agregar fotos, documentos o grabaciones', 'Add photos, documents or recordings')) + '</button></div>';
     var mine = Files.list(tree, id).filter(function(f) { return f.by && f.by === kidKey; });
@@ -1042,8 +1051,8 @@ var Arbol = (function() {
   }
   function notePid(el) { var c = el.closest('.ar-vnote'); return (c && c.getAttribute('data-pid')) || st.pid; }
   function voiceEntry(id, vid) { return Voice.list(tree, id).filter(function(e) { return e.id === vid; })[0] || null; }
-  function canRecord() { return !!user && (parentOk || !isLittle()); }
-  function mayDelete(e) { return parentOk || (!!e.by && e.by === kidKey); }
+  function canRecord() { return !RO && !!user && (parentOk || !isLittle()); }
+  function mayDelete(e) { return !RO && (parentOk || (!!e.by && e.by === kidKey)); }
   function firstName() { return user ? String(user.name || '').split(' ')[0] : ''; }
   function shortDate(ts) {
     var d = new Date(ts || 0);
@@ -2102,7 +2111,7 @@ var Arbol = (function() {
     var ts = Date.now();
     ArbolDB.clear().then(function() {
       treeTs = 0;
-      ArbolSync.push(null, ts).catch(function() {});
+      push(null, ts).catch(function() {});
       applyTree(null);
       render();
       toast(T('Árbol borrado.', 'Tree deleted.'));

@@ -199,6 +199,12 @@
     return '';
   }
   function isAdmin() { return !!(S.me && S.me.isAdmin); }
+  // Círculos: the page says when the person sees only some circles (the server enforces it;
+  // this only leaves out what it would refuse: the albums' own routes)
+  function famTag() {
+    try { var t = document.querySelector('meta[name="zs-family"]'); return t ? JSON.parse(t.getAttribute('content')) || {} : {}; } catch (e) { return {}; }
+  }
+  var LIMITED = famTag().limited === true;
   function isPersonKey(k) { return E.PERSON_KEY.test(String(k || '')); }
   function personHref(key) { return 'recuerdos.html?persona=' + encodeURIComponent(key); }
   /** A person's key as the server's { tree } / { member }. */
@@ -2854,11 +2860,56 @@
         '<span>' + esc(o.media === 'video' ? T('Ver en Canciones y poemas', 'Watch in Songs & poems') : T('Escuchar en Canciones y poemas', 'Listen in Songs & poems')) + '</span></a></div>';
     }
     h += notasHtml(m) + helpHtml(m);
+    h += circBox(m);
     if (m.kind === 'video' && isAdmin()) {
       h += '<div class="rc-adminbox"><button type="button" class="fam-btn small ghost" data-act="edit">' + A.icon.edit + '<span>' + esc(T('Editar este momento', 'Edit this moment')) + '</span></button>' +
         (S.edit && S.edit.err && S.edit.id === m.id ? '<p class="fam-msg err" role="alert">' + esc(S.edit.err) + '</p>' : '') + '</div>';
     }
     return h + '</div>';
+  }
+  // ---- Círculos (admins): which circles see this memory and why; put in by hand, take out ----
+  function circBox(m) {
+    if (!isAdmin() || LIMITED) return '';
+    var C = S.circ && S.circ.id === m.id ? S.circ : null;
+    var h = '<div class="rc-adminbox rc-circ"><p class="rc-circh">' + esc(T('Círculos', 'Circles')) + '</p>';
+    if (!C) return h + '<button type="button" class="fam-btn small ghost" data-act="circ">' + esc(T('Quién lo ve (círculos)', 'Who sees it (circles)')) + '</button></div>';
+    if (C.loading) return h + '<p class="rc-small">' + esc(T('Cargando…', 'Loading…')) + '</p></div>';
+    if (C.err) return h + '<p class="fam-msg err" role="alert">' + esc(C.err) + '</p></div>';
+    if (!C.circles.length) return h + '<p class="rc-small">' + esc(T('Todavía no hay círculos. Se crean en la página de inicio, en Ajustes.', 'No circles yet. They are made on the home page, in Settings.')) + '</p></div>';
+    h += '<ul class="rc-circl">' + C.circles.map(function (c) {
+      var w = C.memory[c.id] || {}, why = [];
+      if (w.people && w.people.length) why.push(T('sale ', 'shows ') + w.people.join(', '));
+      if (w.hand) why.push(T('puesto a mano', 'put in by hand'));
+      if (w.album) why.push(T('álbum del círculo', 'the circle’s album'));
+      var state = w.excluded ? T('Quitado', 'Taken out') : w.in ? T('Lo ve', 'Sees it') + (why.length ? ': ' + why.join(' · ') : '') : T('No lo ve', 'Does not see it');
+      var btn = w.excluded ? ['circback', T('Volver a poner', 'Put back')] : w.in ? ['circout', T('Quitar', 'Take out')] : ['circin', T('Poner a mano', 'Put in by hand')];
+      return '<li><span><b>' + esc(c.name) + '</b><small>' + esc(state) + '</small></span><button type="button" class="fam-btn small ghost" data-act="' + btn[0] + '" data-cid="' + esc(c.id) + '"' + (C.busy ? ' disabled' : '') + '>' + esc(btn[1]) + '</button></li>';
+    }).join('') + '</ul>';
+    return h + '</div>';
+  }
+  function circLoad(m) {
+    S.circ = { id: m.id, loading: true };
+    renderSheet();
+    api('GET', '/api/family/circulos?memory=' + encodeURIComponent(m.id)).then(function (d) {
+      if (!S.circ || S.circ.id !== m.id) return;
+      S.circ = d && d.ok !== false && Array.isArray(d.circles) ? { id: m.id, circles: d.circles, memory: d.memory || {} }
+        : { id: m.id, err: T('El archivo de los círculos no se puede leer: no se cambia nada desde aquí.', 'The circles file does not read: nothing is changed from here.') };
+      renderSheet();
+    }, function () { if (S.circ && S.circ.id === m.id) { S.circ = { id: m.id, err: T('No se pudo cargar. Inténtalo otra vez.', 'It could not be loaded. Try again.') }; renderSheet(); } });
+  }
+  function circClick(a, el, m) {
+    if (a === 'circ') { circLoad(m); return true; }
+    if (a !== 'circin' && a !== 'circout' && a !== 'circback') return false;
+    var C = S.circ, cid = el.getAttribute('data-cid');
+    if (!C || C.id !== m.id || C.busy || !isAdmin()) return true;
+    var album = m.kind === 'album' ? albumIdOf(m) : null;
+    var body = a === 'circout' ? { add: { exclude: [m.id] } } : a === 'circback' ? { remove: { exclude: [m.id] } }
+      : album ? { add: { albums: [album] } } : { add: { include: [m.id] } };
+    C.busy = true; renderSheet();
+    api('PUT', '/api/family/circulos/' + encodeURIComponent(cid), body).then(function () { circLoad(m); }, function () {
+      if (S.circ === C) { S.circ = { id: m.id, err: T('No se pudo guardar. Inténtalo otra vez.', 'It could not be saved. Try again.') }; renderSheet(); }
+    });
+    return true;
   }
   // ---- an album: who added it, its link's and cover's state, "Editar el álbum" ----
   function albumIdOf(m) { var id = m && m.open && m.open.album; return /^[a-z0-9][a-z0-9_-]{0,39}$/.test(id || '') ? id : null; }
@@ -2936,12 +2987,12 @@
     document.documentElement.classList.add('rc-noscroll');
     var box = d.querySelector('.rc-sbox'); if (box) box.scrollTop = 0;
     var f = d.querySelector('#al-f-link'); if (f) f.focus();
-    if (!S.alLoaded) loadAlbums();
+    if (!S.alLoaded && !LIMITED) loadAlbums();
   }
   function hide() {
     var d = sheet;
     var wasAdding = S.adding;
-    S.open = null; S.help = null; S.edit = null; S.adding = false; S.amsg = null; S.startAt = null; S.dform = null; S.dmsg = null; S.nt = null;
+    S.open = null; S.help = null; S.edit = null; S.adding = false; S.amsg = null; S.startAt = null; S.dform = null; S.dmsg = null; S.nt = null; S.circ = null;
     stopDichos();
     if (aform) aform.stop();
     if (!d) return;
@@ -3089,6 +3140,7 @@
     if (!m) return;
     if (dformClick(a, el, m)) return;
     if (notasClick(a, el, m)) return;
+    if (circClick(a, el, m)) return;
     if (a === 'who') { S.help = { id: m.id, mode: 'who', name: el.getAttribute('data-name') || '', key: el.getAttribute('data-key') || null, q: el.getAttribute('data-name') || '' }; rerenderHelp('#rc-hfind'); if (S.help.q) find(S.help, helpResults); return; }
     if (a === 'whoalbum') { S.help = { id: m.id, mode: 'album', q: '' }; rerenderHelp('#rc-hfind'); return; }
     if (a === 'note') { S.help = { id: m.id, mode: 'note', text: '' }; rerenderHelp('#rc-hnote'); return; }
@@ -3813,7 +3865,7 @@
     oldAlbumAddress();
     // the albums' own view (who may edit, covers on their way) comes alongside; asking for it also
     // starts fetching the covers of albums written by hand
-    var albums = AF ? loadAlbums() : null;
+    var albums = AF && !LIMITED ? loadAlbums() : null;
     api('GET', BASE).then(function (d) {
       S.loading = false;
       take(d);
