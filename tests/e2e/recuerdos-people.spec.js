@@ -71,7 +71,7 @@ async function site(o = {}) {
   put('_household/family_tree.json', JSON.stringify({ v: 2, ts: 7, parts: 1, enc: 'gzip64', len: d.length, people: 5 }));
   put('_recuerdos/videos/cinta-01.json', TAPE);
   const verifier = access.createVerifier({ team: FA.TEAM, aud: FA.AUD, certsUrl: jwks.url });
-  const server = http.createServer(FS.createHandler({ dataDir, rootDir: REPO, verifier, admins: [ADMIN], log: () => {}, now: () => NOW, activity: { flushMs: -1 } }));
+  const server = http.createServer(FS.createHandler({ openDoor: true, dataDir, rootDir: REPO, verifier, admins: [ADMIN], log: () => {}, now: () => NOW, activity: { flushMs: -1 } }));
   await new Promise(r => server.listen(0, '127.0.0.1', () => r(null)));
   const base = 'http://127.0.0.1:' + /** @type {any} */ (server.address()).port;
   async function call(method, url, as, body) {

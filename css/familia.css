@@ -521,3 +521,27 @@
   .fam-card, .fam-admin > summary .fam-chev, .fam-door .fam-chev { transition: none; }
   .fam-card:hover { transform: none; }
 }
+
+/* Círculos (admins): who waits, what a member may see, the circles */
+.fam-pill.wait { background: var(--fam-clay); }
+.fam-mwho small.fam-mcirc { color: var(--fam-green-dk); font-weight: 800; }
+.fam-waiting { padding: 12px; border: 2px solid var(--fam-clay); border-radius: var(--radius-xs); background: #FFF8EE; margin-bottom: 14px; }
+.fam-scope { display: grid; gap: 2px; margin: 4px 0 0; padding: 10px 12px; border: 1px solid #D9CFBC; border-radius: var(--radius-xs); }
+.fam-scope legend { padding: 0 4px; font-size: .9rem; font-weight: 800; color: #5B5446; }
+.fam-scope .fam-switch { min-height: 48px; }
+.fam-scopelist { display: grid; gap: 0; padding-left: 38px; }
+.fam-circles { display: grid; gap: 10px; }
+.fam-circles > .fam-row .fam-input { flex: 1 1 12rem; min-height: 48px; font-size: 1rem; }
+.fam-crow > .fam-mform, .fam-crow > .fam-mconfirm, .fam-crow > .fam-creport, .fam-crow > .fam-cacts { grid-column: 1 / -1; }
+.fam-cacts { flex-wrap: wrap; }
+.fam-cppl { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.fam-cppl li { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 44px; border-bottom: 1px solid var(--border-subtle); }
+.fam-cppl .warn { color: var(--red); }
+.fam-creport h4 { margin: 4px 0 8px; font-size: 1rem; }
+.fam-cmems { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.fam-cmem { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; background: #fff; border: 1px solid var(--border-subtle); border-radius: 12px; }
+.fam-cmem > span { display: grid; gap: 1px; min-width: 0; }
+.fam-cmem b { overflow-wrap: anywhere; }
+.fam-cmem small { color: var(--text-muted); font-weight: 600; font-size: .85rem; }
+.fam-cmem.out b { text-decoration: line-through; color: var(--text-muted); }
+.fam-cmem .fam-btn { flex: none; }

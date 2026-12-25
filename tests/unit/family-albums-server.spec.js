@@ -72,7 +72,7 @@ async function start() {
   const clock = { now: new Date('2026-12-05T15:00:00Z') };
   const fake = fakeFetcher();
   const verifier = access.createVerifier({ team: FA.TEAM, aud: FA.AUD, certsUrl: jwks.url });
-  const server = http.createServer(FS.createHandler({ dataDir, rootDir: REPO, verifier, admins: [ADMIN], log: () => {}, now: () => clock.now, albumsFetch: fake.fn, albumsGap: 0 }));
+  const server = http.createServer(FS.createHandler({ openDoor: true, dataDir, rootDir: REPO, verifier, admins: [ADMIN], log: () => {}, now: () => clock.now, albumsFetch: fake.fn, albumsGap: 0 }));
   await new Promise(r => server.listen(0, '127.0.0.1', () => r(null)));
   const base = 'http://127.0.0.1:' + /** @type {any} */ (server.address()).port;
   function req(method, url, o = {}) {

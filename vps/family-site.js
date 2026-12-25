@@ -30,7 +30,14 @@
        deleting someone else's photo or recording are for admins
        (FAMILY_ADMINS), and so are the email -> tree person links
        (_links.json): only admins see them, each person gets only their own.
-       Reads are open to everyone signed in (shared stats).
+       Reads are open to everyone signed in (shared stats), except:
+     - Círculos (vps/family-circulos.js, DATA_DIR/_circulos.json): a member an
+       admin limited to some circles sees the hub, Recuerdos (their memories
+       only) and the tree to read; everything else is refused (LIMITED_API,
+       default-deny; Recuerdos' own table is LIMITED_ROUTES). Someone nobody
+       expected (no member, no email link, not an admin) waits for an admin and
+       gets nothing. An admin may preview a circle (read-only, the zs_circulo
+       cookie). Any doubt (a broken file, an unknown circle): nothing.
      - The roster (/api/family/people) is everyone: who signed in, and the
        members an admin added (_members.json), the grandchildren who never
        will included. Only admins add, change or remove members; nobody
@@ -68,6 +75,7 @@ const familyAlbums = require('./family-albums');
 const familyActivity = require('./family-activity');
 const familyRecuerdos = require('./family-recuerdos');
 const familyHub = require('./family-hub');
+const familyCirculos = require('./family-circulos');
 
 const ROOT = path.join(__dirname, '..');
 const HOUSEHOLD_DATA = path.join(__dirname, '..', 'data');
@@ -248,8 +256,11 @@ function peopleStore(dataDir) {
   function ids() { const s = new Set(); for (const e in load().people) s.add(db.people[e].id); return s; }
   // The person for a verified email, made on the first visit. `claim(email)` may
   // name a roster member they already are ({ id, name }); `reserved(id)` says an
-  // id is taken by a member who has not signed in.
-  function touch(email, claim, reserved) {
+  // id is taken by a member who has not signed in; `waits(email)` says a newcomer
+  // nobody expected (no member, no email link, not an admin) waits for an admin
+  // (`waiting: true`, see "Círculos"): decided here, in the same step that makes the
+  // entry, so there is never a request in between with full access.
+  function touch(email, claim, reserved, waits) {
     const d = load();
     let p = d.people[email];
     if (!p) {
@@ -261,6 +272,7 @@ function peopleStore(dataDir) {
         let id;
         do { id = 'p' + crypto.randomBytes(6).toString('hex'); } while (taken.has(id) || (reserved && reserved(id)));
         p = d.people[email] = { id, name: defaultName(email), named: false, lang: 'es', createdAt: new Date().toISOString() };
+        if (waits && waits(email)) p.waiting = true;
       }
       save();
     }
@@ -281,7 +293,13 @@ function peopleStore(dataDir) {
     return p;
   }
   function all() { const d = load(); return Object.keys(d.people).map(email => Object.assign({ email }, d.people[email])); }
-  return { touch, update, all, byId, rename };
+  // an admin let a waiting person in (with what they may see: their member's circles, or all)
+  function admit(id) {
+    const d = load();
+    for (const e in d.people) if (d.people[e].id === id && d.people[e].waiting) { delete d.people[e].waiting; save(); return true; }
+    return false;
+  }
+  return { touch, update, all, byId, rename, admit };
 }
 
 // ---------------------------------------------------------------
@@ -420,7 +438,9 @@ function linksStore(dataDir) {
 // not that member ever signs in. When a member's email (or an email an
 // admin linked to the member's tree person) signs in for the first time,
 // that account takes the member's id: one member, never two.
-//   _members.json  { v:1, members: { <id>: { name, nick?, treeId?, email?, guest?, host?, createdAt } } }
+//   _members.json  { v:1, members: { <id>: { name, nick?, treeId?, email?, guest?, host?, circles?, createdAt } } }
+// `circles` (admins only, to set and to read): the circles they see (vps/family-circulos.js);
+// none: everything.
 // `nick` is what the family calls them ("Sofi"), at most 20 characters; an
 // admin sets it, everyone signed in sees it.
 // `guest: true` marks a guest ("invitado"): someone an event invites who is
@@ -455,6 +475,12 @@ function membersStore(dataDir, known) {
     if (m.guest === true) {
       rec.guest = true;
       if (hostOk(id, m.host, members)) rec.host = m.host;
+    }
+    // Círculos: what they may see (vps/family-circulos.js). Fails closed: anything but a list of
+    // circle ids is read as [] (limited to nothing), never as "everything"
+    if (m.circles !== undefined) {
+      const ids = familyCirculos.idList(m.circles, familyCirculos.CIRCLE_ID, familyCirculos.LIMITS.perMember);
+      rec.circles = ids || [];
     }
     return rec;
   }
@@ -582,6 +608,86 @@ function injectPage(html, me) {
 }
 
 // ---------------------------------------------------------------
+// Círculos: what a limited person may reach (vps/family-circulos.js)
+// ---------------------------------------------------------------
+// The catalog apps a limited person gets (while they are on): Recuerdos (their slice) and
+// Árbol (to read). The hub is theirs too. Any other app, one added later included, is not.
+const LIMITED_APPS = ['recuerdos', 'arbol'];
+const PREVIEW_COOKIE = 'zs_circulo';
+const READ = ['GET', 'HEAD'];
+function sharedItemApp(item) {
+  for (const app of CATALOG) if (app.shared.some(re => re.test(item))) return app;
+  return null;
+}
+/**
+ * Every route of the API, by its first segments (/api/<a>, or /api/family/<b> as 'family/<b>'),
+ * and what a limited person may do there: null, refused (403); else allow(method, segs, me) says
+ * whether this request may go on, to a handler that filters it to them where it needs to. A route
+ * that is not in this table is refused (default-deny): a new route or app stays closed to them
+ * until someone decides here, and tests/unit/family-circulos-server.spec.js fails while a route
+ * of api() is missing from it.
+ */
+const LIMITED_API = {
+  'ping': { what: 'ping', allow: (m, s) => s.length === 2 && m === 'GET' },
+  'me': { what: 'themselves; PUT only their language', allow: (m, s) => s.length === 2 && (m === 'GET' || m === 'PUT') },
+  'kids': {
+    what: 'their own bucket; the tree\'s items to read (Árbol), never to write',
+    allow: (m, s, me) => {
+      if (s.length < 3 || s.length > 4) return false;
+      // s: ['api', 'kids', <bucket>, <item>?]
+      if (s[2] === me.id) return READ.includes(m) || (m === 'PUT' && s.length === 4);
+      if (s[2] === '_household' && s.length === 4 && READ.includes(m)) { const app = sharedItemApp(s[3]); return !!app && LIMITED_APPS.includes(app.id); }
+      return false;
+    }
+  },
+  'files': { what: 'the tree\'s photos and recordings, to read', allow: (m, s) => s[2] === 'arbol' && s.length === 4 && READ.includes(m) },
+  'family/people': { what: 'themselves, and the names of who wrote the notes they read', allow: (m, s) => s.length === 3 && m === 'GET' },
+  'family/config': { what: 'their apps (Recuerdos, Árbol); no link cards, no family photo', allow: (m, s) => s.length === 3 && m === 'GET' },
+  'family/recuerdos': { what: 'their memories (each route: LIMITED_ROUTES in vps/family-recuerdos.js)', allow: () => true },
+  'family/albumes': { what: 'the covers of their albums only', allow: (m, s) => s.length === 5 && s[3] === 'covers' && READ.includes(m) },
+  'family/seen': { what: 'the pages\' beacon (Actividad)', allow: (m, s) => s.length === 3 && m === 'POST' },
+  'family/preview': { what: 'leaving a preview (salir)', allow: (m, s) => s.length === 4 && s[3] === 'salir' && READ.includes(m) },
+  'family/members': null, 'family/tree-search': null, 'family/links': null, 'family/circulos': null,
+  'family/tenis': null, 'family/navidad': null, 'family/cancionero': null, 'family/hub': null, 'family/activity': null
+};
+function limitedAllowed(method, segs, me) {
+  const key = segs[1] === 'family' ? 'family/' + segs[2] : segs[1];
+  const rule = Object.prototype.hasOwnProperty.call(LIMITED_API, key) ? LIMITED_API[key] : null;
+  return !!rule && rule.allow(method, segs, me);
+}
+function cookieOf(req, name) {
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
+  }
+  return null;
+}
+// The page for someone Cloudflare Access let in whom nobody expected yet (see "Círculos"):
+// nothing of the site, just who they are and what to do. Self-contained (no other file).
+function waitingPage(email) {
+  return '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+    '<title>Falta que te den acceso</title><style>' +
+    'body{margin:0;font:18px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;background:#F6EFE3;color:#22261F}' +
+    'main{max-width:34rem;margin:0 auto;padding:12vh 1.25rem 2rem}h1{font-size:1.6rem;line-height:1.25;margin:0 0 .75rem;color:#2C6B41}' +
+    'p{margin:0 0 1rem}.en{color:#5B5F55;font-size:.95rem}a{color:#2C6B41;font-weight:700}' +
+    '</style></head><body><main>' +
+    '<h1>Falta que te den acceso</h1>' +
+    '<p>Ya entraste con tu cuenta' + (email ? ' (<b>' + escAttr(email) + '</b>)' : '') + ', pero todavía nadie de la familia te ha dado acceso a este sitio.</p>' +
+    '<p>Avísale a quien te invitó. Cuando te den acceso, vuelve a abrir esta página.</p>' +
+    '<p class="en">You are signed in, but nobody in the family has given you access to this site yet. Tell whoever invited you; once they do, open this page again.</p>' +
+    '<p><a href="/cdn-cgi/access/logout">Salir · Sign out</a></p>' +
+    '</main></body></html>';
+}
+// An admin previewing a circle: a bar on every page saying so, with the way out.
+function previewBar(name) {
+  return '<div role="status" id="zs-preview-bar" style="position:fixed;left:0;right:0;bottom:0;z-index:2147483000;display:flex;flex-wrap:wrap;gap:.25rem .75rem;align-items:center;justify-content:center;' +
+    'padding:.6rem 1rem calc(.6rem + env(safe-area-inset-bottom));background:#7A3B26;color:#fff;font:600 16px/1.35 system-ui,-apple-system,sans-serif;box-shadow:0 -2px 10px rgba(0,0,0,.25)">' +
+    '<span>Vista previa: así lo ve el círculo «' + escAttr(name) + '». Solo para mirar.</span>' +
+    '<a href="/api/family/preview/salir" style="color:#fff;background:rgba(255,255,255,.18);border-radius:999px;padding:.35rem .9rem;text-decoration:underline">Salir de la vista previa</a></div>' +
+    '<style>body{padding-bottom:5.5rem!important}</style>';
+}
+
+// ---------------------------------------------------------------
 // The request handler
 // ---------------------------------------------------------------
 /**
@@ -589,6 +695,9 @@ function injectPage(html, me) {
  *         parentsActForKids?, now?, songsMaxFile?, albumsFetch?, albumsGap?, activity?
  *         (the last four for tests: activity is { flushMs?, keepDays?, maxDayBytes? }) }
  * statsViewers: who may see Actividad (FAMILY_STATS_VIEWERS); empty or missing: the admins.
+ * openDoor: a newcomer nobody expected (no member, no email link, not an admin) gets everything
+ * on their first visit, as before Círculos; unset (main() never sets it), they wait for an admin.
+ * Only the tests of other features set it, so their invented people need no member entry.
  * Returns a plain Node (req, res) handler.
  */
 // The family site's address, and the older ones that still reach it (the same
@@ -652,6 +761,10 @@ function createHandler(opts) {
   });
   // the hub's family photo (see vps/family-hub.js)
   const hubPhoto = familyHub.create({ dataDir, send, log });
+  // Círculos: who sees what (vps/family-circulos.js). openDoor: a newcomer nobody expected gets
+  // everything, as before Círculos (only tests of other features ask for it; never main())
+  const circles = familyCirculos.store(dataDir, log);
+  const openDoor = !!opts.openDoor;
   const history = { dir: path.join(dataDir, '.history'), keep: 10 };
   const catalogById = Object.fromEntries(CATALOG.map(a => [a.id, a]));
   // Actividad: what each signed-in person opens, kept in DATA_DIR/_activity (vps/family-activity.js)
@@ -753,20 +866,46 @@ function createHandler(opts) {
     return p && p.birthday ? Object.assign({}, p.birthday) : null;
   }
 
-  function meOf(email) {
-    const p = people.touch(email, claim, (id) => !!members.get(id));
+  // The person asking, worked out on every request from what is stored now (no cache of its
+  // own: an admin's change takes effect on the next request). Círculos: an admin sees
+  // everything; someone who waits (see people.touch) gets nothing (me.waiting); a member with
+  // `circles` gets their slice (me.limited, and me.scope: not enumerable, never sent); an admin
+  // with the preview cookie (req) sees as that circle, read-only (me.preview, me.readOnly).
+  function meOf(email, req) {
+    const isAdmin = admins.has(email);
+    const p = people.touch(email, claim, (id) => !!members.get(id), (e) => !openDoor && !isAdmin && !links.get(e));
     const n = nameOf({ id: p.id, account: Object.assign({ email }, p) });
-    const me = { id: p.id, name: n.name, named: n.named, lang: LANGS.includes(p.lang) ? p.lang : 'es', email, isAdmin: admins.has(email) };
+    const me = { id: p.id, name: n.name, named: n.named, lang: LANGS.includes(p.lang) ? p.lang : 'es', email, isAdmin };
     if (viewers.has(email)) me.canSeeActivity = true;
     const treeId = treeIdOf(p.id, email);
     if (treeId) me.treeId = treeId;
     const m = members.get(p.id);
     if (m && m.nick) me.nick = m.nick;
+    if (!isAdmin) {
+      if (p.waiting) me.waiting = true;
+      else if (m && m.circles !== undefined) limit(me, m.circles);
+    } else if (req) {
+      const pv = cookieOf(req, PREVIEW_COOKIE);
+      if (pv !== null) {
+        // only ever narrower than the admin's own access: no admin, no Actividad, nothing written
+        const file = circles.get(), id = familyCirculos.CIRCLE_ID.test(pv) ? pv : '';
+        me.isAdmin = false;
+        delete me.canSeeActivity;
+        me.readOnly = true;
+        me.preview = { id, name: file.ok && id && Object.prototype.hasOwnProperty.call(file.circles, id) ? file.circles[id].name : '?' };
+        limit(me, [id]);
+      }
+    }
     return me;
+  }
+  function limit(me, ids) {
+    me.limited = true;
+    Object.defineProperty(me, 'scope', { value: familyCirculos.scope(ids, circles.get()), enumerable: false });
   }
   // /api/me's answer: the person, with their birthday from the tree
   function meView(me) {
     const out = Object.assign({}, me);
+    delete out.readOnly;
     const b = me.treeId ? birthdayOf(me.treeId, tree.get()) : null;
     if (b) out.birthday = b;
     return out;
@@ -787,6 +926,8 @@ function createHandler(opts) {
     const ix = tree.get();
     const list = [];
     for (const e of entries()) {
+      // someone waiting for an admin is not on the family's roster yet (admins see them, marked)
+      if (!forAdmin && e.account && e.account.waiting) continue;
       const treeId = e.treeId;
       const o = { id: e.id, name: nameOf(e, ix).name, signsIn: !!e.account };
       if (e.member && e.member.nick) o.nick = e.member.nick;
@@ -802,6 +943,9 @@ function createHandler(opts) {
         o.member = !!e.member;
         o.createdAt = (e.account && e.account.createdAt) || (e.member && e.member.createdAt) || '';
         if (treeId && ix) { const tp = ix.people.get(treeId); if (tp) o.treeName = tp.name; else o.treeMissing = true; }
+        // Círculos: what they may see (none: everything), and who waits to be let in
+        if (e.member && e.member.circles !== undefined) o.circles = e.member.circles.slice();
+        if (e.account && e.account.waiting) o.waiting = true;
       }
       list.push(o);
     }
@@ -856,6 +1000,18 @@ function createHandler(opts) {
       else if (!members.get(body.host) && !people.byId(body.host)) return { status: 400, error: 'that host is not on the roster' };
       else rec.host = body.host;
     }
+    // Círculos: null, everything; a list of circle ids, only those circles
+    if (body.circles !== undefined) {
+      if (body.circles === null) delete rec.circles;
+      else {
+        const file = circles.get();
+        if (!file.ok) return { status: 409, error: 'the circles file does not read: fix it first' };
+        const ids = familyCirculos.idList(body.circles, familyCirculos.CIRCLE_ID, familyCirculos.LIMITS.perMember);
+        if (!ids) return { status: 400, error: 'circles is null (everything) or a list of circle ids' };
+        if (ids.some(x => !Object.prototype.hasOwnProperty.call(file.circles, x))) return { status: 400, error: 'no such circle' };
+        rec.circles = ids;
+      }
+    }
     if (!rec.name) {
       const t = rec.treeId ? tree.person(rec.treeId) : null;
       // someone who signs in keeps the name they are seen by now
@@ -889,15 +1045,21 @@ function createHandler(opts) {
     return !!kid && kid.parents.includes(me.treeId);
   }
 
-  function sharedItemApp(item) {
-    for (const app of CATALOG) if (app.shared.some(re => re.test(item))) return app;
-    return null;
-  }
-
   function serveStatic(req, res, pathname, me) {
+    // someone waiting for an admin: the page that says so, for any address (nothing of the site)
+    if (me.waiting) {
+      if (!READ.includes(req.method)) req.resume();
+      const body = Buffer.from(waitingPage(me.email), 'utf8');
+      res.statusCode = 403;
+      res.setHeader('Content-Type', MIME['.html']);
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Length', body.length);
+      return res.end(req.method === 'HEAD' ? undefined : body);
+    }
     const e = files.get(pathname);
-    // a catalog page or file is there only while one of its owners is on; Actividad's only for its viewers
-    const on = e && [...e.owners].some(o => o === 'hub' || (o === 'stats' ? !!me.canSeeActivity : config.on(o)));
+    // a catalog page or file is there only while one of its owners is on; Actividad's only for its
+    // viewers; for a limited person, only the hub's and their apps' (LIMITED_APPS)
+    const on = e && [...e.owners].some(o => o === 'hub' || (o === 'stats' ? !!me.canSeeActivity && !me.limited : config.on(o) && (!me.limited || LIMITED_APPS.includes(o))));
     if (!on) return send(res, 404, { error: 'not found' });
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.setHeader('Allow', 'GET, HEAD'); return send(res, 405, { error: 'method not allowed' }); }
     // an app that moved into another: its page sends you there while that one is on. The browser
@@ -917,8 +1079,13 @@ function createHandler(opts) {
     if (e.html) {
       const tag = { id: me.id, name: me.name, named: me.named, lang: me.lang, isAdmin: me.isAdmin, treeId: me.treeId };
       if (me.canSeeActivity) tag.canSeeActivity = true;
-      const body = Buffer.from(injectPage(fs.readFileSync(e.file, 'utf8'), tag), 'utf8');
-      if (req.method === 'GET' && pageApp.has(pathname)) seen(req, me, pageApp.get(pathname), 'page');
+      // Círculos: the page shows a limited person no edit controls it would refuse anyway
+      if (me.limited) tag.limited = true;
+      if (me.preview) tag.preview = me.preview;
+      let html = injectPage(fs.readFileSync(e.file, 'utf8'), tag);
+      if (me.preview) html = html.replace(/<body\b[^>]*>/i, (b) => b + previewBar(me.preview.name));
+      const body = Buffer.from(html, 'utf8');
+      if (req.method === 'GET' && pageApp.has(pathname) && !me.preview) seen(req, me, pageApp.get(pathname), 'page');
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Permissions-Policy', 'microphone=(self), camera=(), geolocation=()');
       res.setHeader('Content-Length', body.length);
@@ -934,10 +1101,144 @@ function createHandler(opts) {
     res.end(req.method === 'HEAD' ? undefined : body);
   }
 
+  // ---- Círculos: an admin's circles, and an admin's preview of one ----
+  const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  /** A circle as the admin sees it: its people with their tree names, and the members who see it. */
+  function circleView(id, c) {
+    const ix = tree.get();
+    const using = entries().filter(e => e.member && Array.isArray(e.member.circles) && e.member.circles.includes(id));
+    return {
+      id, name: c.name,
+      people: c.people.map(t => { const tp = ix ? ix.people.get(t) : null; return { id: t, name: tp ? cleanText(tp.name, 120) : '?', gone: !!ix && !tp }; }),
+      include: c.include.slice(), exclude: c.exclude.slice(), albums: c.albums.slice(),
+      members: using.map(e => ({ id: e.id, name: nameOf(e, ix).name }))
+    };
+  }
+  async function circulosRoute(req, res, segs, me) {
+    const method = req.method, n = segs.length, id = segs[3], what = segs[4];
+    if (!me.isAdmin) { if (!READ.includes(method)) req.resume(); return send(res, 403, { error: 'only an admin can see or change the circles' }); }
+    const file = circles.get();
+    const all = () => file.ok ? Object.keys(file.circles).map(k => circleView(k, file.circles[k])).sort((x, y) => x.name.localeCompare(y.name, 'es')) : [];
+    if (n === 3 && method === 'GET') {
+      const out = { ok: file.ok, circles: all() };
+      if (!file.ok) out.problem = file.problem;
+      // one memory's place in each circle (its admin menu in Recuerdos)
+      const mem = new URL(req.url || '/', 'http://family.invalid').searchParams.get('memory');
+      if (mem !== null && file.ok) {
+        if (!familyCirculos.MEMORY_ID.test(mem)) return send(res, 400, { error: 'a bad memory' });
+        const rep = recuerdos.circleReport(Object.keys(file.circles).map(k => familyCirculos.entryOf(k, file.circles[k])));
+        out.memory = {};
+        for (const k of Object.keys(file.circles)) {
+          const row = (rep.get(k) || []).find(x => x.id === mem);
+          out.memory[k] = row ? { in: row.in, hand: row.hand, album: row.album, people: row.people, excluded: row.excluded } : { in: false, hand: false, album: false, people: [], excluded: false };
+        }
+      }
+      return send(res, 200, out);
+    }
+    if (n === 5 && what === 'recuerdos' && method === 'GET') {
+      if (!file.ok || !hasOwn(file.circles, id)) return send(res, 404, { error: 'no such circle' });
+      const rows = recuerdos.circleReport([familyCirculos.entryOf(id, file.circles[id])]).get(id) || [];
+      return send(res, 200, { circle: circleView(id, file.circles[id]), memories: rows });
+    }
+    if (!(n === 3 && method === 'POST') && !(n === 4 && (method === 'PUT' || method === 'DELETE'))) {
+      if (!READ.includes(method)) req.resume();
+      return (n === 3 || n === 4) ? send(res, 405, { error: 'method not allowed' }) : send(res, 404, { error: 'not found' });
+    }
+    if (!file.ok) { req.resume(); return send(res, 409, { error: 'the circles file does not read (' + file.problem + '): fix it by hand first; nothing was changed' }); }
+    const next = Object.assign(Object.create(null), file.circles);
+    if (n === 4 && !hasOwn(next, id)) { req.resume(); return send(res, 404, { error: 'no such circle' }); }
+    let body = null;
+    if (method !== 'DELETE') {
+      const r = await readJsonBody(req);
+      if (r.error) return send(res, r.error, { error: 'bad request' });
+      body = r.body;
+      if (!isPlainObject(body)) return send(res, 400, { error: 'send { name } or { name?, add?, remove? }' });
+    }
+    let cid = id, did;
+    if (method === 'DELETE') {
+      const users = entries().filter(e => e.member && Array.isArray(e.member.circles) && e.member.circles.includes(id));
+      if (users.length) return send(res, 409, { error: 'someone sees this circle: take it from them first', code: 'in-use', members: users.map(e => e.id) });
+      delete next[id];
+      did = 'deleted';
+    } else {
+      const cur = method === 'POST' ? { name: '', people: [], include: [], exclude: [], albums: [] } : next[id];
+      const c = { name: cur.name, people: cur.people.slice(), include: cur.include.slice(), exclude: cur.exclude.slice(), albums: cur.albums.slice() };
+      if (body.name !== undefined || method === 'POST') {
+        const name = typeof body.name === 'string' ? cleanText(body.name, 1000) : '';
+        if (!name || name.length > familyCirculos.LIMITS.name) return send(res, 400, { error: 'a circle\'s name is 1-' + familyCirculos.LIMITS.name + ' characters' });
+        if (Object.keys(next).some(k => k !== id && next[k].name.toLowerCase() === name.toLowerCase())) return send(res, 409, { error: 'there is a circle with that name already', code: 'name' });
+        c.name = name;
+      }
+      const LISTS = { people: familyCirculos.TREE_ID, include: familyCirculos.MEMORY_ID, exclude: familyCirculos.MEMORY_ID, albums: familyCirculos.ALBUM_ID };
+      for (const op of ['add', 'remove']) {
+        if (body[op] === undefined) continue;
+        if (!isPlainObject(body[op])) return send(res, 400, { error: op + ' is { people?, include?, exclude?, albums? }' });
+        for (const k of Object.keys(LISTS)) {
+          const ids = familyCirculos.idList(body[op][k], LISTS[k], 500);
+          if (!ids) return send(res, 400, { error: op + '.' + k + ': a list of ids' });
+          if (op === 'add' && k === 'people' && tree.get()) { const gone = ids.find(t => !tree.person(t)); if (gone) return send(res, 400, { error: 'that person is not in the tree' }); }
+          if (op === 'add') { for (const x of ids) if (!c[k].includes(x)) c[k].push(x); }
+          else c[k] = c[k].filter(x => !ids.includes(x));
+        }
+      }
+      // putting a memory in by hand brings it back if it was taken out
+      if (body.add && Array.isArray(body.add.include)) c.exclude = c.exclude.filter(x => !body.add.include.includes(x));
+      if (body.add && Array.isArray(body.add.albums)) c.exclude = c.exclude.filter(x => !body.add.albums.includes(x.slice(2)) || !x.startsWith('a-'));
+      // taking one out leaves the lists as they were (excluded wins), so "Volver a poner" restores just that
+      const chk = familyCirculos.checkCircle(c);
+      if (!chk) return send(res, 400, { error: 'too many people or memories in one circle' });
+      if (method === 'POST') {
+        if (Object.keys(next).length >= familyCirculos.LIMITS.circles) return send(res, 409, { error: 'at most ' + familyCirculos.LIMITS.circles + ' circles' });
+        cid = familyCirculos.newId(new Set(Object.keys(next)));
+      }
+      next[cid] = chk;
+      did = method === 'POST' ? 'created' : 'changed';
+    }
+    try { circles.write(next); } catch (e) {
+      log('[family] circulos: _circulos.json could not be written: ' + (e && e.code || e));
+      return send(res, 500, { error: 'the circles file could not be written' });
+    }
+    log('[family] circulos: circle ' + cid + ' ' + did + ' by ' + me.id);
+    const now = circles.get();
+    return send(res, 200, { id: cid, ok: now.ok, circles: now.ok ? Object.keys(now.circles).map(k => circleView(k, now.circles[k])).sort((x, y) => x.name.localeCompare(y.name, 'es')) : [] });
+  }
+  /** POST /api/family/preview { circle }: an admin sees the site as that circle (a cookie); GET …/salir: back. */
+  async function previewRoute(req, res, segs, me) {
+    const method = req.method, n = segs.length;
+    const secure = String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https' ? '; Secure' : '';
+    if (n === 4 && segs[3] === 'salir') {
+      if (!READ.includes(method)) { req.resume(); return send(res, 405, { error: 'method not allowed' }); }
+      res.statusCode = 302;
+      res.setHeader('Set-Cookie', PREVIEW_COOKIE + '=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict' + secure);
+      res.setHeader('Location', '/');
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Length', 0);
+      return res.end();
+    }
+    if (n !== 3) { if (!READ.includes(method)) req.resume(); return send(res, 404, { error: 'not found' }); }
+    if (method !== 'POST') { if (!READ.includes(method)) req.resume(); return send(res, 405, { error: 'method not allowed' }); }
+    // the admin themselves (an admin already previewing may switch circles); for anyone else, nothing
+    if (!admins.has(me.email)) { req.resume(); return send(res, 403, { error: 'only an admin can preview a circle' }); }
+    const r = await readJsonBody(req);
+    if (r.error) return send(res, r.error, { error: 'bad request' });
+    const file = circles.get(), id = isPlainObject(r.body) && typeof r.body.circle === 'string' ? r.body.circle : '';
+    if (!file.ok || !familyCirculos.CIRCLE_ID.test(id) || !hasOwn(file.circles, id)) return send(res, 404, { error: 'no such circle' });
+    res.setHeader('Set-Cookie', PREVIEW_COOKIE + '=' + id + '; Path=/; Max-Age=43200; HttpOnly; SameSite=Strict' + secure);
+    log('[family] circulos: ' + me.id + ' previews circle ' + id);
+    return send(res, 200, { ok: true, preview: { id, name: file.circles[id].name } });
+  }
+
   async function api(req, res, segs, me) {
     const method = req.method;
     const [, a, b, c, d] = segs;   // segs[0] is 'api'
     const n = segs.length;
+
+    // Círculos, before any route: someone waiting gets nothing; a preview is read-only (leaving
+    // it is a GET); a limited person only what LIMITED_API allows (default-deny)
+    if (me.waiting) { if (!READ.includes(method)) req.resume(); return send(res, 403, { error: 'waiting for an admin to let you in', code: 'waiting' }); }
+    if (a === 'family' && b === 'preview') return previewRoute(req, res, segs, me);
+    if (me.readOnly && !READ.includes(method)) { req.resume(); return send(res, 403, { error: 'a preview is read-only', code: 'preview' }); }
+    if (me.limited && !limitedAllowed(method, segs, me)) { if (!READ.includes(method)) req.resume(); return send(res, 403, { error: 'not available', code: 'limited' }); }
 
     if (a === 'ping' && n === 2 && method === 'GET') return send(res, 200, { status: 'ok', time: new Date().toISOString() });
 
@@ -963,7 +1264,25 @@ function createHandler(opts) {
     }
 
     // the whole roster: who signs in and who never will
-    if (a === 'family' && n === 3 && b === 'people' && method === 'GET') return send(res, 200, { people: roster(me.isAdmin) });
+    if (a === 'family' && n === 3 && b === 'people' && method === 'GET') {
+      // a limited person: themselves, and the names of who wrote the notes they read; nobody
+      // else's email, circles, tree person or birthday
+      if (me.limited) {
+        const need = config.enabled('recuerdos') ? recuerdos.noteAuthors(me) : new Set();
+        const out = roster(false).filter(o => o.id === me.id || need.has(o.id)).map(o => {
+          if (o.id === me.id) return o;
+          const x = { id: o.id, name: o.name, signsIn: o.signsIn };
+          if (o.nick) x.nick = o.nick;
+          if (o.guest) x.guest = true;
+          return x;
+        });
+        return send(res, 200, { people: out });
+      }
+      return send(res, 200, { people: roster(me.isAdmin) });
+    }
+
+    // Círculos: an admin's circles (vps/family-circulos.js)
+    if (a === 'family' && b === 'circulos') return circulosRoute(req, res, segs, me);
 
     // admins add, rename, tie to the tree and remove members
     if (a === 'family' && b === 'members' && (n === 3 || n === 4)) {
@@ -990,6 +1309,10 @@ function createHandler(opts) {
       if (out.error) return send(res, out.status, { error: out.error });
       members.put(id, out.rec);
       if (method === 'PUT' && r.body.name !== undefined) people.rename(id, out.rec.name);
+      // what they may see is set (their circles, or everything): someone waiting is let in, after
+      // the member is written, so they are never in without it
+      if (method === 'PUT' && r.body.circles !== undefined && people.admit(id)) log('[family] circulos: ' + id + ' let in by ' + me.id);
+      if (r.body.circles !== undefined) log('[family] circulos: what ' + id + ' may see changed by ' + me.id);
       log('[family] a member ' + (method === 'POST' ? 'added' : 'changed') + ' by ' + me.id);
       return send(res, 200, { id, people: roster(true) });
     }
@@ -1035,7 +1358,15 @@ function createHandler(opts) {
         links: cfg.links,
         hub: { photo: hubPhoto.photoUrl(), caption: cfg.hub.caption, focus: cfg.hub.focus }
       });
-      if (method === 'GET') return send(res, 200, view(config.get()));
+      if (method === 'GET') {
+        const cfg = config.get();
+        // a limited person: their apps alone; no link cards, no family photo
+        if (me.limited) return send(res, 200, {
+          apps: config.listed(cfg).filter(app => LIMITED_APPS.includes(app.id)).map(app => ({ id: app.id, page: app.page, title: app.title, about: app.about, enabled: !!cfg.apps[app.id] })),
+          links: [], hub: { photo: null, caption: '', focus: cfg.hub.focus }
+        });
+        return send(res, 200, view(cfg));
+      }
       if (method === 'PUT') {
         if (!me.isAdmin) return send(res, 403, { error: 'only an admin can change the settings' });
         const r = await readJsonBody(req);
@@ -1105,6 +1436,8 @@ function createHandler(opts) {
     // the photo albums, likewise
     if (a === 'family' && b === 'albumes') {
       if (!config.on('albumes')) { if (method !== 'GET' && method !== 'HEAD') req.resume(); return send(res, 404, { error: 'not found' }); }
+      // a limited person: the covers of their albums (LIMITED_API lets only covers through); any other is not there
+      if (me.limited && !recuerdos.coverAllowed(me, String(d || ''))) return send(res, 404, { error: 'not found' });
       return albums.handle(req, res, segs.slice(3), me);
     }
     // the timeline of memories and its clips, likewise
@@ -1195,7 +1528,7 @@ function createHandler(opts) {
         log('[access] refused ' + String(req.method).slice(0, 8) + ' ' + String(req.url || '').slice(0, 120).replace(/[^\x20-\x7e]/g, '?') + ': ' + (e && e.message));
         return send(res, 403, { error: 'forbidden' });
       }
-      const me = meOf(who.email);
+      const me = meOf(who.email, req);
 
       // 2. Writes only from our own pages (a browser always says where a PUT or DELETE comes
       //    from; cloudflared passes the public host on, as Host or X-Forwarded-Host).
@@ -1275,4 +1608,4 @@ function main({ port, dataDir, env, fail }) {
   return server;
 }
 
-module.exports = { main, createHandler, APP_MANIFEST, FAMILY_HOST, FAMILY_OLD_HOSTS, injectPage, pageAssets, cleanLink, defaultName, membersStore, CATALOG, HUB, STATS_PAGE };
+module.exports = { LIMITED_API, LIMITED_APPS, main, createHandler, APP_MANIFEST, FAMILY_HOST, FAMILY_OLD_HOSTS, injectPage, pageAssets, cleanLink, defaultName, membersStore, CATALOG, HUB, STATS_PAGE };

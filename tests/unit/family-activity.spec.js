@@ -225,7 +225,7 @@ async function start(o = {}) {
   const clock = { now: new Date('2026-12-05T20:00:00Z') };
   const verifier = access.createVerifier({ team: FA.TEAM, aud: FA.AUD, certsUrl: jwks.url });
   const logs = o.logs || [];
-  const server = http.createServer(FS.createHandler({
+  const server = http.createServer(FS.createHandler({ openDoor: true,
     dataDir, rootDir: REPO, verifier, admins: o.admins || [ORGANIZER, ADMIN], statsViewers: o.viewers,
     log: (m) => logs.push(m), now: () => clock.now, activity: { flushMs: -1 }
   }));

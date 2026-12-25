@@ -60,7 +60,7 @@ async function start() {
   writeTree(dataDir);
   const clock = { now: new Date('2026-12-05T15:00:00Z') };
   const verifier = access.createVerifier({ team: FA.TEAM, aud: FA.AUD, certsUrl: jwks.url });
-  const server = http.createServer(FS.createHandler({ dataDir, rootDir: REPO, verifier, admins: [ADMIN], log: () => {}, now: () => clock.now, songsMaxFile: MAX }));
+  const server = http.createServer(FS.createHandler({ openDoor: true, dataDir, rootDir: REPO, verifier, admins: [ADMIN], log: () => {}, now: () => clock.now, songsMaxFile: MAX }));
   await new Promise(r => server.listen(0, '127.0.0.1', () => r(null)));
   const port = /** @type {any} */ (server.address()).port;
   const base = 'http://127.0.0.1:' + port;

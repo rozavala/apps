@@ -767,3 +767,11 @@ a.rc-sug-mem:focus-visible { outline: 3px solid var(--fam-clay); outline-offset:
 .rc-vprow .fam-btn.danger { background: #B3261E; }
 .rc-vmsg { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font-weight: 800; color: #B9E3C4; font-size: .9rem; }
 .rc-vmsg.err { color: #FFC9C2; }
+
+/* Círculos (admins): which circles see a memory */
+.rc-circh { margin: 0 0 6px; font-weight: 800; }
+.rc-circl { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rc-circl li { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.rc-circl li > span { display: grid; min-width: 0; }
+.rc-circl small { color: var(--rc-muted, #5E5A50); overflow-wrap: anywhere; }
+.rc-circl .fam-btn { flex: none; }

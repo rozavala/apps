@@ -109,6 +109,8 @@
     adminOpen: false, draft: null, msg: null, saving: false,
     pmsg: null, pbusy: false, pask: false, pbroken: null,
     mf: null, mdel: null, mmsg: null, msaving: false,
+    circ: null,        // Círculos (admins): { ok, circles: [{ id, name, people, include, exclude, albums, members }] }
+    cx: { newName: '', rename: null, renameVal: '', del: null, people: null, q: '', results: null, report: null, busy: false, msg: null },
     tenis: null, navidad: null, canc: null, recu: null, dia: null,
     group: null,       // the choice open: 'ver', 'escuchar', 'personas' (the address's #)
     rcp: null,         // Personas: the people of Recuerdos, { loading } | { err } | { list: [{ key, name, n }] }
@@ -744,17 +746,18 @@
     var status = p.signsIn ? T('Entra con su cuenta', 'Signs in') : p.email ? T('Todavía no ha entrado', 'Has not signed in yet') : T('No entra', 'Does not sign in');
     var host = hostOf(p);
     var tree = p.treeId ? (p.treeName ? T('Árbol: ', 'Tree: ') + p.treeName : p.treeMissing ? T('Ya no está en el árbol', 'No longer in the tree') : T('En el árbol', 'In the tree')) : T('Sin persona del árbol', 'No one in the tree yet');
-    var h = '<li class="fam-mrow" data-id="' + esc(p.id) + '"><div class="fam-mwho"><b>' + esc(p.name) + (p.nick ? ' <i class="fam-nick">«' + esc(p.nick) + '»</i>' : '') + (p.isAdmin ? ' <span class="fam-pill">' + esc(T('admin', 'admin')) + '</span>' : '') + (p.guest ? guestTag() : '') + '</b>' +
+    var h = '<li class="fam-mrow" data-id="' + esc(p.id) + '"><div class="fam-mwho"><b>' + esc(p.name) + (p.nick ? ' <i class="fam-nick">«' + esc(p.nick) + '»</i>' : '') + (p.isAdmin ? ' <span class="fam-pill">' + esc(T('admin', 'admin')) + '</span>' : '') + (p.waiting ? ' <span class="fam-pill wait">' + esc(T('esperando', 'waiting')) + '</span>' : '') + (p.guest ? guestTag() : '') + '</b>' +
       (p.guest ? '<small>' + esc(host ? T('Invitado por ', 'Invited by ') + host.name : T('Sin anfitrión', 'No host')) + '</small>' : '') +
       '<small>' + esc(status) + (p.email ? ' · ' + esc(p.email) : '') + '</small>' +
-      '<small' + (p.treeMissing ? ' class="warn"' : '') + '>' + esc(tree) + (validBday(p.birthday) ? ' · ' + esc(T('cumple el ', 'birthday ') + dayName(p.birthday.m, p.birthday.d)) : '') + '</small></div>';
+      '<small' + (p.treeMissing ? ' class="warn"' : '') + '>' + esc(tree) + (validBday(p.birthday) ? ' · ' + esc(T('cumple el ', 'birthday ') + dayName(p.birthday.m, p.birthday.d)) : '') + '</small>' +
+      (Array.isArray(p.circles) && !p.isAdmin ? '<small class="fam-mcirc">' + esc(T('Ve: ', 'Sees: ') + scopeText(p.circles)) + '</small>' : '') + '</div>';
     if (S.mf && S.mf.id === p.id) return h + memberForm() + '</li>';
     if (S.mdel === p.id) {
       return h + '<div class="fam-mconfirm" role="group"><p>' + esc(T('¿Quitar a ' + p.name + ' de la lista? Lo que las apps guardaron de esta persona se queda.', 'Take ' + p.name + ' off the list? What the apps saved for them stays.')) + '</p>' +
         '<div class="fam-row"><button class="fam-btn small danger" type="button" data-act="mdelok" data-id="' + esc(p.id) + '">' + esc(T('Sí, quitar', 'Yes, remove')) + '</button>' +
         '<button class="fam-btn small ghost" type="button" data-act="mdelno">' + esc(T('No', 'No')) + '</button></div></div></li>';
     }
-    return h + '<div class="fam-row"><button class="fam-btn small ghost" type="button" data-act="medit" data-id="' + esc(p.id) + '">' + esc(T('Editar', 'Edit')) + '</button>' +
+    return h + '<div class="fam-row"><button class="fam-btn small' + (p.waiting ? '' : ' ghost') + '" type="button" data-act="medit" data-id="' + esc(p.id) + '">' + esc(p.waiting ? T('Dar acceso', 'Let them in') : T('Editar', 'Edit')) + '</button>' +
       (p.signsIn ? '' : '<button class="fam-btn small danger" type="button" data-act="mdel" data-id="' + esc(p.id) + '">' + esc(T('Quitar', 'Remove')) + '</button>') + '</div></li>';
   }
 
@@ -790,6 +793,104 @@
     return '<span class="fam-mlabel" id="fam-mkind-l">' + esc(T('Es de', 'They are')) + '</span>' +
       '<div class="fam-seg" role="group" aria-labelledby="fam-mkind-l">' + b(false, T('La familia', 'Family')) + b(true, T('Invitado', 'A guest')) + '</div>';
   }
+  // ---- Círculos (admins): what a member may see, and the circles themselves ----
+  function circleName(id) { var c = S.circ && S.circ.circles.filter(function(x) { return x.id === id; })[0]; return c ? c.name : '?'; }
+  function scopeText(list) { return list.length ? list.map(circleName).join(', ') : T('nada', 'nothing'); }
+  // "Qué puede ver": Todo, or one or more circles (admins always see everything)
+  function scopeField(F) {
+    if (!S.circ || !S.circ.ok || F.isAdmin) return '';
+    var cs = S.circ.circles;
+    var radio = function(v, label) { return '<label class="fam-switch"><input type="radio" name="fam-mscope" data-scope="' + v + '"' + (F.scope === v ? ' checked' : '') + '><span>' + label + '</span></label>'; };
+    var h = '<fieldset class="fam-scope"><legend>' + esc(T('Qué puede ver', 'What they may see')) + '</legend>' +
+      (F.waiting ? '<p class="fam-msg err">' + esc(T('Está esperando. Elige qué puede ver y guarda: entra en ese momento.', 'They are waiting. Choose what they may see and save: they are in at once.')) + '</p>' : '') +
+      radio('all', esc(T('Todo', 'Everything')) + '<small>' + esc(T('Todas las apps y todos los recuerdos, como hasta ahora.', 'Every app and every memory, as until now.')) + '</small>') +
+      radio('some', esc(T('Solo lo de algunos círculos', 'Only some circles')) + '<small>' + esc(T('Recuerdos de esos círculos y el árbol para mirar. Nada más.', 'The memories of those circles and the tree to look at. Nothing else.')) + '</small>');
+    if (F.scope === 'some') {
+      h += cs.length ? '<div class="fam-scopelist">' + cs.map(function(c) {
+        return '<label class="fam-switch"><input type="checkbox" data-mcircle="' + esc(c.id) + '"' + (F.circles.indexOf(c.id) >= 0 ? ' checked' : '') + '><span>' + esc(c.name) + '</span></label>';
+      }).join('') + '</div>' : '<p class="fam-note">' + esc(T('Todavía no hay círculos: créalos más abajo, en «Círculos».', 'There are no circles yet: make them below, in "Circles".')) + '</p>';
+      if (!F.circles.length) h += '<p class="fam-note">' + esc(T('Sin ningún círculo marcado no ve nada.', 'With no circle ticked they see nothing.')) + '</p>';
+    }
+    return h + '</fieldset>';
+  }
+  function circleWhy(m) {
+    if (m.excluded) return T('Quitado de este círculo', 'Taken out of this circle');
+    var why = [];
+    if (m.people && m.people.length) why.push(T('sale ', 'shows ') + m.people.join(', '));
+    if (m.hand) why.push(T('puesto a mano', 'put in by hand'));
+    if (m.album) why.push(T('álbum del círculo', 'the circle’s album'));
+    return why.join(' · ');
+  }
+  function circleReportHtml(c) {
+    var X = S.cx;
+    if (!X.report || X.report.id !== c.id) return '';
+    if (X.report.loading) return '<p class="fam-note">' + esc(T('Cargando…', 'Loading…')) + '</p>';
+    if (X.report.err) return '<p class="fam-msg err">' + esc(T('No se pudo cargar. Inténtalo otra vez.', 'It could not be loaded. Try again.')) + '</p>';
+    var list = X.report.memories, n = list.filter(function(m) { return m.in; }).length;
+    return '<div class="fam-creport"><h4>' + esc(T('Qué ve este círculo: ', 'What this circle sees: ') + n + ' ' + (n === 1 ? T('recuerdo', 'memory') : T('recuerdos', 'memories'))) + '</h4>' +
+      (list.length ? '<ul class="fam-cmems">' + list.map(function(m) {
+        return '<li class="fam-cmem' + (m.in ? '' : ' out') + '"><span><b>' + esc(m.title || T('Sin título', 'Untitled')) + '</b><small>' + esc((m.date ? m.date + ' · ' : '') + circleWhy(m)) + '</small></span>' +
+          '<button class="fam-btn small ' + (m.excluded ? '' : 'ghost') + '" type="button" data-act="cex" data-id="' + esc(c.id) + '" data-mem="' + esc(m.id) + '" data-on="' + (m.excluded ? 1 : 0) + '">' + esc(m.excluded ? T('Volver a poner', 'Put back') : T('Quitar', 'Take out')) + '</button></li>';
+      }).join('') + '</ul>' : '<p class="fam-empty">' + esc(T('Todavía nada: agrega personas, o pon recuerdos a mano desde su menú en Recuerdos.', 'Nothing yet: add people, or put memories in by hand from their menu in Recuerdos.')) + '</p>') + '</div>';
+  }
+  function circlePeopleHtml(c) {
+    var X = S.cx;
+    if (X.people !== c.id) return '';
+    var res = '';
+    if (X.q) {
+      res = X.results === null ? '<p class="fam-note">' + esc(T('Buscando…', 'Searching…')) + '</p>'
+        : !X.results.length ? '<p class="fam-note">' + esc(T('Nadie con ese nombre en el árbol.', 'Nobody by that name in the tree.')) + '</p>'
+        : X.results.map(function(r) {
+          var has = c.people.some(function(p) { return p.id === r.id; });
+          return '<button class="fam-mpick" type="button" data-act="cpadd" data-id="' + esc(c.id) + '" data-tid="' + esc(r.id) + '"' + (has ? ' disabled' : '') + '><b>' + esc(r.name) + '</b><small>' + esc(has ? T('ya está', 'already in') : r.by ? T('n. ', 'b. ') + r.by : '') + '</small></button>';
+        }).join('');
+    }
+    return '<div class="fam-mform"><p class="fam-mtree">' + esc(T('Ve los recuerdos donde sale cualquiera de estas personas del árbol:', 'Sees the memories where any of these people of the tree appear:')) + '</p>' +
+      (c.people.length ? '<ul class="fam-cppl">' + c.people.map(function(p) {
+        return '<li><span' + (p.gone ? ' class="warn"' : '') + '>' + esc(p.gone ? p.id + ' ' + T('(ya no está en el árbol)', '(no longer in the tree)') : p.name) + '</span><button class="fam-link" type="button" data-act="cprm" data-id="' + esc(c.id) + '" data-tid="' + esc(p.id) + '" aria-label="' + esc(T('Quitar a ', 'Remove ') + p.name) + '">' + esc(T('Quitar', 'Remove')) + '</button></li>';
+      }).join('') + '</ul>' : '<p class="fam-empty">' + esc(T('Nadie todavía.', 'Nobody yet.')) + '</p>') +
+      '<label for="fam-cq">' + esc(T('Agregar a alguien del árbol', 'Add someone from the tree')) + '</label>' +
+      '<input id="fam-cq" class="fam-input" type="search" autocomplete="off" maxlength="80" value="' + esc(X.q) + '" placeholder="' + esc(T('Nombre…', 'Name…')) + '">' +
+      '<div class="fam-mres" id="fam-cres">' + res + '</div>' +
+      '<div class="fam-row"><button class="fam-btn small ghost" type="button" data-act="cpdone">' + esc(T('Listo', 'Done')) + '</button></div></div>';
+  }
+  function circleRow(c) {
+    var X = S.cx, busy = X.busy;
+    var h = '<li class="fam-mrow fam-crow" data-id="' + esc(c.id) + '"><div class="fam-mwho"><b>' + esc(c.name) + '</b>' +
+      '<small>' + esc(T('Personas: ', 'People: ')) + esc(c.people.length ? c.people.map(function(p) { return p.name; }).join(', ') : T('nadie todavía', 'nobody yet')) + '</small>' +
+      '<small>' + esc(T('Lo ven: ', 'Seen by: ')) + esc(c.members.length ? c.members.map(function(m) { return m.name; }).join(', ') : T('nadie todavía', 'nobody yet')) + '</small>' +
+      ((c.include.length || c.albums.length || c.exclude.length) ? '<small>' + esc(c.include.length + ' ' + T('a mano', 'by hand') + ' · ' + c.albums.length + ' ' + T('álbumes', 'albums') + ' · ' + c.exclude.length + ' ' + T('quitados', 'taken out')) + '</small>' : '') + '</div>';
+    if (X.rename === c.id) {
+      h += '<div class="fam-mform"><label for="fam-cren">' + esc(T('Nombre del círculo', 'Circle name')) + '</label><input id="fam-cren" class="fam-input" maxlength="40" autocomplete="off" value="' + esc(X.renameVal) + '">' +
+        '<div class="fam-row"><button class="fam-btn small" type="button" data-act="crensave" data-id="' + esc(c.id) + '"' + (busy ? ' disabled' : '') + '>' + esc(T('Guardar', 'Save')) + '</button><button class="fam-btn small ghost" type="button" data-act="crencancel">' + esc(T('Cancelar', 'Cancel')) + '</button></div></div>';
+    } else if (X.del === c.id) {
+      h += '<div class="fam-mconfirm" role="group"><p>' + esc(T('¿Borrar el círculo «' + c.name + '»? Los recuerdos no se tocan.', 'Delete the circle "' + c.name + '"? The memories are not touched.')) + '</p>' +
+        '<div class="fam-row"><button class="fam-btn small danger" type="button" data-act="cdelok" data-id="' + esc(c.id) + '">' + esc(T('Sí, borrar', 'Yes, delete')) + '</button><button class="fam-btn small ghost" type="button" data-act="cdelno">' + esc(T('No', 'No')) + '</button></div></div>';
+    } else {
+      var open = X.report && X.report.id === c.id;
+      h += '<div class="fam-row fam-cacts"><button class="fam-btn small ghost" type="button" data-act="cshow" data-id="' + esc(c.id) + '" aria-expanded="' + !!open + '">' + esc(open ? T('Ocultar lo que ve', 'Hide what it sees') : T('Qué ve', 'What it sees')) + '</button>' +
+        '<button class="fam-btn small ghost" type="button" data-act="cppl" data-id="' + esc(c.id) + '">' + esc(T('Personas', 'People')) + '</button>' +
+        '<button class="fam-btn small ghost" type="button" data-act="cren" data-id="' + esc(c.id) + '">' + esc(T('Cambiar nombre', 'Rename')) + '</button>' +
+        '<button class="fam-btn small ghost" type="button" data-act="cprev" data-id="' + esc(c.id) + '">' + esc(T('Ver como este círculo', 'View as this circle')) + '</button>' +
+        (c.members.length ? '' : '<button class="fam-btn small danger" type="button" data-act="cdel" data-id="' + esc(c.id) + '">' + esc(T('Borrar', 'Delete')) + '</button>') + '</div>';
+    }
+    return h + circlePeopleHtml(c) + circleReportHtml(c) + '</li>';
+  }
+  function circlesAdmin() {
+    if (!S.circ) return '';
+    var X = S.cx;
+    var h = '<div class="fam-circles" id="fam-circles"><h3>' + esc(T('Círculos', 'Circles')) + '</h3>' +
+      '<p class="fam-note">' + esc(T('Para quien solo debe ver una parte de los recuerdos (otra rama de la familia, por ejemplo). Un círculo ve los recuerdos donde sale alguien de sus personas, más los que pongas a mano, menos los que quites. Quien tiene un círculo ve Recuerdos y el árbol (sin cambiarlo), nada más. Se le da un círculo en «Editar», en su fila de miembro.', 'For someone who should see only part of the memories (another branch of the family, say). A circle sees the memories where one of its people appears, plus those you put in by hand, minus those you take out. Someone with a circle sees Recuerdos and the tree (without changing it), nothing else. You give someone a circle with "Edit", on their member row.')) + '</p>';
+    if (!S.circ.ok) h += '<p class="fam-msg err" role="alert">' + esc(T('El archivo de los círculos (_circulos.json) no se puede leer: quien tiene un círculo no ve nada hasta que se arregle a mano en el servidor. Nada se cambia desde aquí mientras tanto.', 'The circles file (_circulos.json) does not read: whoever has a circle sees nothing until it is fixed by hand on the server. Nothing is changed from here meanwhile.')) + '</p>';
+    else {
+      h += S.circ.circles.length ? '<ul class="fam-mlist">' + S.circ.circles.map(circleRow).join('') + '</ul>' : '<p class="fam-empty">' + esc(T('Todavía no hay círculos.', 'No circles yet.')) + '</p>';
+      h += '<label class="fam-mlabel" for="fam-cnew">' + esc(T('Un círculo nuevo', 'A new circle')) + '</label><div class="fam-row"><input id="fam-cnew" class="fam-input" maxlength="40" autocomplete="off" value="' + esc(X.newName) + '" placeholder="' + esc(T('Por ejemplo: Rama del sur', 'For example: The southern branch')) + '">' +
+        '<button class="fam-btn small" type="button" data-act="cnew"' + (X.busy ? ' disabled' : '') + '>' + esc(T('Crear', 'Create')) + '</button></div>';
+    }
+    if (X.msg) h += '<p class="fam-msg ' + (X.msg.err ? 'err' : 'ok') + '" role="status">' + esc(X.msg.text) + '</p>';
+    return h + '</div>';
+  }
+
   function memberForm() {
     var F = S.mf;
     return '<div class="fam-mform">' + kindSwitch(F) +
@@ -807,6 +908,7 @@
       '<label for="fam-mmail">' + esc(T('Correo (si va a entrar)', 'Email (if they will sign in)')) + '</label>' +
       '<input id="fam-mmail" class="fam-input" type="email" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="254" value="' + esc(F.email) + '"' + (F.account ? ' disabled' : '') + ' placeholder="' + esc(T('opcional', 'optional')) + '">' +
       '<p class="fam-note">' + esc(F.account ? T('Ya entra con este correo.', 'They already sign in with this email.') : T('Si alguien entra con este correo, es este mismo miembro, no uno nuevo.', 'If someone signs in with this email, they are this same member, not a new one.')) + '</p>' +
+      scopeField(F) +
       (F.err ? '<p class="fam-msg err" role="alert">' + esc(F.err) + '</p>' : '') +
       '<div class="fam-row"><button class="fam-btn small" type="button" data-act="msave"' + (S.msaving ? ' disabled' : '') + '>' + esc(S.msaving ? T('Guardando…', 'Saving…') : T('Guardar', 'Save')) + '</button>' +
       '<button class="fam-btn small ghost" type="button" data-act="mcancel">' + esc(T('Cancelar', 'Cancel')) + '</button></div></div>';
@@ -814,9 +916,16 @@
 
   function membersAdmin() {
     if (!S.people || !S.people.length || S.people[0].isAdmin === undefined) return '';
-    var fam = family(), gs = S.people.filter(function(p) { return p.guest; });
+    var waiting = S.people.filter(function(p) { return p.waiting; });
+    var fam = family().filter(function(p) { return !p.waiting; }), gs = S.people.filter(function(p) { return p.guest && !p.waiting; });
     var adding = S.mf && !S.mf.id;
-    var h = '<div class="fam-members"><h3>' + esc(T('Miembros de la familia', 'Family members')) + '</h3>' +
+    var h = '<div class="fam-members">';
+    if (waiting.length) {
+      h += '<div class="fam-waiting" id="fam-waiting"><h3>' + esc(T('Esperando acceso', 'Waiting to get in')) + '</h3>' +
+        '<p class="fam-note">' + esc(T('Entraron con Cloudflare Access, pero nadie los esperaba en la lista. No ven nada hasta que digas qué pueden ver.', 'They signed in through Cloudflare Access, but nobody expected them on the list. They see nothing until you say what they may see.')) + '</p>' +
+        '<ul class="fam-mlist">' + waiting.map(memberRow).join('') + '</ul></div>';
+    }
+    h += '<h3>' + esc(T('Miembros de la familia', 'Family members')) + '</h3>' +
       '<p class="fam-note">' + esc(T('Todos los de la familia, entren o no (los nietos también). Las apps anotan a cada uno por esta lista; el cumpleaños sale de su persona en el árbol.', 'Everyone in the family, whether they sign in or not (the grandchildren too). The apps sign each one up from this list; the birthday comes from their person in the tree.')) + '</p>' +
       '<ul class="fam-mlist">' + fam.map(memberRow).join('') + '</ul>';
     if (adding && !S.mf.guest) h += '<h3>' + esc(T('Un miembro nuevo', 'A new member')) + '</h3>' + memberForm();
@@ -827,7 +936,7 @@
     if (adding && S.mf.guest) h += '<h3>' + esc(T('Un invitado nuevo', 'A new guest')) + '</h3>' + memberForm();
     else h += '<p><button class="fam-btn small ghost" type="button" data-act="gadd">' + esc(T('Agregar invitado', 'Add a guest')) + '</button></p>';
     if (S.mmsg) h += '<p class="fam-msg ' + (S.mmsg.err ? 'err' : 'ok') + '" role="status">' + esc(S.mmsg.text) + '</p>';
-    return h + '<p class="fam-note">' + esc(T('Quién puede entrar se decide en Cloudflare Access; los administradores, en el servidor (FAMILY_ADMINS).', 'Who can sign in is set in Cloudflare Access; the admins, on the server (FAMILY_ADMINS).')) + '</p></div>';
+    return h + '<p class="fam-note">' + esc(T('Quién puede entrar se decide en Cloudflare Access; los administradores, en el servidor (FAMILY_ADMINS). Alguien que entra sin estar en esta lista espera hasta que le des acceso.', 'Who can sign in is set in Cloudflare Access; the admins, on the server (FAMILY_ADMINS). Someone who signs in without being on this list waits until you let them in.')) + '</p></div>' + circlesAdmin();
   }
 
   function draftFrom(cfg) {
@@ -937,7 +1046,7 @@
   // ---------------------------------------------------------------
   function setMe(d) {
     if (!d || typeof d !== 'object' || typeof d.id !== 'string') return;
-    S.me = { id: d.id, name: String(d.name || ''), named: !!d.named, lang: d.lang || 'es', isAdmin: !!d.isAdmin, canSeeActivity: d.canSeeActivity === true };
+    S.me = { id: d.id, name: String(d.name || ''), named: !!d.named, lang: d.lang || 'es', isAdmin: !!d.isAdmin, canSeeActivity: d.canSeeActivity === true, limited: d.limited === true };
     if (typeof d.email === 'string') S.email = d.email;
     if (typeof zsFamilySetMe === 'function') zsFamilySetMe(S.me);
   }
@@ -1020,6 +1129,11 @@
     S.mdel = null; S.mmsg = null;
     S.mf = p ? { id: p.id, name: p.name, nick: p.nick || '', email: p.email || '', account: !!p.signsIn, treeId: p.treeId || null, treeName: p.treeName || '', guest: !!p.guest, wasGuest: !!p.guest, host: p.host || '', q: '', results: null }
              : { id: null, name: '', nick: '', email: '', account: false, treeId: null, treeName: '', guest: !!guest, host: '', q: '', results: null };
+    // what they may see: someone waiting chooses before anything (no default); a new member, everything
+    S.mf.isAdmin = !!(p && p.isAdmin); S.mf.waiting = !!(p && p.waiting);
+    S.mf.circles = p && Array.isArray(p.circles) ? p.circles.slice() : [];
+    S.mf.scope = S.mf.waiting ? null : p && Array.isArray(p.circles) ? 'some' : 'all';
+    S.mf.scope0 = S.mf.scope; S.mf.circles0 = S.mf.circles.join(',');
     render();
     var f = root.querySelector('#fam-mq'); if (f) f.focus();
   }
@@ -1059,6 +1173,7 @@
     if (e && e.status === 400 && /name/.test(e.message)) return T('Escribe un nombre o elige a alguien del árbol.', 'Type a name or pick someone from the tree.');
     if (e && e.status === 400 && /host/.test(e.message)) return T('Quien lo invitó ya no está en la lista. Elige a otra persona.', 'Whoever invited them is no longer on the list. Pick someone else.');
     if (e && e.status === 400 && /tree/.test(e.message)) return T('Esa persona ya no está en el árbol. Búscala otra vez.', 'That person is no longer in the tree. Search again.');
+    if (e && (e.status === 400 || e.status === 409) && /circle/.test(e.message)) return T('Los círculos cambiaron mientras tanto. Recarga la página.', 'The circles changed meanwhile. Reload the page.');
     return T('No se pudo guardar. Inténtalo otra vez.', 'It could not be saved. Try again.');
   }
   function saveMember() {
@@ -1074,13 +1189,16 @@
     // guest and host only when they matter: a guest, or a member switched between Familia and Invitado
     if (!!F.guest !== !!F.wasGuest) body.guest = !!F.guest;
     if (F.guest) body.host = F.host || null;
+    if (F.waiting && !F.scope && S.circ && S.circ.ok) { F.err = T('Elige qué puede ver para dejarlo entrar.', 'Choose what they may see to let them in.'); render(); return; }
+    if (F.scope && !F.isAdmin && (F.scope !== F.scope0 || F.circles.join(',') !== F.circles0 || F.waiting)) body.circles = F.scope === 'all' ? null : F.circles.slice();
     S.msaving = true; F.err = null; render();
     var req = F.id ? api('PUT', '/api/family/members/' + encodeURIComponent(F.id), body) : api('POST', '/api/family/members', body);
     req.then(function(d) {
       S.msaving = false;
       if (d && Array.isArray(d.people)) setPeople(d.people);
-      S.mf = null; S.mmsg = { text: F.guest ? T('Invitado guardado.', 'Guest saved.') : T('Miembro guardado.', 'Member saved.') };
+      S.mf = null; S.mmsg = { text: F.waiting && body.circles !== undefined ? T('Listo: ya puede entrar.', 'Done: they can come in now.') : F.guest ? T('Invitado guardado.', 'Guest saved.') : T('Miembro guardado.', 'Member saved.') };
       render();
+      if (body.circles !== undefined) loadCircles();
     }, function(e) {
       S.msaving = false; F.err = memberError(e); render();
     });
@@ -1094,6 +1212,81 @@
       S.mmsg = { err: 1, text: e && e.status === 409 ? T('Esa persona entra con su cuenta: se quita en Cloudflare Access.', 'That person signs in: remove them in Cloudflare Access.') : T('No se pudo quitar. Inténtalo otra vez.', 'It could not be removed. Try again.') };
       render();
     });
+  }
+
+  // ---- Círculos (admins) ----
+  function loadCircles() {
+    if (!S.me || !S.me.isAdmin) return;
+    api('GET', '/api/family/circulos').then(function(d) {
+      if (d && Array.isArray(d.circles)) { S.circ = { ok: d.ok !== false, circles: d.circles }; render(); }
+    }, function() {});
+  }
+  function circleError(e) {
+    if (e && e.status === 409 && /name/.test(e.message)) return T('Ya hay un círculo con ese nombre.', 'There is a circle with that name already.');
+    if (e && e.status === 409 && /sees this circle/.test(e.message)) return T('Alguien ve este círculo: quítaselo primero en su fila de miembro.', 'Someone sees this circle: take it from them first, on their member row.');
+    if (e && e.status === 400 && /name/.test(e.message)) return T('El nombre puede tener de 1 a 40 letras.', 'The name is 1 to 40 characters.');
+    if (e && e.status === 409) return T('El archivo de los círculos no se puede leer: no se cambió nada.', 'The circles file does not read: nothing was changed.');
+    return T('No se pudo guardar. Inténtalo otra vez.', 'It could not be saved. Try again.');
+  }
+  function changeCircle(method, url, body, done) {
+    var X = S.cx;
+    if (X.busy) return;
+    X.busy = true; X.msg = null; render();
+    api(method, url, body).then(function(d) {
+      X.busy = false;
+      if (d && Array.isArray(d.circles)) S.circ = { ok: d.ok !== false, circles: d.circles };
+      if (done) done(d);
+      render();
+    }, function(e) { X.busy = false; X.msg = { err: 1, text: circleError(e) }; render(); });
+  }
+  function showReport(id) {
+    var X = S.cx;
+    if (X.report && X.report.id === id && !X.report.keep) { X.report = null; render(); return; }
+    X.report = { id: id, loading: true }; render();
+    api('GET', '/api/family/circulos/' + encodeURIComponent(id) + '/recuerdos').then(function(d) {
+      if (!X.report || X.report.id !== id) return;
+      X.report = { id: id, memories: d && Array.isArray(d.memories) ? d.memories : [] }; render();
+    }, function() { if (X.report && X.report.id === id) { X.report = { id: id, err: 1 }; render(); } });
+  }
+  var circleTimer = null, circleSeq = 0;
+  function searchCircle() {
+    var X = S.cx, q = String(X.q || '').trim(), seq = ++circleSeq;
+    X.results = null;
+    if (!q) { var b0 = root.querySelector('#fam-cres'); if (b0) b0.innerHTML = ''; return; }
+    api('GET', '/api/family/tree-search?q=' + encodeURIComponent(q)).then(function(d) {
+      if (seq !== circleSeq) return;
+      X.results = d && Array.isArray(d.results) ? d.results : [];
+      var c = S.circ && S.circ.circles.filter(function(x) { return x.id === X.people; })[0];
+      var b = root.querySelector('#fam-cres');
+      if (b && c) { var tmp = document.createElement('div'); tmp.innerHTML = circlePeopleHtml(c); var r = tmp.querySelector('#fam-cres'); b.innerHTML = r ? r.innerHTML : ''; }
+    }, function() { if (seq === circleSeq) { X.results = []; } });
+  }
+  function previewCircle(id) {
+    api('POST', '/api/family/preview', { circle: id }).then(function() { location.href = '/'; }, function() { S.cx.msg = { err: 1, text: T('No se pudo abrir la vista previa.', 'The preview could not be opened.') }; render(); });
+  }
+  function circleAct(act, el) {
+    var X = S.cx, id = el.getAttribute('data-id'), url = '/api/family/circulos/' + encodeURIComponent(id || '');
+    if (act === 'cnew') {
+      var name = String(X.newName || '').replace(/\s+/g, ' ').trim();
+      if (!name) { X.msg = { err: 1, text: T('Escribe un nombre para el círculo.', 'Type a name for the circle.') }; render(); return; }
+      changeCircle('POST', '/api/family/circulos', { name: name }, function(d) { X.newName = ''; X.people = d.id; X.q = ''; X.results = null; X.msg = { text: T('Círculo creado. Agrégale personas del árbol.', 'Circle made. Add people from the tree to it.') }; });
+    }
+    else if (act === 'cren') { X.rename = id; X.renameVal = circleName(id); X.del = null; render(); var f = root.querySelector('#fam-cren'); if (f) f.focus(); }
+    else if (act === 'crencancel') { X.rename = null; render(); }
+    else if (act === 'crensave') changeCircle('PUT', url, { name: String(X.renameVal || '').trim() }, function() { X.rename = null; X.msg = { text: T('Nombre cambiado.', 'Name changed.') }; });
+    else if (act === 'cdel') { X.del = id; X.rename = null; render(); }
+    else if (act === 'cdelno') { X.del = null; render(); }
+    else if (act === 'cdelok') changeCircle('DELETE', url, null, function() { X.del = null; if (X.report && X.report.id === id) X.report = null; X.msg = { text: T('Círculo borrado.', 'Circle deleted.') }; });
+    else if (act === 'cppl') { X.people = X.people === id ? null : id; X.q = ''; X.results = null; render(); var q = root.querySelector('#fam-cq'); if (q) q.focus(); }
+    else if (act === 'cpdone') { X.people = null; render(); }
+    else if (act === 'cpadd' && !el.disabled) changeCircle('PUT', url, { add: { people: [el.getAttribute('data-tid')] } }, function() { X.q = ''; X.results = null; if (X.report && X.report.id === id) showReport(id); });
+    else if (act === 'cprm') changeCircle('PUT', url, { remove: { people: [el.getAttribute('data-tid')] } }, function() { if (X.report && X.report.id === id) showReport(id); });
+    else if (act === 'cshow') showReport(id);
+    else if (act === 'cex') {
+      var mem = el.getAttribute('data-mem'), back = el.getAttribute('data-on') === '1';
+      changeCircle('PUT', url, back ? { remove: { exclude: [mem] } } : { add: { exclude: [mem] } }, function() { X.report.keep = true; showReport(id); X.report.keep = false; });
+    }
+    else if (act === 'cprev') previewCircle(id);
   }
 
   // ---- the three choices ----
@@ -1182,10 +1375,14 @@
     else if (act === 'mdel') { S.mf = null; S.mmsg = null; S.mdel = el.getAttribute('data-id'); render(); }
     else if (act === 'mdelno') { S.mdel = null; render(); }
     else if (act === 'mdelok') removeMember(el.getAttribute('data-id'));
+    else if (/^c(new|ren|rensave|rencancel|del|delok|delno|ppl|pdone|padd|prm|show|ex|prev)$/.test(act)) circleAct(act, el);
   });
   root.addEventListener('input', function(ev) {
     var t = ev.target, D = S.draft;
     if (t && t.id === 'fam-pcap' && D) { D.hub.caption = t.value; return; }
+    if (t && t.id === 'fam-cnew') { S.cx.newName = t.value; return; }
+    if (t && t.id === 'fam-cren') { S.cx.renameVal = t.value; return; }
+    if (t && t.id === 'fam-cq') { S.cx.q = t.value; clearTimeout(circleTimer); circleTimer = setTimeout(searchCircle, 250); return; }
     if (t && S.mf && (t.id === 'fam-mq' || t.id === 'fam-mname' || t.id === 'fam-mmail' || t.id === 'fam-mnick')) {
       if (t.id === 'fam-mname') S.mf.name = t.value;
       else if (t.id === 'fam-mnick') S.mf.nick = t.value;
@@ -1209,6 +1406,12 @@
     }
     else if (t && t.id === 'fam-pfile') uploadPhoto(t);
     else if (t && t.id === 'fam-mhost' && S.mf) S.mf.host = t.value;
+    else if (t && t.getAttribute('data-scope') && S.mf && t.checked) { S.mf.scope = t.getAttribute('data-scope'); S.mf.err = null; render(); var r = root.querySelector('[data-scope="' + S.mf.scope + '"]'); if (r) r.focus(); }
+    else if (t && t.getAttribute('data-mcircle') && S.mf) {
+      var cid = t.getAttribute('data-mcircle'), i = S.mf.circles.indexOf(cid);
+      if (t.checked && i < 0) S.mf.circles.push(cid); else if (!t.checked && i >= 0) S.mf.circles.splice(i, 1);
+      render(); var cb = root.querySelector('[data-mcircle="' + cid + '"]'); if (cb) cb.focus();
+    }
   });
   // a photo that does not load (gone from the server, say) leaves just the greeting
   root.addEventListener('error', function(ev) {
@@ -1230,7 +1433,7 @@
   S.group = groupFromHash();
   render();
 
-  api('GET', '/api/me').then(function(d) { setMe(d); render(); }, function() { if (!S.me) { S.err = 1; render(); } });
+  api('GET', '/api/me').then(function(d) { setMe(d); render(); loadCircles(); }, function() { if (!S.me) { S.err = 1; render(); } });
   api('GET', '/api/family/config').then(function(c) {
     if (c && Array.isArray(c.apps) && Array.isArray(c.links)) { S.cfg = c; S.draft = null; if (S.group === 'personas') loadPersons(); render(); loadTenis(); loadNavidad(); loadCancionero(); loadAlbumes(); }
   }, function() { S.cfgErr = 1; render(); });

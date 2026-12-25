@@ -58,7 +58,7 @@ async function start() {
   const logs = [];
   const clock = { now: new Date('2026-12-01T15:00:00Z') };
   const verifier = access.createVerifier({ team: FA.TEAM, aud: FA.AUD, certsUrl: jwks.url });
-  const server = http.createServer(FS.createHandler({ dataDir, rootDir: REPO, verifier, admins: [ADMIN], log: (m) => logs.push(m), now: () => clock.now }));
+  const server = http.createServer(FS.createHandler({ openDoor: true, dataDir, rootDir: REPO, verifier, admins: [ADMIN], log: (m) => logs.push(m), now: () => clock.now }));
   await new Promise(r => server.listen(0, '127.0.0.1', () => r(null)));
   const base = 'http://127.0.0.1:' + /** @type {any} */ (server.address()).port;
   function req(method, url, o = {}) {

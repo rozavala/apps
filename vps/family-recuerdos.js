@@ -216,6 +216,7 @@ const N = require('../js/navidad-engine.js');   // localDay: the family's calend
 const ALBUMS = require('./family-albums.js');
 const SONGS = require('./family-songs.js');
 const DICHO = require('./family-recuerdos-dicho.js');
+const CIRC = require('./family-circulos.js');
 
 const TZ = 'America/Santiago';   // the family's clock for "today" (the hub card), as in Álbumes, Canciones and Navidad
 const TAPE_ID = /^[a-z0-9-]{1,40}$/;
@@ -1291,6 +1292,30 @@ function serveFile(req, res, file, type, send) {
 }
 
 // ---------------------------------------------------------------
+// Círculos: what a limited person may ask here (vps/family-circulos.js)
+// ---------------------------------------------------------------
+/**
+ * Every route of the handler below, by its first segment after /api/family/recuerdos ('' is
+ * the list itself), and what a limited person may do there: null, not there for them (a 404);
+ * else the methods and path lengths allowed, each answer filtered to their memories in the
+ * handler. A route that is not in this table is refused to them too (default-deny), and
+ * tests/unit/family-circulos-server.spec.js fails while a route of the handler is missing here.
+ */
+const LIMITED_ROUTES = {
+  '': { methods: ['GET'], n: [0], what: 'the list: their memories, people (cumples, first), dichos, spots, themes and notes; no tape link to Google Photos, no song link' },
+  today: { methods: ['GET'], n: [1], what: '"Un día como hoy" from their memories' },
+  clip: { methods: ['GET', 'HEAD'], n: [2], what: 'a clip of a moment they see (Range too); any other: 404' },
+  poster: { methods: ['GET', 'HEAD'], n: [2], what: 'a picture of a moment they see; any other: 404' },
+  voz: { methods: ['GET', 'HEAD'], n: [2], what: 'the audio of a dicho of a moment they see; any other: 404' },
+  counts: { methods: ['GET'], n: [1], what: 'how many of their memories each tree person has' },
+  find: { methods: ['GET'], n: [1], what: 'people by name in the tree (not the roster)' },
+  dicho: { methods: ['GET'], n: [1], what: 'search by what is said, in their moments only' },
+  notas: { methods: ['GET', 'POST', 'PUT', 'DELETE'], n: [2, 3], what: 'the notes of a memory they see; their own to write' },
+  suggestions: { methods: ['POST'], n: [1], what: '"¿Sabes quién es?" / "Corregir un dato" on a memory they see' },
+  moments: null, dichos: null, lugares: null, names: null   // an admin's editors
+};
+
+// ---------------------------------------------------------------
 // The handler
 // ---------------------------------------------------------------
 /**
@@ -1364,16 +1389,28 @@ function create(deps) {
     return cut;
   }
   function context() { return peopleContext(deps.roster(), person, tapes.say, names.get()); }
-  // all: every store whether its app is on or not (for Actividad's titles)
-  function build(all) {
+  const quiet = () => {};
+  // all: every store whether its app is on or not (for Actividad's titles).
+  // only: a Set of the memory ids a limited person sees (vps/family-circulos.js): the memories are
+  // built from those alone, so a tape's "1 de 3", its neighbours, the counts, the people, the
+  // birthdays and the dichos never come from a moment they do not see. videos: the tapes alone
+  // (enough to say which moments are seen; no albums or songs read).
+  function build(all, only, videos) {
     const on = (id) => all || deps.enabled(id);
-    const sl = on('cancionero') ? songs() : [];
+    const keep = (id) => !only || only.has(id);
+    let sl = !videos && on('cancionero') ? songs() : [];
+    let tl = tapes.all();
+    if (only) {
+      tl = tl.map(t => { const segs = t.segments.filter(s => keep('v-' + s.id)); return segs.length === t.segments.length ? t : Object.assign({}, t, { segments: segs }); }).filter(t => t.segments.length);
+      sl = sl.map(x => Object.assign({}, x, { recordings: (x.recordings || []).filter(r => keep('r-' + r.id)) })).filter(x => x.recordings.length);
+    }
     return buildAll({
-      tapes: tapes.all(),
-      albums: on('albumes') ? albums() : [],
+      tapes: tl,
+      albums: !videos && on('albumes') ? albums().filter(a => keep('a-' + a.id)) : [],
       songs: sl,
       roster: deps.roster(),
-      person, say: tapes.say, names: names.get(),
+      // a limited build is a slice of the full one: its problems are logged by the full one
+      person, say: only ? quiet : tapes.say, names: names.get(),
       hasPoster: (name) => isFile(path.join(postersDir, name)),
       hasCover: coverOf,
       dichos: dichos.get(),
@@ -1382,7 +1419,81 @@ function create(deps) {
       songTitles: new Map(sl.map(x => [x.id, x.title]))
     });
   }
-  function memories(all) { return build(all).memories; }
+  /** The tree ids tagged in a memory for sure (not "por confirmar"): what a circle's people match. */
+  function treesOf(m) { return m.people.filter(p => p.key && p.key.startsWith('t:') && !p.unsure).map(p => p.key.slice(2)); }
+  /** The ids of the memories a limited person sees (me.scope), from the whole set; videos: moments only. */
+  function visibleIds(scope, videos) {
+    const out = new Set();
+    for (const m of build(false, null, videos).memories) if (scope.sees(m.id, treesOf(m))) out.add(m.id);
+    return out;
+  }
+  /** The memories as this person may see them: everything, or (a limited person) their slice. */
+  function view(me) { return me && me.scope ? build(false, visibleIds(me.scope)) : build(false); }
+  function memories(all, me) { return me && me.scope ? view(me).memories : build(all).memories; }
+  /** A memory as a limited person gets it: no link to the whole tape in Google Photos, no link to Canciones. */
+  function limitedMemory(m) {
+    if (m.kind === 'video' && m.open && m.open.google) return Object.assign({}, m, { open: Object.assign({}, m.open, { google: null }) });
+    if (m.kind === 'recording' && m.open && m.open.href) { const o = Object.assign({}, m.open); delete o.href; return Object.assign({}, m, { open: o }); }
+    return m;
+  }
+  /** A clip or a poster: is it one of a moment this limited person sees? */
+  function segFile(me, kind, name) {
+    const seen = visibleIds(me.scope, true);
+    for (const t of tapes.all()) for (const s of t.segments) if ((kind === 'clip' ? s.clip : s.poster) === name && seen.has('v-' + s.id)) return true;
+    return false;
+  }
+  /** A dicho's audio (voces/<id>.m4a): is its moment one this limited person sees? */
+  function vozSeen(me, name) {
+    const d = dichos.get().find(x => x.id + '.m4a' === name);
+    return !!d && visibleIds(me.scope, true).has('v-' + d.seg);
+  }
+  /** The themes' touches (colecciones.json); for a limited person (list: their memories) only their themes, a cover only of theirs. */
+  function colTemas(list) {
+    const temas = Object.fromEntries(Object.entries(colecciones.get().temas));
+    if (!list) return temas;
+    const tags = new Set(), ids = new Set();
+    for (const m of list) { ids.add(m.id); for (const t of m.tags || []) tags.add(R.fold(t)); }
+    const out = {};
+    for (const k of Object.keys(temas)) {
+      if (!tags.has(k)) continue;
+      const t = Object.assign({}, temas[k]);
+      if (t.cover && !ids.has(t.cover)) delete t.cover;
+      out[k] = t;
+    }
+    return out;
+  }
+  /** An album's cover (/api/family/albumes/covers/<id>): may this person have it? Everyone with full access; a limited person, the covers of their albums. */
+  function coverAllowed(me, coverId) {
+    if (!me || !me.scope) return true;
+    const url = '/api/family/albumes/covers/' + coverId;
+    return view(me).memories.some(m => m.kind === 'album' && m.cover === url);
+  }
+  /** The roster ids of who wrote the notes this person reads (their memories'): names they need. */
+  function noteAuthors(me) {
+    const ids = new Set(view(me).memories.map(m => m.id)), out = new Set();
+    for (const [id, ns] of notas.all()) if (ids.has(id)) for (const x of ns) if (!x.hidden) out.add(x.author.id);
+    return out;
+  }
+  /**
+   * An admin's "Qué ve este círculo": for each circle entry (vps/family-circulos.js entryOf), the
+   * memories it has, or has taken out, with why: by hand, an album put in, or the names of its
+   * people tagged in it. Every memory of the stores that are on, newest first.
+   * Returns Map(circle id -> [{ id, kind, title, date, cover, hand, album, people: [names], excluded, in }]).
+   */
+  function circleReport(entries) {
+    const list = build(false).memories, out = new Map();
+    for (const c of entries) {
+      const rows = [];
+      for (const m of list) {
+        const w = CIRC.why(c, m.id, treesOf(m));
+        if (!w.hand && !w.album && !w.people.length && !w.excluded) continue;
+        const names = w.people.map(t => { const p = m.people.find(x => x.key === 't:' + t); return p ? p.name : t; });
+        rows.push({ id: m.id, kind: m.kind, title: m.title, date: m.date && m.date.label || '', cover: m.cover || null, hand: w.hand, album: w.album, people: names, excluded: w.excluded, in: w.in });
+      }
+      out.set(c.id, rows);
+    }
+    return out;
+  }
 
   /** The groups a request turns on: ?aparte=<id>[,<id>] (known ids only). */
   function groupsOf(req) {
@@ -1404,9 +1515,9 @@ function create(deps) {
    * any), years, match / md (the day matched: day and near only; else null), more (the other
    * memories of this very day: day only, else 0), memory }.
    */
-  function today(on, date) {
+  function today(on, date, me) {
     const day = R.parseDay(date) ? date : N.localDay(TZ, now());
-    const list = R.apart(memories(false), on || []);
+    const list = R.apart(memories(false, me), on || []);
     const pick = list.length ? R.pickToday(list, day) : null;
     if (!pick) return { show: false, day };
     const m = list.find(x => x.id === pick.id);
@@ -1444,8 +1555,9 @@ function create(deps) {
     if (deps.searchTree && (deps.enabled('arbol') || me.isAdmin)) {
       for (const t of deps.searchTree(q, LIMITS.find) || []) if (t && TREE_REF.test(String(t.id))) add(ctx.ofTree(t.id));
     }
-    // a nickname, or a member who is not in the tree, by their roster name
-    for (const r of ctx.byId.values()) {
+    // a nickname, or a member who is not in the tree, by their roster name (not for a limited
+    // person: the roster is not theirs to search, see vps/family-site.js)
+    if (!me.scope) for (const r of ctx.byId.values()) {
       if (out.length >= LIMITS.find) break;
       const words = fq.split(' ');
       const hay = R.fold((r.nick || '') + ' ' + (r.name || ''));
@@ -1497,7 +1609,7 @@ function create(deps) {
     if (!isPlainObject(body)) return { status: 400, body: { error: 'send { memory, kind, … }' } };
     if (!str(body.memory) || !R.MEMORY_ID.test(body.memory)) return { status: 400, body: { error: 'a bad memory' } };
     if (!SUGGESTION_KINDS.includes(body.kind)) return { status: 400, body: { error: 'kind is person, album or note' } };
-    const m = memories(false).find(x => x.id === body.memory);
+    const m = memories(false, me).find(x => x.id === body.memory);
     if (!m) return { status: 404, body: { error: 'no such memory' } };
     const ctx = context();
     let payload;
@@ -1596,7 +1708,7 @@ function create(deps) {
     });
     return { counts, latest };
   }
-  function memoryOf(id) { return R.MEMORY_ID.test(id || '') ? memories(false).find(m => m.id === id) || null : null; }
+  function memoryOf(id, me) { return R.MEMORY_ID.test(id || '') ? memories(false, me).find(m => m.id === id) || null : null; }
   /** A note's text from a body: { text } or { error }. */
   function notaText(v) {
     if (!str(v) || v.length > LIMITS.notaText * 2) return { error: 'a note is at most ' + LIMITS.notaText + ' characters' };
@@ -1623,12 +1735,12 @@ function create(deps) {
     return null;
   }
   function notasAnswer(memId, me, extra) {
-    const sum = notasSummary(memories(false));
+    const sum = notasSummary(memories(false, me));
     return { status: 200, body: Object.assign({ ok: true, notas: notasOf(memId, me), count: sum.counts[memId] || 0, latest: sum.latest }, extra || {}) };
   }
   /** POST notas/<memory id> { text, t? }: anyone signed in; the author is who is signed in. */
   function addNota(memId, b, me, req) {
-    const m = memoryOf(memId);
+    const m = memoryOf(memId, me);
     if (!m) return { status: 404, body: { error: 'no such memory' } };
     if (!str(me.id) || !MEMBER_ID.test(me.id)) return { status: 403, body: { error: 'forbidden' } };
     if (!isPlainObject(b)) return { status: 400, body: { error: 'send { text, t? }' } };
@@ -1655,7 +1767,7 @@ function create(deps) {
    * { hidden: true | false } an admin only. A hidden note is not there for anyone else (404).
    */
   function changeNota(memId, id, b, me) {
-    if (!memoryOf(memId)) return { status: 404, body: { error: 'no such memory' } };
+    if (!memoryOf(memId, me)) return { status: 404, body: { error: 'no such memory' } };
     const list = notas.get(memId);
     const at = list.findIndex(x => x.id === id);
     if (at < 0 || (list[at].hidden && !me.isAdmin)) return { status: 404, body: { error: 'no such note' } };
@@ -1671,7 +1783,7 @@ function create(deps) {
       x.text = tx.text;
     }
     if (b.t !== undefined) {
-      const tm = notaTime(b.t, memoryOf(memId));
+      const tm = notaTime(b.t, memoryOf(memId, me));
       if (tm.error) return { status: 400, body: { error: tm.error } };
       if (tm.t === null) delete x.t; else x.t = tm.t;
     }
@@ -1686,7 +1798,7 @@ function create(deps) {
   }
   /** DELETE notas/<memory id>/<note id>: its author, or an admin (the file before kept in history/_notas/). */
   function deleteNota(memId, id, me) {
-    if (!memoryOf(memId)) return { status: 404, body: { error: 'no such memory' } };
+    if (!memoryOf(memId, me)) return { status: 404, body: { error: 'no such memory' } };
     const list = notas.get(memId);
     const at = list.findIndex(x => x.id === id);
     if (at < 0 || (list[at].hidden && !me.isAdmin)) return { status: 404, body: { error: 'no such note' } };
@@ -1917,6 +2029,14 @@ function create(deps) {
     const [a, name, act] = segs;
     me = me || {};
     const reads = method === 'GET' || method === 'HEAD';
+    // A limited person (Círculos, vps/family-circulos.js): only the routes LIMITED_ROUTES allows,
+    // each filtered to their memories below. Anything else, a route added later included, is
+    // not there for them (default-deny).
+    const lim = !!me.scope;
+    if (lim) {
+      const rule = LIMITED_ROUTES[n === 0 ? '' : a];
+      if (!rule || !rule.methods.includes(method) || !rule.n.includes(n)) { if (!reads) req.resume(); return send(res, 404, { error: 'not found' }); }
+    }
     // only these read a body (and only when the person may): anything else's is drained here
     const writes = (n === 1 && a === 'suggestions' && method === 'POST') || (n === 2 && (a === 'moments' || a === 'names') && method === 'PUT' && me.isAdmin) ||
       (a === 'dichos' && me.isAdmin && ((n === 1 && method === 'POST') || (n === 2 && method === 'PUT'))) ||
@@ -1925,43 +2045,47 @@ function create(deps) {
     if (!reads && !writes) req.resume();
     if (n === 0) {
       if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
-      const b = build(false);
+      const b = view(me);
       const out = {
         memories: b.memories, persons: b.persons, aparte: groupCounts(b.memories),
         // what is still to be checked, and an audio file cut for another stretch: for admins only
-        dichos: me.isAdmin ? b.dichos : b.dichos.map(d => { if (!d.revisar && !d.audioStale) return d; const o = Object.assign({}, d); delete o.revisar; delete o.audioStale; return o; }),
-        lugares: lugaresView(me.isAdmin),
-        colecciones: { temas: Object.fromEntries(Object.entries(colecciones.get().temas)) },
-        sources: { tapes: tapes.all().length, albumes: !!deps.enabled('albumes'), cancionero: !!deps.enabled('cancionero'), arbol: !!deps.enabled('arbol') }
+        dichos: me.isAdmin ? b.dichos : b.dichos.map(d => { if (!d.revisar && !d.audioStale && !(lim && d.song)) return d; const o = Object.assign({}, d); delete o.revisar; delete o.audioStale; if (lim) delete o.song; return o; }),
+        lugares: lugaresView(me.isAdmin, lim ? b.memories : null),
+        colecciones: { temas: colTemas(lim ? b.memories : null) },
+        sources: { tapes: lim ? new Set(b.memories.filter(m => m.kind === 'video').map(m => m.open.tape)).size : tapes.all().length, albumes: !lim && !!deps.enabled('albumes'), cancionero: !lim && !!deps.enabled('cancionero'), arbol: !!deps.enabled('arbol') }
       };
-      out.sources.dicho = transcripts.count(tapes.all().map(t => t.id));   // tapes searchable by what is said
+      // tapes searchable by what is said
+      out.sources.dicho = transcripts.count(lim ? [...new Set(b.memories.filter(m => m.kind === 'video').map(m => m.open.tape))] : tapes.all().map(t => t.id));
       out.notas = notasSummary(b.memories);   // "Lo que recuerda la familia": how many a memory, and the latest
       if (me.isAdmin) out.suggestions = suggestions.open().length;
+      if (lim) out.memories = out.memories.map(limitedMemory);
       return send(res, 200, out);
     }
     if (n === 1 && a === 'today') {
       if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
       const date = new URL(req.url || '/', 'http://family.invalid').searchParams.get('date');
-      return send(res, 200, today(groupsOf(req), date === null ? '' : String(date).slice(0, 10)));
+      return send(res, 200, today(groupsOf(req), date === null ? '' : String(date).slice(0, 10), me));
     }
+    // clips, posters and voices: a limited person only those of a moment they see; any other
+    // answers exactly as a name that is not there (404), whatever the Range
     if (n === 2 && a === 'clip') {
-      if (!CLIP.test(name || '')) return send(res, 404, { error: 'not found' });
+      if (!CLIP.test(name || '') || (lim && !segFile(me, 'clip', name))) return send(res, 404, { error: 'not found' });
       return serveFile(req, res, path.join(clipsDir, name), TYPES.mp4, send);
     }
     // a dicho's own audio (AAC in MP4): as the clips, from its folder only, byte ranges for iOS
     if (n === 2 && a === 'voz') {
-      if (!VOZ.test(name || '')) return send(res, 404, { error: 'not found' });
+      if (!VOZ.test(name || '') || (lim && !vozSeen(me, name))) return send(res, 404, { error: 'not found' });
       return serveFile(req, res, path.join(vocesDir, name), TYPES.m4a, send);
     }
     if (n === 2 && a === 'poster') {
-      if (!POSTER.test(name || '')) return send(res, 404, { error: 'not found' });
+      if (!POSTER.test(name || '') || (lim && !segFile(me, 'poster', name))) return send(res, 404, { error: 'not found' });
       return serveFile(req, res, path.join(postersDir, name), TYPES.jpg, send);
     }
     // how many memories each tree person has (Árbol's "Recuerdos (N)")
     if (n === 1 && a === 'counts') {
       if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
       const counts = {};
-      for (const m of memories(false)) for (const p of m.people) if (p.key && p.key.startsWith('t:')) counts[p.key.slice(2)] = (counts[p.key.slice(2)] || 0) + 1;
+      for (const m of memories(false, me)) for (const p of m.people) if (p.key && p.key.startsWith('t:')) counts[p.key.slice(2)] = (counts[p.key.slice(2)] || 0) + 1;
       return send(res, 200, { tree: counts });
     }
     // people by name, for "¿Sabes quién es?" and the editor
@@ -1980,14 +2104,17 @@ function create(deps) {
       const list = tapes.all(), on = groupsOf(req);
       const hidden = new Set();
       for (const t of list) for (const s of t.segments) if (s.aparte && on.indexOf(s.aparte) < 0) hidden.add('v-' + s.id);
-      return send(res, 200, { results: DICHO.search(list, transcripts.index, chk.words, (id) => !hidden.has(id)) });
+      // a limited person: only their moments (the whole tapes are searched, so a line in a moment
+      // they do not see is never put on a neighbour)
+      const seen = lim ? visibleIds(me.scope, true) : null;
+      return send(res, 200, { results: DICHO.search(list, transcripts.index, chk.words, (id) => !hidden.has(id) && (!seen || seen.has(id))) });
     }
     // "Lo que recuerda la familia": GET / POST notas/<memory id>, PUT / DELETE notas/<memory id>/<note id>
     if (a === 'notas' && (n === 2 || n === 3)) {
       if (!R.MEMORY_ID.test(name || '')) return send(res, 404, { error: 'no such memory' });
       if (n === 3 && !NOTA_ID.test(act || '')) return send(res, 404, { error: 'no such note' });
       if (n === 2 && method === 'GET') {
-        if (!memoryOf(name)) return send(res, 404, { error: 'no such memory' });
+        if (!memoryOf(name, me)) return send(res, 404, { error: 'no such memory' });
         return send(res, 200, { notas: notasOf(name, me) });
       }
       let out;
@@ -2161,9 +2288,12 @@ function create(deps) {
 
   // ---- the map's table (lugares.json) ----
   /** The table as the page gets it: the spots; the place texts only for admins (they edit them). */
-  function lugaresView(admin) {
+  function lugaresView(admin, list) {
     const lug = lugares.get();
-    const out = { spots: lug.spots };
+    // a limited person (list: their memories): only the spots of their memories
+    let spots = lug.spots;
+    if (list) { const used = new Set(); for (const m of list) for (const id of m.spots || []) used.add(id); spots = spots.filter(x => used.has(x.id)); }
+    const out = { spots };
     if (admin) out.places = Object.fromEntries(Object.entries(lug.places));   // own keys, whatever the text
     return out;
   }
@@ -2266,7 +2396,7 @@ function create(deps) {
     return { status: 200, body: { ok: true, key: now2.key, name: now2.name, named: now2.named || null, nick: !!now2.nick } };
   }
 
-  return { handle, today, memories, titles, personName };
+  return { handle, today, memories, titles, personName, coverAllowed, noteAuthors, circleReport };
 }
 
-module.exports = { create, buildMemories, buildAll, buildDichos, normalizeDichos, normalizeNotas, checkDicho, normalizeLugares, normalizeColecciones, lookupSpots, checkSpot, spotId, cleanBlock, checkTape, checkDate, checkPerson, checkNames, checkDisplayName, peopleContext, googleLink, titleLead, serveFile, checkVozCut, TZ, LIMITS, CLIP, POSTER, VOZ, DICHO_KINDS, NOTA_ID };
+module.exports = { LIMITED_ROUTES, writeWithHistory, create, buildMemories, buildAll, buildDichos, normalizeDichos, normalizeNotas, checkDicho, normalizeLugares, normalizeColecciones, lookupSpots, checkSpot, spotId, cleanBlock, checkTape, checkDate, checkPerson, checkNames, checkDisplayName, peopleContext, googleLink, titleLead, serveFile, checkVozCut, TZ, LIMITS, CLIP, POSTER, VOZ, DICHO_KINDS, NOTA_ID };
