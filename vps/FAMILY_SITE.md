@@ -245,6 +245,7 @@ before (port 3333, `../data`, tailnet only).
   _recuerdos/transcripts/<tape id>.txt  what is said on each tape (Whisper, "H:MM:SS text" lines; optional);
                                      searched on the server, never sent to a browser (see "Recuerdos")
   _recuerdos/suggestions/<id>.json   the family's suggestions waiting for review; archive/: the reviewed ones
+  _recuerdos/notas/<memory id>.json  the family's notes under a memory ("Lo que recuerda la familia"); history/_notas/<memory id>/: before each write (the last 30)
   _recuerdos/history/<tape id>/      the tape file before each edit or approval (the last 30)
   _recuerdos/people.json             display names for people whose tree name is wrong or too long (optional)
   _recuerdos/history/_people/        people.json before each admin's change (the last 30)
@@ -1039,7 +1040,8 @@ summary, place, people, tags, cover, open }`:
 - An album's people are its "quiénes estaban" (roster ids) and a
   recording's its song's members, linked the same way.
 - The list also gives `persons`: `{ <key>: { name, full, by, dy, tree,
-  member } }` for everyone linked (the person pages' headers), and, for
+  member } }` for everyone linked (the person pages' headers), `notas`:
+  `{ counts, latest }` (see "Lo que recuerda la familia" below), and, for
   admins only, `suggestions`: how many wait for review.
 
 A name with `(revisar)` (or `(por confirmar)`, `(?)`), or `"unsure": true`,
@@ -1796,6 +1798,74 @@ Approved, done and dismissed suggestions move to
 `DATA_DIR/_recuerdos/suggestions/archive/` with their `status`
 (`approved`, `dismissed`), `doneBy` and `doneAt`.
 
+**"Lo que recuerda la familia" — the family's own memories under a
+moment.** Where "¿Nos ayudas?" is private (a suggestion only an admin
+reads), this is open: under any memory (a tape's moment, an album, a dated
+recording) anyone signed in taps **Contar un recuerdo** and writes what the
+tapes do not say ("ese perro se llamaba…", "ese día llovió…"); the whole
+family then reads it there, oldest first, with the author's name and the
+day. The sheet says which is which: "Contar un recuerdo — lo verá toda la
+familia" and, under "¿Nos ayudas?", "Corregir un dato — solo lo ve un
+administrador".
+
+- **What a note is:** plain text, at most 1000 characters, line breaks
+  kept (never HTML: the page escapes it). Written while a video is at a
+  point (1 second or more), the form offers "En el minuto 1:23 del video"
+  (on unless unticked): the note then has `t` (seconds into the clip) and
+  shows a time chip that plays the clip from there.
+- **Who may do what:** anyone signed in adds. The author is who is signed
+  in (Cloudflare Access's identity, the roster id): the body never says.
+  Only the author changes the words (and may drop the time); the author or
+  an admin deletes it (asked first). An admin has **Ocultar** on anyone
+  else's note: one tap, and it is gone for the family (its author too),
+  kept for admins with "Oculto: solo lo ven los administradores" and
+  **Mostrar** to bring it back. Writes from another site are refused (the
+  same Origin check as every write). At most 30 notes a person in a rolling
+  24 hours (then a 429, "Ya contaste muchos recuerdos hoy"), at most 200 on
+  one memory.
+- **Published at once** (the site is the family's only, behind Access). A
+  new note is in Actividad (kind `nota`: "Contó un recuerdo en: <the
+  memory>", and "Recuerdos donde más contó la familia" in the top lists),
+  so an admin sees what was written.
+- **Where it shows:** the memory's sheet; a card says "2 recuerdos de la
+  familia"; the front has "Lo último que contó la familia" (the latest
+  four, newest first, each a link to its memory). A moment set apart
+  (`aparte`) keeps its notes with it: on its sheet always (as the moment),
+  on the front only while its switch is on. Hidden notes count nowhere; a
+  memory that is gone takes its notes out of sight (the file stays).
+- **API:** `GET /api/family/recuerdos/notas/<memory id>` (`{ notas: [{ id,
+  text, at, edited, by, mine, t?, hidden? }] }`: the author's name as the
+  roster has it now, never their id; hidden ones to admins only); `POST
+  …/notas/<memory id>` `{ text, t? }`; `PUT …/notas/<memory id>/<note id>`
+  `{ text?, t? }` (the author; `t: null` drops the time) or `{ hidden:
+  true | false }` (an admin); `DELETE …/notas/<memory id>/<note id>`. A
+  write answers the memory's notes again, its `count` and the list's
+  `latest`. Not the author: 403; a hidden note for a non-admin, a memory or
+  note that is not there: 404.
+- **Files:** one a memory, `DATA_DIR/_recuerdos/notas/<memory id>.json`:
+
+```json
+{ "v": 1, "memory": "v-cinta-04-03", "notas": [
+  { "id": "3f2a9c01b7de", "memory": "v-cinta-04-03",
+    "text": "Ese perro se llamaba Canela.\nEra de la vecina.",
+    "author": { "id": "p0123456789ab", "name": "Tía Ana" },
+    "createdAt": "2026-12-07T20:00:00.000Z", "updatedAt": null, "t": 83.5 } ] }
+```
+
+  (`author.name` is the name at the time, used only if they leave the
+  roster; a hidden note also has `"hidden": true, "hiddenBy", "hiddenAt"`.)
+  Checked on read by `normalizeNotas(data, memoryId)` (exported from
+  `vps/family-recuerdos.js`: check a file before loading it by hand): a
+  note with a bad id, an id used twice, another memory's id, no author
+  (a roster id), no date or no text is left out (logged once); a longer
+  text is cut at 1000; a bad `t` is dropped. A file that does not read is
+  logged and nothing of it shows; nothing in one can break a request.
+  Every write (add, edit, hide, delete) first copies the file it replaces
+  to `DATA_DIR/_recuerdos/history/_notas/<memory id>/<time>.json` (the last
+  30), then writes the new one beside it and renames it over (never half
+  written). To undo, copy a history file back.
+- **After deploying:** nothing is needed (no folder: no notes yet).
+
 **The admins' moment editor.** On a video's sheet an admin has "Editar
 este momento": title, date (its words, year, month, day, approximate),
 place, summary, tags and people (link or unlink each to a tree or roster
@@ -1861,6 +1931,9 @@ journalctl -u zavala-family.service -n 5    # "... Actividad for 1 viewer(s)"
   for it;
 - a suggestion they send in Recuerdos (`suggest`, the memory's id), when
   the server stores it;
+- a note they write under a memory in Recuerdos ("Lo que recuerda la
+  familia": `nota`, the memory's id), when the server stores it (never its
+  words; the page cannot send this one itself);
 - from the pages' small beacon (`js/family-seen.js`, a same-origin POST to
   `/api/family/seen`): an album opened in Google Photos (from Recuerdos,
   the hub's card or the old Álbumes page; it counts for Recuerdos while
@@ -1912,7 +1985,7 @@ per day (bars and a line on one axis, a tooltip by pointer or arrow keys,
 "Ver como tabla"); the people (name and nickname, last seen, visits, time,
 apps, device), with whoever is on the roster with an email and never came
 listed as "Todavía no ha entrado" (and those with no email apart); each
-app's visits; the most opened songs, albums, memories, videos played, people's pages and suggestions sent (Recuerdos),
+app's visits; the most opened songs, albums, memories, videos played, people's pages, suggestions sent and notes written (Recuerdos),
 people in the tree and Navidad tabs, titled from their own stores ("(ya no está)" when deleted). A tap on
 a person: their recent visits (60 at most), each with when, how long, the
 device, the country and what they opened. iPads that ask for the desktop

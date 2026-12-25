@@ -8,8 +8,9 @@
    Canciones y poemas (vps/family-songs.js). This puts them on one
    timeline, by event, newest first.
 
-   It reads, and writes only five things (see "Suggestions" and "The
-   admin's edits" below): the family's suggestions, an admin's edit of a
+   It reads, and writes only six things (see "Suggestions", "Lo que
+   recuerda la familia" and "The admin's edits" below): the family's
+   suggestions, the family's own notes under a memory, an admin's edit of a
    tape's moment (or a suggestion an admin approves), an admin's dichos
    (dichos.json), an admin's places of the map (lugares.json), and an album's
    "quiénes estaban" through Álbumes' own store when an admin approves
@@ -74,6 +75,30 @@
    or leave a short note; one JSON file each in
    DATA_DIR/_recuerdos/suggestions/<16 hex>.json, moved to its archive/
    when an admin approves or dismisses it. At most 30 a person in a day.
+
+   "Lo que recuerda la familia": under a memory (a tape's moment, an album,
+   a dated recording) anyone signed in may write a short note the whole
+   family then reads there ("ese perro se llamaba…"): plain text, at most
+   1000 characters, line breaks kept; on a video, optionally a time t
+   (seconds into its clip) it is about. Published at once (the site is the
+   family's only); the author is who is signed in (never the body), and
+   only they change it; they or an admin delete it; an admin hides it
+   (hidden: for admins only, then). One file a memory, written as
+   people.json is (the file it replaces kept in history/_notas/<memory id>/):
+
+     DATA_DIR/_recuerdos/notas/<memory id>.json
+       { "v": 1, "memory": "v-cinta-04-01", "notas": [{ "id": "<12 hex>", "memory": "v-cinta-04-01",
+           "text": "…", "author": { "id": "p<12 hex>", "name": "…" (as it was then) },
+           "createdAt": "…", "updatedAt": "…" | null, "t": 83.5 (optional),
+           "hidden": true, "hiddenBy", "hiddenAt" (optional) }] }
+
+   normalizeNotas(data, memoryId) checks one (exported); a bad note is left
+   out, never a crash. GET / POST notas/<memory id>, PUT / DELETE
+   notas/<memory id>/<note id>; the list (GET) gives notas: { counts,
+   latest } (the notes nobody hid; latest with its memory's aparte, so the
+   page leaves a set-apart moment's notes out where it leaves the moment
+   out). At most 30 a person in a day, 200 a memory. A new one is in
+   Actividad (kind "nota").
 
    The admin's edits: a tape's moment (title, date, place, summary, tags,
    people, birthdayOf) is written back to its tape file, checked exactly as the reader
@@ -203,6 +228,7 @@ const TREE_REF = /^I\d{1,7}$/;                  // a person in the family tree (
 const MEMBER_ID = /^p[a-f0-9]{12}$/;             // a roster id (vps/family-site.js)
 const SUGGESTION_ID = /^[a-f0-9]{16}$/;
 const SUGGESTION_KINDS = ['person', 'album', 'note'];
+const NOTA_ID = /^[a-f0-9]{12}$/;                // a family note under a memory (notas/<memory id>.json)
 const DICHO_ID = /^[a-z0-9-]{1,40}$/;            // a dicho's id (dichos.json; new ones: d-<8 hex>)
 const DICHO_KINDS = Object.keys(R.DICHO_KINDS);  // brindis, discurso, dicho, poema, cancion, voz
 const VOZ = /^[a-z0-9-]{1,40}\.m4a$/;             // a dicho's own audio (voces/<dicho id>.m4a; tools/build-recuerdos-voces.js)
@@ -214,7 +240,8 @@ const LIMITS = {
   note: 300, perDay: 30, open: 2000, history: 30, find: 12, names: 5000,
   dichos: 500, dichoTitle: 80, dichoText: 1500, dichoNote: 300, dichoWho: 20, dichoSpan: 1800,
   spots: 1000, places: 2000, spotName: 60, placeText: 100, placeSpots: 20,
-  temas: 500, temaName: 40
+  temas: 500, temaName: 40,
+  notaText: 1000, notasPer: 200, notasPerDay: 30, notasLatest: 20, notaLead: 160
 };
 const TYPES = { mp4: 'video/mp4', jpg: 'image/jpeg', m4a: 'audio/mp4' };
 
@@ -1114,6 +1141,102 @@ function suggestionStore(dataDir) {
 }
 
 // ---------------------------------------------------------------
+// "Lo que recuerda la familia": the family's own notes under a memory
+// ---------------------------------------------------------------
+/**
+ * One memory's notes file, checked: { notas, problems }. memoryId: the memory the file is
+ * for (its file name); a note of another memory, a bad id, an id already used, an empty text,
+ * an author that is not a roster id or a date that is not one is left out (a problem said for
+ * each); a text longer than LIMITS.notaText is cut; a bad t is dropped (the note kept);
+ * hidden is true or absent. At most LIMITS.notasPer; oldest first. Never throws.
+ */
+function normalizeNotas(d, memoryId) {
+  const problems = [], notas = [], seen = new Set();
+  if (!isPlainObject(d) || !Array.isArray(d.notas)) return { notas, problems: ['not a notes file ({ v: 1, notas: [ … ] }); nothing read'] };
+  if (!str(memoryId) || !R.MEMORY_ID.test(memoryId)) return { notas, problems: ['not a memory id; nothing read'] };
+  const isDate = (v) => str(v) && v.length <= 40 && isFinite(Date.parse(v));
+  let over = false;
+  d.notas.forEach((e, i) => {
+    const where = 'nota ' + (i + 1) + (isPlainObject(e) && str(e.id) ? ' (' + cleanText(e.id, 20) + ')' : '');
+    if (notas.length >= LIMITS.notasPer) { if (!over) { over = true; problems.push('more than ' + LIMITS.notasPer + ' notes; the rest left out'); } return; }
+    if (!isPlainObject(e)) { problems.push(where + ': not an object; left out'); return; }
+    if (!str(e.id) || !NOTA_ID.test(e.id)) { problems.push(where + ': a bad id; left out'); return; }
+    if (seen.has(e.id)) { problems.push(where + ': its id is used already; left out'); return; }
+    if (e.memory !== undefined && e.memory !== memoryId) { problems.push(where + ': of another memory; left out'); return; }
+    const a = e.author;
+    if (!isPlainObject(a) || !str(a.id) || !MEMBER_ID.test(a.id)) { problems.push(where + ': no author; left out'); return; }
+    if (!isDate(e.createdAt)) { problems.push(where + ': no date; left out'); return; }
+    let text = str(e.text) ? cleanBlock(e.text, LIMITS.notaText + 1) : '';
+    if (!text) { problems.push(where + ': no text; left out'); return; }
+    if (text.length > LIMITS.notaText) { text = text.slice(0, LIMITS.notaText).trim(); problems.push(where + ': its text is cut at ' + LIMITS.notaText + ' characters'); }
+    const n = {
+      id: e.id, memory: memoryId, text,
+      author: { id: a.id, name: cleanText(a.name, LIMITS.person) },
+      createdAt: new Date(Date.parse(e.createdAt)).toISOString(),
+      updatedAt: isDate(e.updatedAt) ? new Date(Date.parse(e.updatedAt)).toISOString() : null
+    };
+    if (e.t !== undefined && e.t !== null) {
+      const t = seconds(e.t);
+      if (t === null) problems.push(where + ': t is not a time in the clip; ignored');
+      else n.t = t;
+    }
+    if (e.hidden === true) {
+      n.hidden = true;
+      if (str(e.hiddenBy) && MEMBER_ID.test(e.hiddenBy)) n.hiddenBy = e.hiddenBy;
+      if (isDate(e.hiddenAt)) n.hiddenAt = new Date(Date.parse(e.hiddenAt)).toISOString();
+    } else if (e.hidden !== undefined && e.hidden !== false) problems.push(where + ': hidden is not true or false; ignored');
+    seen.add(e.id);
+    notas.push(n);
+  });
+  notas.sort((x, y) => (x.createdAt < y.createdAt ? -1 : x.createdAt > y.createdAt ? 1 : 0));
+  return { notas, problems };
+}
+/** The notes files: DATA_DIR/_recuerdos/notas/<memory id>.json, read again when one changes. */
+function notasStore(dataDir, say) {
+  const dir = path.join(dataDir, '_recuerdos', 'notas');
+  const histRoot = path.join(dataDir, '_recuerdos', 'history', '_notas');
+  const cache = new Map();   // memory id -> { mtimeMs, size, notas }
+  function fileOf(id) { return path.join(dir, id + '.json'); }
+  function get(id) {
+    if (!R.MEMORY_ID.test(id || '')) return [];
+    let st;
+    try { st = fs.statSync(fileOf(id)); } catch { cache.delete(id); return []; }
+    if (!st.isFile()) return [];
+    let c = cache.get(id);
+    if (!c || c.mtimeMs !== st.mtimeMs || c.size !== st.size) {
+      const d = readJson(fileOf(id));
+      const r = d === null ? { notas: [], problems: ['not readable JSON'] } : normalizeNotas(d, id);
+      for (const p of r.problems) say('notas/' + id + '.json: ' + p);
+      c = { mtimeMs: st.mtimeMs, size: st.size, notas: r.notas };
+      cache.set(id, c);
+    }
+    return c.notas;
+  }
+  /** Every memory's notes: Map(memory id -> notes), only files whose name is a memory id. */
+  function all() {
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch { cache.clear(); return new Map(); }
+    const out = new Map();
+    for (const f of names) {
+      if (!f.endsWith('.json')) continue;
+      const id = f.slice(0, -5);
+      if (!R.MEMORY_ID.test(id)) continue;
+      const list = get(id);
+      if (list.length) out.set(id, list);
+    }
+    for (const k of [...cache.keys()]) if (!out.has(k)) { try { fs.statSync(fileOf(k)); } catch { cache.delete(k); } }
+    return out;
+  }
+  /** Write a memory's notes whole (the file it replaces kept first in history/_notas/<memory id>/). Throws on failure. */
+  function write(id, notas) {
+    if (!R.MEMORY_ID.test(id || '')) throw new Error('bad memory id');
+    writeWithHistory(fileOf(id), path.join(histRoot, id), { v: 1, memory: id, notas });
+    cache.delete(id);
+  }
+  return { get, all, write, dir, histRoot };
+}
+
+// ---------------------------------------------------------------
 // Streaming a file with byte ranges
 // ---------------------------------------------------------------
 /**
@@ -1175,7 +1298,8 @@ function serveFile(req, res, file, type, send) {
  *         enabled: (appId) => bool, person?: (treeId) => the tree's { name, short, by, dy } | null,
  *         searchTree?: (text, limit) => [{ id, name, by, dy }],
  *         addAlbumMember?: (albumId, memberId, byId) => { ok } | { status, error },
- *         onSuggest?: (req, me, memoryId) => void (for Actividad) }
+ *         onSuggest?: (req, me, memoryId) => void (for Actividad),
+ *         onNote?: (req, me, memoryId) => void (a family note written: for Actividad) }
  */
 function create(deps) {
   const send = deps.send, log = deps.log || (() => {});
@@ -1185,6 +1309,7 @@ function create(deps) {
   const thisYear = () => Number(N.localDay(TZ, now()).slice(0, 4));
   const tapes = tapeStore(dataDir, log, thisYear);
   const suggestions = suggestionStore(dataDir);
+  const notas = notasStore(dataDir, tapes.say);
   const names = namesStore(dataDir, tapes.say);
   const dichos = dichosStore(dataDir, tapes.say);
   const lugares = lugaresStore(dataDir, tapes.say);
@@ -1409,6 +1534,165 @@ function create(deps) {
     log('[family] recuerdos: a suggestion from ' + me.id);
     if (deps.onSuggest) { try { deps.onSuggest(req, me, m.id); } catch {} }
     return { status: 200, body: { ok: true, id } };
+  }
+
+  // ---- "Lo que recuerda la familia": the family's own notes under a memory ----
+  const notaTimes = { map: null };   // who -> times of the notes they wrote in the last day (from the files, then kept here)
+  function notaRecent(id) {
+    const day = now().getTime() - 864e5;
+    if (!notaTimes.map) {
+      notaTimes.map = new Map();
+      for (const list of notas.all().values()) for (const x of list) {
+        const t = Date.parse(x.createdAt);
+        if (t > day) { if (!notaTimes.map.has(x.author.id)) notaTimes.map.set(x.author.id, []); notaTimes.map.get(x.author.id).push(t); }
+      }
+    }
+    const list = (notaTimes.map.get(id) || []).filter(t => t > day);
+    notaTimes.map.set(id, list);
+    return list;
+  }
+  /** An author's name as the family sees it now (the roster's nickname, else its name), else as written then. */
+  function authorNames() {
+    const m = new Map(deps.roster().map(r => [r.id, cleanText(r.nick || r.name, LIMITS.person)]));
+    return (a) => m.get(a.id) || a.name || '?';
+  }
+  function notaView(x, me, names) {
+    const o = { id: x.id, text: x.text, at: x.createdAt, edited: x.updatedAt || null, by: names(x.author), mine: !!me.id && x.author.id === me.id };
+    if (x.t !== undefined) o.t = x.t;
+    if (x.hidden) o.hidden = true;
+    return o;
+  }
+  /** A memory's notes for this person, oldest first: hidden ones for admins only. */
+  function notasOf(memId, me) {
+    const names = authorNames();
+    return notas.get(memId).filter(x => !x.hidden || me.isAdmin).map(x => notaView(x, me, names));
+  }
+  function lead(text) {
+    const t = text.replace(/\s+/g, ' ').trim();
+    return t.length > LIMITS.notaLead ? t.slice(0, LIMITS.notaLead - 1).trim() + '…' : t;
+  }
+  /**
+   * For the list: { counts: { <memory id>: n }, latest: [{ memory, id, text (its start), by, at, aparte? }] }:
+   * the notes nobody hid, of the memories there are now; the latest newest first, each with its
+   * memory's aparte (the page leaves those out where it leaves the memory out).
+   */
+  function notasSummary(list) {
+    const byId = new Map(list.map(m => [m.id, m]));
+    const counts = {}, all = [];
+    for (const [id, ns] of notas.all()) {
+      const m = byId.get(id);
+      if (!m) continue;
+      const shown = ns.filter(x => !x.hidden);
+      if (!shown.length) continue;
+      counts[id] = shown.length;
+      for (const x of shown) all.push([x, m]);
+    }
+    all.sort((a, b) => (a[0].createdAt < b[0].createdAt ? 1 : a[0].createdAt > b[0].createdAt ? -1 : 0));
+    const names = authorNames();
+    const latest = all.slice(0, LIMITS.notasLatest).map(([x, m]) => {
+      const o = { memory: m.id, id: x.id, text: lead(x.text), by: names(x.author), at: x.createdAt };
+      if (m.aparte) o.aparte = m.aparte;
+      return o;
+    });
+    return { counts, latest };
+  }
+  function memoryOf(id) { return R.MEMORY_ID.test(id || '') ? memories(false).find(m => m.id === id) || null : null; }
+  /** A note's text from a body: { text } or { error }. */
+  function notaText(v) {
+    if (!str(v) || v.length > LIMITS.notaText * 2) return { error: 'a note is at most ' + LIMITS.notaText + ' characters' };
+    const t = cleanBlock(v, LIMITS.notaText + 1);
+    if (!t) return { error: 'write the note' };
+    if (t.length > LIMITS.notaText) return { error: 'a note is at most ' + LIMITS.notaText + ' characters' };
+    return { text: t };
+  }
+  /** A time in the memory's clip (a video's only): { t } (null: none) or { error }. */
+  function notaTime(v, m) {
+    if (v === undefined || v === null) return { t: null };
+    if (m.kind !== 'video') return { error: 'a time is only for a video' };
+    const t = seconds(v);
+    const len = m.open && typeof m.open.length === 'number' ? m.open.length : null;
+    if (t === null || (len !== null && t > len + 0.5)) return { error: 'the time is not inside the clip' };
+    return { t };
+  }
+  function writeNotas(memId, list, what, me) {
+    try { notas.write(memId, list); } catch (e) {
+      log('[family] recuerdos: notas/' + memId + '.json could not be written: ' + (e && e.code || e));
+      return { status: 500, body: { error: 'the notes could not be written' } };
+    }
+    log('[family] recuerdos: a note on ' + memId + ' ' + what + ' by ' + me.id);
+    return null;
+  }
+  function notasAnswer(memId, me, extra) {
+    const sum = notasSummary(memories(false));
+    return { status: 200, body: Object.assign({ ok: true, notas: notasOf(memId, me), count: sum.counts[memId] || 0, latest: sum.latest }, extra || {}) };
+  }
+  /** POST notas/<memory id> { text, t? }: anyone signed in; the author is who is signed in. */
+  function addNota(memId, b, me, req) {
+    const m = memoryOf(memId);
+    if (!m) return { status: 404, body: { error: 'no such memory' } };
+    if (!str(me.id) || !MEMBER_ID.test(me.id)) return { status: 403, body: { error: 'forbidden' } };
+    if (!isPlainObject(b)) return { status: 400, body: { error: 'send { text, t? }' } };
+    const tx = notaText(b.text);
+    if (tx.error) return { status: 400, body: { error: tx.error } };
+    const tm = notaTime(b.t, m);
+    if (tm.error) return { status: 400, body: { error: tm.error } };
+    const list = notas.get(memId);
+    if (list.length >= LIMITS.notasPer) return { status: 409, body: { error: 'at most ' + LIMITS.notasPer + ' notes on a memory', code: 'full' } };
+    if (notaRecent(me.id).length >= LIMITS.notasPerDay) return { status: 429, body: { error: 'at most ' + LIMITS.notasPerDay + ' notes in a day', code: 'limit' } };
+    const taken = new Set(list.map(x => x.id));
+    let id;
+    do { id = crypto.randomBytes(6).toString('hex'); } while (taken.has(id));
+    const x = { id, memory: memId, text: tx.text, author: { id: me.id, name: cleanText(me.nick || me.name, LIMITS.person) }, createdAt: now().toISOString(), updatedAt: null };
+    if (tm.t !== null) x.t = tm.t;
+    const fail = writeNotas(memId, list.concat([x]), 'added', me);
+    if (fail) return fail;
+    notaRecent(me.id).push(now().getTime());
+    if (deps.onNote) { try { deps.onNote(req, me, memId); } catch {} }
+    return notasAnswer(memId, me, { id });
+  }
+  /**
+   * PUT notas/<memory id>/<note id>: { text?, t? } its author only (t: null takes the time away);
+   * { hidden: true | false } an admin only. A hidden note is not there for anyone else (404).
+   */
+  function changeNota(memId, id, b, me) {
+    if (!memoryOf(memId)) return { status: 404, body: { error: 'no such memory' } };
+    const list = notas.get(memId);
+    const at = list.findIndex(x => x.id === id);
+    if (at < 0 || (list[at].hidden && !me.isAdmin)) return { status: 404, body: { error: 'no such note' } };
+    if (!isPlainObject(b)) return { status: 400, body: { error: 'send { text, t? } or { hidden }' } };
+    const old = list[at], x = Object.assign({}, old, { author: Object.assign({}, old.author) });
+    const own = b.text !== undefined || b.t !== undefined, hide = b.hidden !== undefined;
+    if (!own && !hide) return { status: 400, body: { error: 'send { text, t? } or { hidden }' } };
+    if (own && old.author.id !== me.id) return { status: 403, body: { error: 'only its author changes a note', code: 'author' } };
+    if (hide && !me.isAdmin) return { status: 403, body: { error: 'only an admin hides a note', code: 'admin' } };
+    if (b.text !== undefined) {
+      const tx = notaText(b.text);
+      if (tx.error) return { status: 400, body: { error: tx.error } };
+      x.text = tx.text;
+    }
+    if (b.t !== undefined) {
+      const tm = notaTime(b.t, memoryOf(memId));
+      if (tm.error) return { status: 400, body: { error: tm.error } };
+      if (tm.t === null) delete x.t; else x.t = tm.t;
+    }
+    if (own) x.updatedAt = now().toISOString();
+    if (hide) {
+      if (typeof b.hidden !== 'boolean') return { status: 400, body: { error: 'hidden is true or false' } };
+      if (b.hidden) { x.hidden = true; x.hiddenBy = me.id; x.hiddenAt = now().toISOString(); } else { delete x.hidden; delete x.hiddenBy; delete x.hiddenAt; }
+    }
+    const next = list.slice(); next[at] = x;
+    const fail = writeNotas(memId, next, hide ? (b.hidden ? 'hidden' : 'shown again') : 'changed', me);
+    return fail || notasAnswer(memId, me, { id });
+  }
+  /** DELETE notas/<memory id>/<note id>: its author, or an admin (the file before kept in history/_notas/). */
+  function deleteNota(memId, id, me) {
+    if (!memoryOf(memId)) return { status: 404, body: { error: 'no such memory' } };
+    const list = notas.get(memId);
+    const at = list.findIndex(x => x.id === id);
+    if (at < 0 || (list[at].hidden && !me.isAdmin)) return { status: 404, body: { error: 'no such note' } };
+    if (list[at].author.id !== me.id && !me.isAdmin) return { status: 403, body: { error: 'only its author or an admin deletes a note', code: 'author' } };
+    const fail = writeNotas(memId, list.filter(x => x.id !== id), 'deleted', me);
+    return fail || notasAnswer(memId, me, { id });
   }
 
   // Where a tape's moment is: { tape, data (the file), index (in its segments) } or null.
@@ -1636,7 +1920,8 @@ function create(deps) {
     // only these read a body (and only when the person may): anything else's is drained here
     const writes = (n === 1 && a === 'suggestions' && method === 'POST') || (n === 2 && (a === 'moments' || a === 'names') && method === 'PUT' && me.isAdmin) ||
       (a === 'dichos' && me.isAdmin && ((n === 1 && method === 'POST') || (n === 2 && method === 'PUT'))) ||
-      (a === 'lugares' && me.isAdmin && ((n === 2 && name === 'spots' && method === 'POST') || (n === 3 && name === 'spots' && method === 'PUT') || (n === 2 && name === 'places' && method === 'PUT')));
+      (a === 'lugares' && me.isAdmin && ((n === 2 && name === 'spots' && method === 'POST') || (n === 3 && name === 'spots' && method === 'PUT') || (n === 2 && name === 'places' && method === 'PUT'))) ||
+      (a === 'notas' && ((n === 2 && method === 'POST') || (n === 3 && method === 'PUT')));
     if (!reads && !writes) req.resume();
     if (n === 0) {
       if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
@@ -1650,6 +1935,7 @@ function create(deps) {
         sources: { tapes: tapes.all().length, albumes: !!deps.enabled('albumes'), cancionero: !!deps.enabled('cancionero'), arbol: !!deps.enabled('arbol') }
       };
       out.sources.dicho = transcripts.count(tapes.all().map(t => t.id));   // tapes searchable by what is said
+      out.notas = notasSummary(b.memories);   // "Lo que recuerda la familia": how many a memory, and the latest
       if (me.isAdmin) out.suggestions = suggestions.open().length;
       return send(res, 200, out);
     }
@@ -1695,6 +1981,27 @@ function create(deps) {
       const hidden = new Set();
       for (const t of list) for (const s of t.segments) if (s.aparte && on.indexOf(s.aparte) < 0) hidden.add('v-' + s.id);
       return send(res, 200, { results: DICHO.search(list, transcripts.index, chk.words, (id) => !hidden.has(id)) });
+    }
+    // "Lo que recuerda la familia": GET / POST notas/<memory id>, PUT / DELETE notas/<memory id>/<note id>
+    if (a === 'notas' && (n === 2 || n === 3)) {
+      if (!R.MEMORY_ID.test(name || '')) return send(res, 404, { error: 'no such memory' });
+      if (n === 3 && !NOTA_ID.test(act || '')) return send(res, 404, { error: 'no such note' });
+      if (n === 2 && method === 'GET') {
+        if (!memoryOf(name)) return send(res, 404, { error: 'no such memory' });
+        return send(res, 200, { notas: notasOf(name, me) });
+      }
+      let out;
+      if (n === 2 && method === 'POST') {
+        const r = await body(req);
+        if (r.error) return send(res, r.error, { error: 'bad request' });
+        out = addNota(name, r.body, me, req);
+      } else if (n === 3 && method === 'PUT') {
+        const r = await body(req);
+        if (r.error) return send(res, r.error, { error: 'bad request' });
+        out = changeNota(name, act, r.body, me);
+      } else if (n === 3 && method === 'DELETE') out = deleteNota(name, act, me);
+      else { res.setHeader('Allow', n === 2 ? 'GET, POST' : 'PUT, DELETE'); return send(res, 405, { error: 'method not allowed' }); }
+      return send(res, out.status, out.body);
     }
     if (a === 'suggestions') {
       if (n === 1 && method === 'POST') {
@@ -1962,4 +2269,4 @@ function create(deps) {
   return { handle, today, memories, titles, personName };
 }
 
-module.exports = { create, buildMemories, buildAll, buildDichos, normalizeDichos, checkDicho, normalizeLugares, normalizeColecciones, lookupSpots, checkSpot, spotId, cleanBlock, checkTape, checkDate, checkPerson, checkNames, checkDisplayName, peopleContext, googleLink, titleLead, serveFile, checkVozCut, TZ, LIMITS, CLIP, POSTER, VOZ, DICHO_KINDS };
+module.exports = { create, buildMemories, buildAll, buildDichos, normalizeDichos, normalizeNotas, checkDicho, normalizeLugares, normalizeColecciones, lookupSpots, checkSpot, spotId, cleanBlock, checkTape, checkDate, checkPerson, checkNames, checkDisplayName, peopleContext, googleLink, titleLead, serveFile, checkVozCut, TZ, LIMITS, CLIP, POSTER, VOZ, DICHO_KINDS, NOTA_ID };

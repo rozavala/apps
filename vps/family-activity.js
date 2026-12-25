@@ -18,10 +18,11 @@
           in the tree), tab (a Navidad tab), memory (a memory opened in
           Recuerdos), play (a memory's clip played), persona (a person's
           page in Recuerdos), suggest (a suggestion sent on a memory in
-          Recuerdos), alive (they used the page after a while: a tap, a
+          Recuerdos), nota (a note written under a memory in Recuerdos,
+          "Lo que recuerda la familia"), alive (they used the page after a while: a tap, a
           key, a scroll, at most every 5 minutes), end (they left the
           page or hid it)
-       i  the item, for song / album / person / tab / memory / play / persona / suggest:
+       i  the item, for song / album / person / tab / memory / play / persona / suggest / nota:
           an id, a person's key ('t:I12', 'm:p…') or a tab name
        d  phone, tablet or desktop, from the User-Agent
        c  the country Cloudflare gives (CF-IPCountry), two letters
@@ -56,8 +57,8 @@ const GAP_MS = 30 * 60 * 1000;
 const FLOOR_MS = 60 * 1000;
 
 const APPS = ['hub', 'arbol', 'tenis', 'navidad', 'cancionero', 'albumes', 'recuerdos', 'patron'];
-const KINDS = ['page', 'song', 'album', 'person', 'tab', 'memory', 'play', 'persona', 'suggest', 'alive', 'end'];
-const ITEM_KINDS = ['song', 'album', 'person', 'tab', 'memory', 'play', 'persona', 'suggest'];
+const KINDS = ['page', 'song', 'album', 'person', 'tab', 'memory', 'play', 'persona', 'suggest', 'nota', 'alive', 'end'];
+const ITEM_KINDS = ['song', 'album', 'person', 'tab', 'memory', 'play', 'persona', 'suggest', 'nota'];
 const MARKERS = ['alive', 'end'];
 const DEVICES = ['phone', 'tablet', 'desktop'];
 const NAVIDAD_TABS = ['afiche', 'reparto', 'guion', 'ensayar', 'dia', 'ajustes', 'otra'];   // otra: any other celebration's tab
@@ -109,7 +110,7 @@ function cleanEvent(e) {
   if (ITEM_KINDS.includes(e.k)) {
     const i = typeof e.i === 'string' ? e.i : '';
     const ok = e.k === 'song' ? SONG_ID.test(i) : e.k === 'album' ? ALBUM_ID.test(i) : e.k === 'person' ? TREE_ID.test(i)
-      : e.k === 'memory' || e.k === 'play' || e.k === 'suggest' ? MEMORY_ID.test(i) : e.k === 'persona' ? PERSON_KEY.test(i) : NAVIDAD_TABS.includes(i);
+      : e.k === 'memory' || e.k === 'play' || e.k === 'suggest' || e.k === 'nota' ? MEMORY_ID.test(i) : e.k === 'persona' ? PERSON_KEY.test(i) : NAVIDAD_TABS.includes(i);
     if (!ok) return null;
     out.i = i;
   }

@@ -647,7 +647,8 @@ function createHandler(opts) {
     person: (treeId) => tree.person(treeId),
     searchTree: (text, limit) => tree.search(text, limit),
     addAlbumMember: (id, memberId, byId) => albums.addMember(id, memberId, byId),
-    onSuggest: (req, me, memoryId) => seen(req, me, 'recuerdos', 'suggest', memoryId)
+    onSuggest: (req, me, memoryId) => seen(req, me, 'recuerdos', 'suggest', memoryId),
+    onNote: (req, me, memoryId) => seen(req, me, 'recuerdos', 'nota', memoryId)
   });
   // the hub's family photo (see vps/family-hub.js)
   const hubPhoto = familyHub.create({ dataDir, send, log });
@@ -679,7 +680,7 @@ function createHandler(opts) {
   // titleFn(): one for each dashboard request (the memories are read once for it).
   function titleFn() {
     const memory = recuerdos.titles();
-    return (a, k, i) => (k === 'memory' || k === 'play' || k === 'suggest') ? memory(i) : k === 'persona' ? recuerdos.personName(i) : titleOf(a, k, i);
+    return (a, k, i) => (k === 'memory' || k === 'play' || k === 'suggest' || k === 'nota') ? memory(i) : k === 'persona' ? recuerdos.personName(i) : titleOf(a, k, i);
   }
   // the dashboard counts an app that moved into another (Álbumes) under it while that one is on,
   // the days before the move included
