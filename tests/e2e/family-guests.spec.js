@@ -115,8 +115,9 @@ test.describe('guests (invitados)', () => {
   test('an admin adds a guest with a host; the hub\'s birthdays leave guests out; nothing wider than 360 px', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 780 });
     await S.open(page, ADMIN, '/familia.html');
-    // the family's birthdays: Sofía, not the guest Raúl (both within 30 days)
-    const bdays = page.locator('.fam-bdlist');
+    // the family's birthdays (in Personas): Sofía, not the guest Raúl (both within 30 days)
+    await page.locator('#fam-door-personas').click();
+    const bdays = page.locator('#fam-g-personas .fam-bdlist');
     await expect(bdays).toContainText('Sofía Prueba');
     await expect(bdays).not.toContainText('Raúl');
     await page.locator('#fam-admin summary').click();

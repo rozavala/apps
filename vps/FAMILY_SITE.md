@@ -10,17 +10,19 @@ front of it. It follows the pattern of `casas.rozavala.com`.
 
 What the family gets:
 
-- **A hub page** (`familia.html`, served at `/`): a one-line greeting with
-  their first given name in the top bar (the family's own name for them, see
-  **Names**; nobody is asked for one); the family photo an admin chose (a
+- **A hub page** (`familia.html`, served at `/`), a front door a
+  grandparent understands at a glance (see **The hub's front door** below):
+  a one-line greeting with their first given name in the top bar (the
+  family's own name for them, see **Names**; nobody is asked for one); then
+  "Un día como hoy", big; "Ponme recuerdos"; three big choices, **Ver**,
+  **Escuchar** and **Personas**, each opening its places in place; the
+  Navidad and Tenis cards, soonest first (one that is over is not shown) and
+  the song of the day; then, quieter, the family photo an admin chose (a
   wide photo of everyone together, with a caption like "Panguipulli, enero
-  de 2020"; none chosen, just the greeting; see "The family photo" below);
-  the Navidad and Tenis cards, soonest first (one that is over is not shown);
-  cards for the apps an admin turned on, link cards (Casas,
-  https://casas.rozavala.com, to start), then "Próximos cumpleaños" (the
-  family's birthdays in the next 30 days, from the tree) and the day's small
-  cards. The roster is not listed on the hub (only in the admins' settings).
-  Spanish first, English with one tap.
+  de 2020"; see "The family photo" below), "Más" (the apps in no choice and
+  the link cards: Casas, https://casas.rozavala.com, to start), the install
+  hint and the settings. The roster is not listed on the hub (only in the
+  admins' settings). Spanish first, English with one tap.
 - **One family roster**: everyone in the family, whether they sign in or
   not (the grandchildren too), so an app can sign everyone up (a summer
   tennis tournament, say). Each member has a stable id (`p` + 12 hex
@@ -435,7 +437,7 @@ sesión de Google, igual que en el navegador.*
 - **Android (Chrome), computer (Chrome, Edge):** the hub shows «Instalar como
   app» with an «Instalar» button when the browser offers it; or the browser's
   menu → «Instalar app» / «Agregar a la pantalla principal».
-- The hub's hint («Instalar como app», under the greeting) only shows where
+- The hub's hint («Instalar como app», low on the page, after "Más") only shows where
   it helps: an «Instalar» button on Chrome and Edge once the browser offers to
   install (`beforeinstallprompt`), the steps on an iPhone or iPad (iPadOS says
   it is a Mac: a Mac with a touch screen is taken for an iPad). Never inside the
@@ -537,9 +539,51 @@ category anyone can get. A kid with no age counts as 8 for the pairs'
 balance. There is no birth year field: tie the guest to a tree person with
 a birth date if their age matters.
 
+## The hub's front door
+
+The hub is the family's front door, for every age and mostly on phones:
+the first screen says what there is in a few big words, and every place of
+the site is at most two taps away. Top to bottom (`js/familia.js`):
+
+1. **"Un día como hoy"**, big, its poster across the top on a phone (beside
+   the words from 620 px). With Recuerdos off, Álbumes' album card instead.
+2. **"Ponme recuerdos"** (while Recuerdos is on): one tap and Recuerdos plays
+   every memory one after another, shuffled, starting by itself:
+   `recuerdos.html?seguido=1&azar=<seed>&ya=1` (a new order each visit). The
+   page takes `&ya` out of the address and plays as if "Empezar" were
+   pressed; a browser that will not play with sound before a tap on that
+   page (Safari on an iPhone or iPad, say) stops at the first clip with
+   "Empezar". Everything else is "Ver seguido" as below.
+3. **Three choices**, big buttons, one under the other on a phone and in a
+   row from 620 px. A tap opens its places right under it (one at a time;
+   the address gets `#ver`, `#escuchar` or `#personas`, so Back closes it
+   and a link can open it):
+   - **Ver:** Todos los recuerdos (`recuerdos.html`), Colecciones
+     (`?colecciones=1`), Mapa (`?mapa=1`), Álbumes de fotos
+     (`?tipo=albumes`; with Recuerdos off and the old `albumes` switch on,
+     `albumes.html`), Navidad en familia.
+   - **Escuchar:** Voces (`recuerdos.html?voces=1`), Dichos y brindis
+     (`?dichos=1`), Canciones y poemas.
+   - **Personas:** the people of Recuerdos, most memories first (8, then
+     "Ver a todos"), each to their page (`recuerdos.html?persona=<key>`);
+     Recuerdos' list is fetched only when Personas is opened. Then
+     "Próximos cumpleaños" and the Árbol familiar. Someone's birthday today
+     is said on the button itself ("Hoy está de cumpleaños Rosa").
+   An app that is off is not offered (Recuerdos off: no Colecciones, Mapa,
+   Voces, Dichos nor people), and a choice with nothing in it is not drawn.
+   The Recuerdos places are offered while Recuerdos is on, whether or not
+   they have anything yet (the hub does not load Recuerdos' list to count).
+4. What is coming (Navidad, Tenis) and the song of the day.
+5. Quieter: the family photo, **"Más"** (Tenis, Patrón de lancha, any other
+   app, the link cards; a small row each), the install hint, the settings
+   (admins, Actividad's viewers) and the footer.
+
+Every old address still works (`albumes.html`, `recuerdos.html?...`, the
+app pages); the hub only links to them.
+
 ## The family photo
 
-One wide photo of the whole family at the top of the hub (the last time
+One wide photo of the whole family on the hub, under the three choices (the last time
 everyone was together, say), chosen by an admin in the hub's settings.
 
 - **Size and look:** as wide as the page and 168–320 px tall (about 180 px
@@ -1550,7 +1594,9 @@ together on a TV or a phone. A full-window player:
   sheet in Mapa. The address keeps it: the filters plus `&seguido=1`
   (`&anio=1994` for a year, `&azar=<seed>` shuffled; a spot: its `#sitio-`).
   Opened from such a link, the player waits for a tap ("Empezar"): no sound
-  before one. Back closes it.
+  before one. Back closes it. With `&ya=1` (the hub's "Ponme recuerdos") it
+  starts by itself instead, where the browser lets it (see **The hub's front
+  door**).
 - Before each clip a title card (about 3 s; "Saltar" skips it): the date,
   the title and the place. Then the clip; at its end the next one's card.
   Play / pause, previous, next, "3 de 22" and a line of how far, "Al azar"

@@ -3,7 +3,23 @@
 
    zavalaguzman.com/ (vps/family-site.js serves familia.html there).
    Everyone signs in with their own Google account (Cloudflare Access);
-   js/auth.js knows who from the page itself (zsFamilyMe). This page:
+   js/auth.js knows who from the page itself (zsFamilyMe). A front door
+   that a grandparent understands at a glance, top to bottom:
+     1. "Un día como hoy" (or, with Recuerdos off, the album card), big,
+        with its poster;
+     2. "Ponme recuerdos": one tap, and Recuerdos plays every memory one
+        after another, shuffled (recuerdos.html?seguido=1&azar=<seed>&ya=1);
+     3. three big choices, each opening its places in place, one at a time
+        (#ver, #escuchar, #personas in the address; Back closes it):
+        Ver (Recuerdos, Colecciones, Mapa, Álbumes, Navidad), Escuchar
+        (Voces, Dichos y brindis, Canciones y poemas) and Personas (the
+        people of Recuerdos, a page each, from GET /api/family/recuerdos
+        when it is opened; "Próximos cumpleaños"; the tree). An app that is
+        off is not offered; a choice with nothing in it is not drawn;
+     4. what is coming (the Christmas play, the tournament) and the song of
+        the day; then, quieter: the family photo, "Más" (Tenis, Patrón de
+        lancha, the link cards), the install hint, the settings, the footer.
+   In detail:
      - greets the person by their first given name, in one line in the
        top bar ("Hola, Pedro"). The name is the family's own (the server
        works it out: their roster member, else the tree person their
@@ -16,9 +32,10 @@
      - Spanish or English (saved with the person);
      - what is coming, soonest first: the Christmas play's and the tennis
        tournament's cards in date order, a past one hidden (see events());
-     - a card for each app an admin turned on, and the link cards
-       (GET /api/family/config);
-     - "Próximos cumpleaños": the family's birthdays in the next 30 days
+     - each app an admin turned on, in its choice or in "Más", and the
+       link cards in "Más" (GET /api/family/config);
+     - "Próximos cumpleaños" (in Personas; a birthday today is said on
+       its button): the family's birthdays in the next 30 days
        (GET /api/family/people; the server reads them from the tree).
        Guests ("invitados", roster `guest`) are not of the family: their
        birthdays are not listed here.
@@ -66,7 +83,7 @@
        admins; the server says so with canSeeActivity): a link to
        actividad.html in the settings. Nobody else sees it, and the server
        answers them 404;
-     - "Instalar como app": a small hint under the top bar to put the site on
+     - "Instalar como app": a small hint low on the page (after "Más") to put the site on
        the home screen as an app (vps/FAMILY_SITE.md "Instalar como app"):
        on Chrome and Edge (Android, computers) an "Instalar" button, once the
        browser offers it (beforeinstallprompt); on an iPhone or iPad the steps
@@ -92,7 +109,11 @@
     adminOpen: false, draft: null, msg: null, saving: false,
     pmsg: null, pbusy: false, pask: false, pbroken: null,
     mf: null, mdel: null, mmsg: null, msaving: false,
-    tenis: null, navidad: null, canc: null, recu: null, dia: null
+    tenis: null, navidad: null, canc: null, recu: null, dia: null,
+    group: null,       // the choice open: 'ver', 'escuchar', 'personas' (the address's #)
+    rcp: null,         // Personas: the people of Recuerdos, { loading } | { err } | { list: [{ key, name, n }] }
+    allPeople: false,  // "Ver a todos" pressed
+    seed: 0            // "Ponme recuerdos": its shuffle, one per visit
   };
   var BDAY_DAYS = 30;
   var MON_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -240,7 +261,7 @@
     recuerdos: function(px) { return window.RecuerdosArt ? window.RecuerdosArt.logo(px) : ART.sign(px); },
     patron: ART.boat
   };
-  function linkArt(url) { return /^https:\/\/casas\./i.test(url) ? ART.house(64) : ART.sign(64); }
+  function linkArt(url, px) { return /^https:\/\/casas\./i.test(url) ? ART.house(px || 64) : ART.sign(px || 64); }
 
   // ---------------------------------------------------------------
   // Drawing
@@ -328,27 +349,163 @@
       (cap ? '<figcaption>' + esc(cap) + '</figcaption>' : '') + '</figure>';
   }
 
-  function cards() {
-    var h = '<section class="fam-sec" aria-labelledby="fam-apps-h"><h2 class="fam-h2" id="fam-apps-h">' + esc(T('Para la familia', 'For the family')) + '</h2>';
-    if (!S.cfg) return h + '<p class="fam-empty">' + esc(S.cfgErr ? T('No se pudieron cargar las apps. Recarga la página.', 'The apps could not be loaded. Reload the page.') : T('Cargando…', 'Loading…')) + '</p></section>';
+  // ---------------------------------------------------------------
+  // The front door: "Ponme recuerdos", then three big choices (Ver, Escuchar, Personas),
+  // each opening in place under its button (one at a time; #ver, #escuchar, #personas in
+  // the address, so Back closes it). Every place of the site is at most two taps away; an
+  // app that is off is not offered, and a choice with nothing in it is not drawn. What is
+  // in no choice (Tenis, Patrón de lancha, the link cards) goes in "Más", lower and quieter.
+  // ---------------------------------------------------------------
+  var GROUPS = ['ver', 'escuchar', 'personas'];
+  var PEOPLE_FIRST = 8;   // the people of Recuerdos shown before "Ver a todos"
+  function appOf(id) {
+    return S.cfg ? S.cfg.apps.filter(function(a) { return a.id === id && a.enabled && /^[a-z0-9-]+\.html$/.test(a.page); })[0] || null : null;
+  }
+  function appOn(id) { return !!appOf(id); }
+  function rcOn() { return appOn('recuerdos'); }
+  function rico(name) { var A = window.RecuerdosArt; return A && A.icon && A.icon[name] ? A.icon[name] : ART.go; }
+  // [{ id, href, title, about, short, art }] of a choice, as the site is now
+  function groupItems(g) {
+    var out = [], rc = rcOn();
+    function add(id, href, title, about, short, art) { out.push({ id: id, href: href, title: title, about: about, short: short, art: art }); }
+    function appArt(id) { return (APP_ART[id] || ART.sign)(44); }
+    if (g === 'ver') {
+      if (rc) {
+        add('recuerdos', 'recuerdos.html', T('Todos los recuerdos', 'All the memories'), T('Videos, fotos y grabaciones, año por año', 'Videos, photos and recordings, year by year'), T('Recuerdos', 'Memories'), appArt('recuerdos'));
+        add('colecciones', 'recuerdos.html?colecciones=1', T('Colecciones', 'Collections'), T('Por tema: veranos, viajes, cumpleaños…', 'By theme: summers, trips, birthdays…'), T('colecciones', 'collections'), rico('shelf'));
+        add('mapa', 'recuerdos.html?mapa=1', T('Mapa', 'Map'), T('Dónde pasó cada recuerdo', 'Where each memory happened'), T('mapa', 'map'), rico('pin'));
+        add('albumes', 'recuerdos.html?tipo=albumes', T('Álbumes de fotos', 'Photo albums'), T('Los álbumes de Google Fotos', 'The Google Photos albums'), T('álbumes', 'albums'), appArt('albumes'));
+      } else if (appOn('albumes')) {
+        add('albumes', appOf('albumes').page, T('Álbumes de fotos', 'Photo albums'), T('Los álbumes de Google Fotos', 'The Google Photos albums'), T('Álbumes', 'Albums'), appArt('albumes'));
+      }
+      if (appOn('navidad')) add('navidad', appOf('navidad').page, L(appOf('navidad').title), T('El pesebre viviente: el afiche, el reparto y el guion', 'The nativity play: the poster, the cast and the script'), T('Navidad', 'Christmas'), appArt('navidad'));
+    } else if (g === 'escuchar') {
+      if (rc) {
+        add('voces', 'recuerdos.html?voces=1', T('Voces', 'Voices'), T('Las voces de la familia, para escuchar', 'The family\'s voices, to listen to'), T('Voces', 'Voices'), rico('voice'));
+        add('dichos', 'recuerdos.html?dichos=1', T('Dichos y brindis', 'Sayings and toasts'), T('Brindis, discursos, dichos y canciones', 'Toasts, speeches, sayings and songs'), T('brindis', 'toasts'), rico('quote'));
+      }
+      if (appOn('cancionero')) add('cancionero', appOf('cancionero').page, L(appOf('cancionero').title), T('Con acordes, letras y grabaciones', 'With chords, words and recordings'), T('canciones', 'songs'), appArt('cancionero'));
+    } else if (g === 'personas') {
+      if (rc) out.push({ id: 'gente', short: T('Cada uno y sus recuerdos', 'Each one and their memories') });
+      if (hasBirthdays()) out.push({ id: 'cumples', short: T('cumpleaños', 'birthdays') });
+      if (appOn('arbol')) add('arbol', appOf('arbol').page, L(appOf('arbol').title), T('Abuelos, bisabuelos y de dónde venimos', 'Grandparents, great-grandparents and where we come from'), T('el árbol', 'the tree'), appArt('arbol'));
+    }
+    return out;
+  }
+  // a choice's line under its name: what is in it ("Recuerdos, colecciones, mapa…")
+  function doorLine(g, items) {
+    if (g === 'personas') {
+      var today = upcoming(family(), new Date()).filter(function(x) { return x.days === 0; });
+      if (today.length) return { hot: true, text: T('Hoy está de cumpleaños ', 'Today is the birthday of ') + today.map(function(x) { return givenName(x.p.name); }).join(T(' y ', ' and ')) };
+    }
+    var w = items.map(function(i) { return i.short; });
+    var text = w.slice(0, 3).join(', ') + (w.length > 3 ? '…' : '');
+    return { text: text.charAt(0).toUpperCase() + text.slice(1) };
+  }
+  var DOOR = {
+    ver: function() { return T('Ver', 'Watch'); },
+    escuchar: function() { return T('Escuchar', 'Listen'); },
+    personas: function() { return T('Personas', 'People'); }
+  };
+  // the three choices' drawings
+  var DOOR_ART = {
+    // a television with a picture of the hills on it
+    ver: '<svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true" focusable="false"><path d="M20 10l8 7 8-7" stroke="#6E4A31" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>' +
+      '<rect x="5" y="16" width="46" height="32" rx="6" fill="#8A5A3B"/><rect x="10" y="20.5" width="30" height="23" rx="3" fill="#BFE0EE"/>' +
+      '<path d="M10 37c5-5 9-6 14-2 4-4 9-5 16-1v6.5a3 3 0 0 1-3 3H13a3 3 0 0 1-3-3z" fill="#6DAE63"/><circle cx="33" cy="27" r="3" fill="#F2C14E"/>' +
+      '<circle cx="45.5" cy="26" r="2.4" fill="#F6EFE3"/><circle cx="45.5" cy="33" r="2.4" fill="#F6EFE3"/><path d="M13 48l-2 4M43 48l2 4" stroke="#6E4A31" stroke-width="2.6" stroke-linecap="round"/></svg>',
+    // an old radio with its notes
+    escuchar: '<svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true" focusable="false"><rect x="6" y="18" width="44" height="30" rx="8" fill="#B4532A"/>' +
+      '<circle cx="21" cy="33" r="9" fill="#F6EFE3"/><circle cx="21" cy="33" r="5" fill="none" stroke="#B4532A" stroke-width="1.6" stroke-dasharray="2 2"/>' +
+      '<rect x="34" y="25" width="11" height="6" rx="2" fill="#F2C14E"/><circle cx="37" cy="40" r="2.6" fill="#F6EFE3"/><circle cx="43" cy="40" r="2.6" fill="#F6EFE3"/>' +
+      '<path d="M14 18l10-9" stroke="#6E4A31" stroke-width="2.4" stroke-linecap="round"/>' +
+      '<path d="M38 13V5l8-2v8" stroke="#2C6B41" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="36" cy="13" r="2.6" fill="#2C6B41"/><circle cx="44" cy="11" r="2.6" fill="#2C6B41"/></svg>',
+    // three faces, big and small
+    personas: '<svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true" focusable="false">' +
+      '<path d="M4 50c0-9 5-14 12-14s12 5 12 14z" fill="#5E9C5A"/><circle cx="16" cy="26" r="8" fill="#F1C9A5"/><path d="M8 25c0-6 4-9 8-9s8 3 8 9c-2-3-5-4-8-4s-6 1-8 4z" fill="#8A8A8A"/>' +
+      '<path d="M28 50c0-9 5-14 12-14s12 5 12 14z" fill="#2C4F7C"/><circle cx="40" cy="26" r="8" fill="#E8B88E"/><path d="M32 25c0-6 4-10 8-10s8 4 8 10c-1-4-4-6-8-6s-7 2-8 6z" fill="#6E4A31"/>' +
+      '<path d="M18 52c0-7 4-10 10-10s10 3 10 10z" fill="#E9874F"/><circle cx="28" cy="35" r="6.5" fill="#F6D2B0"/><path d="M21.5 34c0-5 3-7.5 6.5-7.5s6.5 2.5 6.5 7.5c-1.5-2.5-4-3.5-6.5-3.5s-5 1-6.5 3.5z" fill="#B4532A"/>' +
+      '<circle cx="13.5" cy="27" r="1" fill="#22261F"/><circle cx="18.5" cy="27" r="1" fill="#22261F"/><circle cx="37.5" cy="27" r="1" fill="#22261F"/><circle cx="42.5" cy="27" r="1" fill="#22261F"/><circle cx="26" cy="36" r="1" fill="#22261F"/><circle cx="30" cy="36" r="1" fill="#22261F"/></svg>'
+  };
+  function rowHtml(i) {
+    return '<li><a class="fam-row-go" href="' + esc(i.href) + '"><span class="fam-row-art">' + i.art + '</span>' +
+      '<span class="fam-row-txt"><b>' + esc(i.title) + '</b><small>' + esc(i.about) + '</small></span><span class="fam-go">' + ART.go + '</span></a></li>';
+  }
+  // Personas: the people of Recuerdos (each one's page there), loaded when it opens
+  function gentePanel() {
+    var R = S.rcp, h = '<h3 class="fam-h3">' + esc(T('Las personas de los recuerdos', 'The people in the memories')) + '</h3>';
+    if (!R || R.loading) return h + '<p class="fam-note">' + esc(T('Cargando…', 'Loading…')) + '</p>';
+    if (R.err) return h + '<p class="fam-note">' + esc(T('No se pudo cargar. ', 'It could not be loaded. ')) + '<button class="fam-link" type="button" data-act="rcpretry">' + esc(T('Intentar otra vez', 'Try again')) + '</button></p>';
+    // guests ("invitados") are not of the family: no page of theirs here
+    var guests = {};
+    (S.people || []).forEach(function(p) { if (p && p.guest) guests[p.id] = 1; });
+    var all = R.list.filter(function(p) { return !(p.member && guests[p.member]); });
+    if (!all.length) return h + '<p class="fam-note">' + esc(T('Todavía no hay nadie nombrado en los recuerdos.', 'Nobody is named in the memories yet.')) + '</p>';
+    var list = S.allPeople ? all.slice().sort(function(a, b) { return a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }); }) : all.slice(0, PEOPLE_FIRST);
+    h += '<ul class="fam-people-rc">' + list.map(function(p) {
+      return '<li><a class="fam-person" href="recuerdos.html?persona=' + encodeURIComponent(p.key) + '"><b>' + esc(p.name) + '</b>' +
+        '<small>' + esc(p.n === 1 ? T('1 recuerdo', '1 memory') : T(p.n + ' recuerdos', p.n + ' memories')) + '</small></a></li>';
+    }).join('') + '</ul>';
+    if (!S.allPeople && all.length > PEOPLE_FIRST) h += '<p class="fam-more-people"><button class="fam-btn ghost" type="button" data-act="allpeople">' + esc(T('Ver a todos (' + all.length + ')', 'See everyone (' + all.length + ')')) + '</button></p>';
+    return h;
+  }
+  function panelHtml(g, items) {
+    var h = '', rows = items.filter(function(i) { return i.href; });
+    if (g === 'personas') {
+      items.forEach(function(i) {
+        if (i.id === 'gente') h += '<div class="fam-pgroup">' + gentePanel() + '</div>';
+        else if (i.id === 'cumples') h += '<div class="fam-pgroup">' + birthdays() + '</div>';
+      });
+    }
+    if (rows.length) h += '<ul class="fam-rows">' + rows.map(rowHtml).join('') + '</ul>';
+    return h;
+  }
+  function doors() {
+    if (!S.cfg) return S.cfgErr ? '<p class="fam-empty">' + esc(T('No se pudieron cargar las apps. Recarga la página.', 'The apps could not be loaded. Reload the page.')) + '</p>' : '';
+    var h = '', n = 0;
+    GROUPS.forEach(function(g) {
+      var items = groupItems(g);
+      if (!items.length) return;
+      n++;
+      var open = S.group === g, line = doorLine(g, items);
+      h += '<button class="fam-door d-' + g + '" type="button" id="fam-door-' + g + '" data-act="group" data-g="' + g + '" aria-expanded="' + open + '" aria-controls="fam-g-' + g + '">' +
+        '<span class="fam-door-art">' + DOOR_ART[g] + '</span><span class="fam-door-txt"><b>' + esc(DOOR[g]()) + '</b><small' + (line.hot ? ' class="hot"' : '') + '>' + esc(line.text) + '</small></span>' + ART.chev + '</button>' +
+        '<div class="fam-panel p-' + g + '" id="fam-g-' + g + '" role="region" aria-labelledby="fam-door-' + g + '"' + (open ? '' : ' hidden') + '>' + (open ? panelHtml(g, items) : '') + '</div>';
+    });
+    if (!h) return '';
+    return '<section class="fam-sec fam-doors-sec" aria-labelledby="fam-doors-h"><h2 class="fam-sr" id="fam-doors-h">' + esc(T('¿Qué quieres hacer?', 'What would you like to do?')) + '</h2><div class="fam-doors n' + n + '">' + h + '</div></section>';
+  }
+
+  // "Ponme recuerdos": Recuerdos' "Ver seguido" over every memory, shuffled, starting at once
+  // (recuerdos.html?seguido=1&azar=<seed>&ya=1; a new order each time the page is opened)
+  function ponme() {
+    if (!rcOn()) return '';
+    if (!S.seed) S.seed = 1 + Math.floor(Math.random() * 4294967294);
+    return '<section class="fam-sec fam-ponme-sec"><a class="fam-ponme" href="recuerdos.html?seguido=1&amp;azar=' + S.seed + '&amp;ya=1">' +
+      '<span class="fam-ponme-ico">' + rico('play') + '</span><span class="fam-ponme-txt"><b>' + esc(T('Ponme recuerdos', 'Play me memories')) + '</b>' +
+      '<small>' + esc(T('Videos de la familia, uno tras otro, al azar', 'Family videos, one after another, shuffled')) + '</small></span></a></section>';
+  }
+
+  // "Más": the apps in no choice (Tenis, Patrón de lancha…) and the link cards, small
+  var IN_DOORS = { recuerdos: 1, albumes: 1, navidad: 1, cancionero: 1, arbol: 1 };
+  function more() {
+    if (!S.cfg) return '';
     var items = [];
     S.cfg.apps.forEach(function(a) {
-      if (!a.enabled || !/^[a-z0-9-]+\.html$/.test(a.page)) return;
-      var art = (APP_ART[a.id] || ART.sign)(64);
-      items.push('<a class="fam-card" href="' + esc(a.page) + '"><div class="fam-art">' + art + '</div>' +
-        '<div><h3>' + esc(L(a.title)) + '</h3><p>' + esc(L(a.about)) + '</p></div><span class="fam-go">' + ART.go + '</span></a>');
+      if (!a.enabled || IN_DOORS[a.id] || !/^[a-z0-9-]+\.html$/.test(a.page)) return;
+      items.push('<li><a class="fam-morelink" href="' + esc(a.page) + '"><span class="fam-moreart">' + (APP_ART[a.id] || ART.sign)(40) + '</span>' +
+        '<span class="fam-moretxt"><b>' + esc(L(a.title)) + '</b></span><span class="fam-go">' + ART.go + '</span></a></li>');
     });
     S.cfg.links.forEach(function(k) {
       var u = httpsUrl(k.url);
       if (!u) return;
       var host = '';
       try { host = new URL(u).hostname; } catch (e) {}
-      items.push('<a class="fam-card link" href="' + esc(u) + '" rel="noopener"><div class="fam-art">' + linkArt(u) + '</div>' +
-        '<div><h3>' + esc(L(k.title)) + '</h3>' + (L(k.about) ? '<p>' + esc(L(k.about)) + '</p>' : '') + '<span class="fam-tag">' + esc(host) + '</span></div><span class="fam-go">' + ART.go + '</span></a>');
+      items.push('<li><a class="fam-morelink link" href="' + esc(u) + '" rel="noopener"><span class="fam-moreart">' + linkArt(u, 40) + '</span>' +
+        '<span class="fam-moretxt"><b>' + esc(L(k.title)) + '</b><small>' + esc(host) + '</small></span><span class="fam-go">' + ART.go + '</span></a></li>');
     });
-    if (!items.length) h += '<p class="fam-empty">' + esc(T('Todavía no hay apps. Un administrador las puede activar.', 'No apps yet. An admin can turn them on.')) + '</p>';
-    else h += '<div class="fam-grid">' + items.join('') + '</div>';
-    return h + '</section>';
+    if (!items.length) return '';
+    return '<section class="fam-sec fam-more" aria-labelledby="fam-more-h"><h2 class="fam-h2" id="fam-more-h">' + esc(T('Más', 'More')) + '</h2><ul class="fam-morelist">' + items.join('') + '</ul></section>';
   }
 
   // The Christmas play's and the tennis tournament's cards, soonest first; one that is over
@@ -388,11 +545,12 @@
   // the family itself: guests ("invitados") are left out of the hub's family views
   function familyOf(list) { return (list || []).filter(function(p) { return p && !p.guest; }); }
   function family() { return familyOf(S.people); }
+  function hasBirthdays() { return family().some(function(p) { return validBday(p.birthday); }); }
+  // "Próximos cumpleaños", in Personas
   function birthdays() {
-    var fam = family();
-    if (!fam.some(function(p) { return validBday(p.birthday); })) return '';
-    var list = upcoming(fam, new Date());
-    var h = '<section class="fam-sec fam-bdays" aria-labelledby="fam-bday-h"><h2 class="fam-h2" id="fam-bday-h">' + ART.cake(34) + '<span>' + esc(T('Próximos cumpleaños', 'Upcoming birthdays')) + '</span></h2>';
+    if (!hasBirthdays()) return '';
+    var list = upcoming(family(), new Date());
+    var h = '<section class="fam-bdays" aria-labelledby="fam-bday-h"><h3 class="fam-h3" id="fam-bday-h">' + ART.cake(30) + '<span>' + esc(T('Próximos cumpleaños', 'Upcoming birthdays')) + '</span></h3>';
     if (!list.length) return h + '<p class="fam-empty">' + esc(T('Nadie cumple años en los próximos 30 días.', 'No birthdays in the next 30 days.')) + '</p></section>';
     return h + '<ul class="fam-bdlist">' + list.map(function(x) {
       var when = x.days === 0 ? T('¡Hoy!', 'Today!') : x.days === 1 ? T('Mañana', 'Tomorrow') : T('En ' + x.days + ' días', 'In ' + x.days + ' days');
@@ -528,7 +686,7 @@
     // the other memories of that day: Recuerdos filtered to it (?dia=MM-DD)
     var more = off === 0 && c.more > 0 && /^\d{2}-\d{2}$/.test(c.md || '') ? '<p class="fam-dmore"><a href="recuerdos.html?dia=' + esc(c.md) + '">' +
       esc(c.more === 1 ? T('y 1 más de ese día', 'and 1 more from that day') : T('y ' + c.more + ' más de ese día', 'and ' + c.more + ' more from that day')) + '</a></p>' : '';
-    return '<section class="fam-sec" aria-labelledby="fam-recu-h"><a class="fam-recu fam-dia" href="recuerdos.html#' + esc(m.id) + '" data-seen="hub:memory:' + esc(m.id) + '">' +
+    return '<section class="fam-sec" aria-labelledby="fam-recu-h"><a class="fam-recu fam-big fam-dia" href="recuerdos.html#' + esc(m.id) + '" data-seen="hub:memory:' + esc(m.id) + '">' +
       '<div class="fam-recu-pic">' + pic + '</div><div><p class="fam-tmeta">' + esc(head) + '</p>' +
       '<h2 id="fam-recu-h">' + esc(m.title) + '</h2>' + (meta ? '<p class="fam-rmeta">' + esc(meta) + '</p>' : '') +
       '<p class="fam-ropen">' + esc(open) + '</p></div></a>' + more + '</section>';
@@ -557,7 +715,7 @@
     var pic = a.cover ? '<img src="' + esc(a.cover) + '" alt="" loading="lazy" decoding="async">'
       : (window.AlbumesArt ? window.AlbumesArt.placeholder(a.id, [], '') : APP_ART.albumes(56));
     var meta = [albumDate(a.date), a.place].filter(Boolean).join(' · ');
-    return '<section class="fam-sec" aria-labelledby="fam-recu-h"><a class="fam-recu" href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer"' + (/^[a-z0-9][a-z0-9_-]{0,39}$/.test(a.id || '') ? ' data-seen="hub:album:' + a.id + '"' : '') + '>' +
+    return '<section class="fam-sec" aria-labelledby="fam-recu-h"><a class="fam-recu fam-big" href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer"' + (/^[a-z0-9][a-z0-9_-]{0,39}$/.test(a.id || '') ? ' data-seen="hub:album:' + a.id + '"' : '') + '>' +
       '<div class="fam-recu-pic">' + pic + '</div><div><p class="fam-tmeta">' + esc(T('Recuerdos', 'Memories') + ' · ' + head) + '</p>' +
       '<h2 id="fam-recu-h">' + esc(a.title) + '</h2>' + (meta ? '<p class="fam-rmeta">' + esc(meta) + '</p>' : '') +
       '<p class="fam-ropen">' + esc(T('Abrir en Google Fotos', 'Open in Google Photos')) + '</p></div></a></section>';
@@ -763,8 +921,9 @@
         : '<p class="fam-loading">' + esc(T('Cargando…', 'Loading…')) + '</p>';
       return;
     }
-    // the photo, what is coming, the apps; then the day's small cards, the settings, the footer
-    root.innerHTML = top() + installHint() + banner() + events() + cards() + birthdays() + cancionero() + recuerdos() + admin() + foot();
+    // "Un día como hoy" first, big; "Ponme recuerdos"; the three choices; what is coming and the
+    // song of the day; then, quieter: the family photo, "Más", the install hint, the settings, the footer
+    root.innerHTML = top() + recuerdos() + ponme() + doors() + events() + cancionero() + banner() + more() + installHint() + admin() + foot();
   }
 
   function elsewhere() {
@@ -937,6 +1096,61 @@
     });
   }
 
+  // ---- the three choices ----
+  function groupFromHash() { var g = String(location.hash || '').replace(/^#/, ''); return GROUPS.indexOf(g) >= 0 ? g : null; }
+  /** Open a choice (closing the one open), or close it: #<choice> in the address, so Back closes it. */
+  function toggleGroup(g) {
+    if (GROUPS.indexOf(g) < 0) return;
+    if (S.group === g) {
+      // a step this page added: Back takes it away (popstate redraws)
+      if (history.state && history.state.famGroup) { history.back(); return; }
+      S.group = null;
+      history.replaceState(history.state, '', location.pathname + location.search);
+    } else {
+      if (S.group && history.state && history.state.famGroup) history.replaceState({ famGroup: 1 }, '', '#' + g);
+      else history.pushState({ famGroup: 1 }, '', '#' + g);
+      S.group = g;
+    }
+    afterGroup(g);
+  }
+  /** Redraw after a choice opened or closed; focus: the choice whose button keeps the focus. */
+  function afterGroup(focus) {
+    if (S.group === 'personas') loadPersons();
+    render();
+    var b = focus && document.getElementById('fam-door-' + focus);
+    if (b) b.focus({ preventScroll: true });
+    // an opened choice low on the screen: brought up so its places show
+    var d = S.group && document.getElementById('fam-door-' + S.group);
+    if (d && d.scrollIntoView) {
+      var r = d.getBoundingClientRect();
+      if (r.top < 0 || r.top > window.innerHeight * 0.45) d.scrollIntoView({ block: 'start' });
+    }
+  }
+  window.addEventListener('popstate', function() {
+    var g = groupFromHash();
+    if (g === S.group || !S.me) return;
+    var was = S.group;
+    S.group = g;
+    afterGroup(g || was);
+  });
+  // the people of Recuerdos, for Personas: its list once, when Personas opens (not on every visit)
+  function loadPersons() {
+    if (!rcOn() || (S.rcp && !S.rcp.err)) return;
+    S.rcp = { loading: true };
+    api('GET', '/api/family/recuerdos').then(function(d) {
+      var E = window.RecuerdosEngine, list = d && Array.isArray(d.memories) ? d.memories : [], persons = d && d.persons && typeof d.persons === 'object' ? d.persons : {};
+      if (!E) { S.rcp = { err: 1 }; render(); return; }
+      var on = [];
+      try { on = E.apartStored(window.localStorage, S.me && S.me.id); } catch (e) { on = []; }
+      var out = E.facets(E.apart(list, on), {}, persons).person.filter(function(p) { return E.PERSON_KEY.test(p.key); }).map(function(p) {
+        var info = persons[p.key];
+        return { key: p.key, name: String((info && info.name) || p.name || '?'), n: p.n, member: info && typeof info.member === 'string' ? info.member : null };
+      });
+      S.rcp = { list: out };
+      render();
+    }, function() { S.rcp = { err: 1 }; render(); });
+  }
+
   root.addEventListener('click', function(ev) {
     var el = ev.target.closest ? ev.target.closest('[data-act]') : null;
     if (!el || !root.contains(el)) return;
@@ -944,6 +1158,9 @@
     if (act === 'lang') setLang(el.getAttribute('data-lang'));
     else if (act === 'reload') location.reload();
     else if (act === 'install') installNow();
+    else if (act === 'group') toggleGroup(el.getAttribute('data-g'));
+    else if (act === 'allpeople') { S.allPeople = true; render(); var f = root.querySelector('.fam-people-rc a'); if (f) f.focus({ preventScroll: true }); }
+    else if (act === 'rcpretry') { S.rcp = null; loadPersons(); render(); }
     else if (act === 'installhide') {
       try { window.localStorage.setItem(INSTALL_KEY, 'hidden'); } catch (e) {}
       install.prompt = null; render();
@@ -1010,11 +1227,12 @@
   if (typeof zsFamilySite !== 'function' || !zsFamilySite()) { elsewhere(); return; }
   var first = typeof zsFamilyMe === 'function' ? zsFamilyMe() : null;
   if (first) setMe(first);
+  S.group = groupFromHash();
   render();
 
   api('GET', '/api/me').then(function(d) { setMe(d); render(); }, function() { if (!S.me) { S.err = 1; render(); } });
   api('GET', '/api/family/config').then(function(c) {
-    if (c && Array.isArray(c.apps) && Array.isArray(c.links)) { S.cfg = c; S.draft = null; render(); loadTenis(); loadNavidad(); loadCancionero(); loadAlbumes(); }
+    if (c && Array.isArray(c.apps) && Array.isArray(c.links)) { S.cfg = c; S.draft = null; if (S.group === 'personas') loadPersons(); render(); loadTenis(); loadNavidad(); loadCancionero(); loadAlbumes(); }
   }, function() { S.cfgErr = 1; render(); });
   api('GET', '/api/family/people').then(function(d) {
     if (d && Array.isArray(d.people)) { setPeople(d.people); render(); }

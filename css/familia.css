@@ -384,6 +384,107 @@
 .fam-install-x:hover { color: var(--fam-ink); background: rgba(0,0,0,.05); }
 .fam-install-x:focus-visible, .fam-install-go:focus-visible { outline: 3px solid var(--fam-clay); outline-offset: 2px; }
 
+/* ---------- the front door: "Un día como hoy" big, "Ponme recuerdos", three choices ---------- */
+.fam-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: -1px; }
+.fam-h3 {
+  display: flex; align-items: center; gap: 8px; margin: 4px 0 10px;
+  font-family: var(--font-display); font-weight: 800; font-size: 1.2rem; line-height: 1.2; color: var(--fam-green-dk);
+}
+.fam-h3 svg { flex: none; }
+/* the first card, big: the poster across the top on a phone, beside the words from 620 px */
+.fam-recu.fam-big { grid-template-columns: 1fr; gap: 12px; padding: 12px 12px 16px; }
+.fam-recu.fam-big .fam-recu-pic { width: 100%; aspect-ratio: 16 / 9; transform: none; border-width: 0; border-radius: 12px; box-shadow: none; }
+.fam-recu.fam-big > div:not(.fam-recu-pic) { padding: 0 4px; }
+.fam-recu.fam-big .fam-tmeta { font-size: 1rem; }
+.fam-recu.fam-big h2 { font-size: 1.55rem; }
+.fam-recu.fam-big .fam-rmeta { font-size: 1.02rem; }
+.fam-recu.fam-big .fam-ropen {
+  display: inline-flex; align-items: center; min-height: 48px; margin-top: 8px; padding: 0 18px; border-radius: 99px;
+  background: #24566B; color: #fff; font-size: 1.05rem; text-decoration: none;
+}
+.fam-dmore a { font-size: 1rem; }
+
+.fam-ponme {
+  display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: 14px;
+  min-height: 80px; padding: 12px 18px 12px 12px; border-radius: var(--radius);
+  background: var(--fam-clay); color: #fff; text-decoration: none;
+  box-shadow: 0 10px 24px -14px rgba(120,50,20,.7);
+}
+.fam-ponme:hover { background: #9C4522; }
+.fam-ponme:focus-visible { outline: 3px solid var(--fam-green-dk); outline-offset: 3px; }
+.fam-ponme-ico { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: #fff; color: var(--fam-clay); }
+.fam-ponme-ico svg { width: 30px; height: 30px; margin-left: 3px; fill: currentColor; }
+.fam-ponme-txt { display: grid; min-width: 0; }
+.fam-ponme-txt b { font-family: var(--font-display); font-weight: 800; font-size: 1.55rem; line-height: 1.15; }
+.fam-ponme-txt small { font-size: 1rem; font-weight: 700; opacity: .95; }
+
+/* the three choices: one under the other on a phone, its places right under it; in a row
+   from 620 px, the open one's places across the whole row under them */
+.fam-doors { display: grid; grid-template-columns: 1fr; gap: 12px; grid-auto-flow: row dense; }
+.fam-door {
+  --door: var(--fam-green-dk); --door-bg: #EAF3E6;
+  display: grid; grid-template-columns: 68px 1fr 24px; align-items: center; gap: 14px; width: 100%;
+  min-height: 92px; padding: 12px 16px 12px 12px; margin: 0; text-align: left; cursor: pointer;
+  background: #fff; color: var(--fam-ink); font: inherit;
+  border: 2px solid var(--border-subtle); border-radius: var(--radius); box-shadow: var(--mod-shadow);
+}
+.fam-door.d-ver { --door: #24566B; --door-bg: #E3EEF1; }
+.fam-door.d-escuchar { --door: #8C3F22; --door-bg: #F8E9DF; }
+.fam-door:hover { border-color: var(--door); }
+.fam-door:focus-visible { outline: 3px solid var(--fam-clay); outline-offset: 2px; }
+.fam-door-art { width: 68px; height: 68px; border-radius: 18px; display: grid; place-items: center; background: var(--door-bg); }
+.fam-door-txt { display: grid; min-width: 0; }
+.fam-door-txt b { font-family: var(--font-display); font-weight: 800; font-size: 1.7rem; line-height: 1.1; color: var(--door); }
+.fam-door-txt small { font-size: 1rem; font-weight: 700; color: #4F5149; overflow-wrap: anywhere; }
+.fam-door-txt small.hot { color: var(--fam-clay); font-weight: 800; }
+.fam-door .fam-chev { color: var(--door); transition: transform .2s; }
+.fam-door[aria-expanded="true"] { border-color: var(--door); background: var(--door-bg); box-shadow: none; }
+.fam-door[aria-expanded="true"] .fam-door-art { background: #fff; }
+.fam-door[aria-expanded="true"] .fam-chev { transform: rotate(180deg); }
+.fam-panel { margin-top: -4px; padding: 10px; border-radius: var(--radius); background: #fff; border: 2px solid var(--border-subtle); }
+.fam-panel.p-ver { border-color: #C4DAE1; }
+.fam-panel.p-escuchar { border-color: #EBCDB9; }
+.fam-panel.p-personas { border-color: #C9DCC2; }
+.fam-rows, .fam-people-rc { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.fam-row-go {
+  display: grid; grid-template-columns: 52px 1fr 24px; align-items: center; gap: 12px; min-height: 68px;
+  padding: 8px 12px 8px 8px; border-radius: var(--radius-sm); text-decoration: none; color: var(--fam-ink);
+  background: #FBFAF7; border: 1px solid var(--border-subtle);
+}
+.fam-row-go:hover { border-color: var(--fam-green); }
+.fam-row-go:focus-visible, .fam-person:focus-visible, .fam-morelink:focus-visible { outline: 3px solid var(--fam-clay); outline-offset: 2px; }
+.fam-row-art { width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; background: #fff; color: #24566B; border: 1px solid var(--border-subtle); }
+.p-escuchar .fam-row-art { color: #8C3F22; }
+.fam-row-art .rc-ico { width: 28px; height: 28px; }
+.fam-row-txt { display: grid; min-width: 0; }
+.fam-row-txt b { font-size: 1.15rem; line-height: 1.2; }
+.fam-row-txt small { color: #4F5149; font-size: .95rem; font-weight: 600; }
+.fam-row-go .fam-go { color: var(--fam-green); }
+.fam-pgroup { margin: 4px 4px 14px; }
+.fam-pgroup .fam-note { font-size: 1rem; }
+.fam-person {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-height: 56px; padding: 12px 14px;
+  border-radius: var(--radius-sm); background: #F3F8F0; border: 1px solid #D4E4CD; color: var(--fam-ink); text-decoration: none;
+}
+.fam-person:hover { border-color: var(--fam-green); }
+.fam-person b { font-size: 1.12rem; overflow-wrap: anywhere; }
+.fam-person small { flex: none; color: #4F5149; font-weight: 700; font-size: .92rem; }
+.fam-more-people { margin: 10px 0 0; }
+.fam-more-people .fam-btn { width: 100%; }
+
+/* "Más": the rest, lower and quieter */
+.fam-more .fam-h2 { font-size: 1.1rem; color: #5B5446; }
+.fam-morelist { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border-subtle); }
+.fam-morelink {
+  display: grid; grid-template-columns: 44px 1fr 24px; align-items: center; gap: 12px; min-height: 60px; padding: 8px 6px;
+  border-bottom: 1px solid var(--border-subtle); color: var(--fam-ink); text-decoration: none;
+}
+.fam-moreart { width: 44px; height: 44px; display: grid; place-items: center; }
+.fam-moretxt { display: grid; min-width: 0; }
+.fam-moretxt b { font-size: 1.05rem; font-weight: 700; }
+.fam-moretxt small { color: var(--text-muted); font-size: .85rem; overflow-wrap: anywhere; }
+.fam-morelink .fam-go { color: var(--text-muted); }
+
 @media (min-width: 620px) {
   .fam-wrap { padding-left: 24px; padding-right: 24px; }
   .fam-bdlist { grid-template-columns: 1fr 1fr; }
@@ -396,6 +497,17 @@
   .fam-greet { font-size: 1.6rem; }
   .fam-hub .fam-sec { margin-bottom: 22px; }
   .fam-photo { margin-bottom: 20px; }
+  .fam-recu.fam-big { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px; padding: 14px; }
+  .fam-recu.fam-big h2 { font-size: 1.8rem; }
+  .fam-ponme { min-height: 88px; }
+  .fam-doors.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .fam-doors.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fam-door { grid-template-columns: 1fr 24px; grid-template-rows: auto auto; min-height: 168px; align-content: start; }
+  .fam-door-art { grid-column: 1 / -1; width: 76px; height: 76px; }
+  .fam-door .fam-chev { align-self: end; }
+  .fam-panel { grid-column: 1 / -1; margin-top: 0; padding: 14px; }
+  .fam-rows, .fam-people-rc { grid-template-columns: 1fr 1fr; }
+  .fam-morelist { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; }
 }
 @media (min-width: 960px) {
   .fam-grid { grid-template-columns: 1fr 1fr 1fr; }
@@ -406,6 +518,6 @@
   .fam-card .fam-go { padding-right: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .fam-card, .fam-admin > summary .fam-chev { transition: none; }
+  .fam-card, .fam-admin > summary .fam-chev, .fam-door .fam-chev { transition: none; }
   .fam-card:hover { transform: none; }
 }

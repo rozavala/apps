@@ -393,7 +393,8 @@ test.describe('Recuerdos', () => {
     await expect(card.locator('.fam-ropen')).toHaveText('Ver el video · 4 min');
     await expect(card).toHaveAttribute('href', 'recuerdos.html#v-cinta-01-01');
     if (fs.existsSync(path.join(S.dataDir, '_recuerdos/posters/cinta-01-01.jpg'))) await expect(card.locator('img')).toHaveAttribute('src', '/api/family/recuerdos/poster/cinta-01-01.jpg');
-    await expect(page.locator('.fam-card', { hasText: 'Recuerdos' })).toHaveAttribute('href', 'recuerdos.html');
+    await page.locator('#fam-door-ver').click();
+    await expect(page.locator('#fam-g-ver a.fam-row-go', { hasText: 'Todos los recuerdos' })).toHaveAttribute('href', 'recuerdos.html');
     // only one memories card: the album one is not drawn as well
     await expect(page.locator('a.fam-recu')).toHaveCount(1);
     await card.click();

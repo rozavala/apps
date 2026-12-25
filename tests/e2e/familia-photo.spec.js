@@ -139,9 +139,9 @@ test.describe('the hub', () => {
     await openHub(page);
     await expect(page.locator('h1.fam-greet')).toHaveText('Hola, Ana');
     await expect(page.locator('.fam-photo, .fam-hello, .fam-hills')).toHaveCount(0);
-    // the apps come right after the top bar
+    // the three choices come right after the top bar
     const top = await page.locator('.fam-top').boundingBox();
-    const first = await page.locator('.fam-card').first().boundingBox();
+    const first = await page.locator('.fam-door').first().boundingBox();
     expect(first && top && first.y - (top.y + top.height)).toBeLessThan(60);
   });
 
@@ -165,13 +165,13 @@ test.describe('the hub', () => {
     await expect(page.locator('.fam-mlist')).toContainText('Nieto Inventado');
   });
 
-  test('what is coming, soonest first, before the apps; a past one is gone', async ({ page }) => {
+  test('what is coming, soonest first, right after the three choices; a past one is gone; the photo after them', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-12-07T10:00:00-08:00'));
     await openHub(page, { photo: true, navidad: NAVIDAD, tenis: TENIS });
     await expect(page.locator('.fam-navidad')).toBeVisible();
     await expect(page.locator('a.fam-tenis')).toBeVisible();
-    const order = await page.evaluate(() => [...document.querySelectorAll('#fam-root > *')].map(e => e.querySelector('.fam-navidad') ? 'navidad' : e.querySelector('.fam-tenis') ? 'tenis' : e.querySelector('.fam-card') ? 'apps' : e.matches('figure') ? 'photo' : e.matches('header') ? 'top' : e.className));
-    expect(order.slice(0, 5)).toEqual(['top', 'photo', 'navidad', 'tenis', 'apps']);
+    const order = await page.evaluate(() => [...document.querySelectorAll('#fam-root > *')].map(e => e.querySelector('.fam-navidad') ? 'navidad' : e.querySelector('.fam-tenis') ? 'tenis' : e.querySelector('.fam-doors') ? 'doors' : e.matches('.fam-more') ? 'more' : e.matches('figure') ? 'photo' : e.matches('header') ? 'top' : e.className));
+    expect(order.slice(0, 6)).toEqual(['top', 'doors', 'navidad', 'tenis', 'photo', 'more']);
     // a tournament before Christmas comes first
     await openHub(page, { navidad: NAVIDAD, tenis: Object.assign({}, TENIS, { first: '2026-12-19', last: '2026-12-21' }) });
     await expect(page.locator('a.fam-tenis')).toBeVisible();
@@ -184,7 +184,7 @@ test.describe('the hub', () => {
     await expect(page.locator('.fam-navidad')).toHaveCount(0);
   });
 
-  test('phone (360 px): the photo is a modest strip; the photo, the next event and the apps start on the first screen', async ({ page }) => {
+  test('phone (360 px): the photo is a modest strip; the choices and the next event start on the first screen', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 780 });
     await page.clock.setFixedTime(new Date('2026-12-07T10:00:00-08:00'));
     await openHub(page, { photo: true, caption: 'Lago de ejemplo, enero de 2020', navidad: NAVIDAD });
@@ -194,8 +194,10 @@ test.describe('the hub', () => {
     expect(img && img.height).toBeLessThanOrEqual(220);
     expect(img && img.width).toBeGreaterThan(300);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-    const card = await page.locator('.fam-card').first().boundingBox();
+    const card = await page.locator('.fam-door').first().boundingBox();
     expect(card && card.y).toBeLessThan(780);
+    const next = await page.locator('.fam-navidad').boundingBox();
+    expect(next && next.y).toBeLessThan(780);
     const lang = await page.locator('.fam-lang button').first().boundingBox();
     expect(lang && lang.height).toBeGreaterThanOrEqual(44);
     await shot(page, 'hub-phone-photo.png');
