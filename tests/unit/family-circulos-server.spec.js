@@ -465,6 +465,43 @@ test.describe('Círculos', () => {
     expect(CIRC.scope(['a'], file).sees('a-x', ['I1'])).toBe(false);   // albums never by their people
   });
 
+  test('fails closed on the roster too: a members file that is broken, gone, or has a bad entry never turns a limited person into one with full access', async () => {
+    const file = path.join(S.dataDir, '_members.json'), good = fs.readFileSync(file, 'utf8');
+    // the roster is read once, at start: each case is a server starting over that file
+    const over = async (text, fn) => {
+      if (text === null) fs.unlinkSync(file); else fs.writeFileSync(file, text);
+      const other = await start(S.dataDir, logs), main = S.base;
+      S.base = other.base;
+      try { await fn(); } finally { S.base = main; await new Promise(r => other.server.close(r)); fs.writeFileSync(file, good); }
+    };
+    const nothing = async (as) => {
+      expect((await ok('GET', '/api/me', as)).limited).toBe(true);
+      expect((await ok('GET', R, as)).memories).toEqual([]);
+      expect((await req('GET', R + '/clip/cinta-uno-05.mp4', as)).status).toBe(404);
+      expect((await req('GET', '/api/family/tenis', as)).status).toBe(403);
+    };
+    for (const text of ['{ "v": 1, "members": {', '[]', '{"v":1}', '', null]) {
+      await over(text, async () => {
+        await nothing('limA');
+        await nothing('full');   // nobody can tell who was limited: nobody but an admin gets everything
+        expect((await ok('GET', R, 'admin')).memories.length).toBe(9);
+        if (text !== null) {
+          // an edit does not write an almost empty roster over the broken file
+          expect((await json('POST', '/api/family/members', 'admin', { body: { name: 'Otra Persona' } })).status).toBeGreaterThanOrEqual(500);
+          expect(fs.readFileSync(file, 'utf8')).toBe(text);
+        }
+      });
+    }
+    // one entry that does not check: that person gets nothing; the others are as they were
+    const d = JSON.parse(good);
+    d.members[ids.limA].name = '';
+    await over(JSON.stringify(d), async () => {
+      await nothing('limA');
+      expect((await ok('GET', R, 'full')).memories.length).toBe(9);
+    });
+    expect((await ok('GET', R, 'limA')).memories.length).toBe(3);
+  });
+
   test('an admin previews a circle: read-only, a clear bar, an easy exit; it only ever narrows, and does nothing for anyone else', async () => {
     // entering: the admin only
     const on = await json('POST', '/api/family/preview', 'admin', { body: { circle: A } });

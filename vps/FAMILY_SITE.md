@@ -2169,6 +2169,12 @@ with a bar on every page and "Salir de la vista previa"
 ever narrows an admin's view; a cookie naming no circle shows nothing. For
 anyone who is not an admin the cookie does nothing at all.
 
+**A roster that does not read.** Who is limited is written in `_members.json`,
+so it fails closed too: while the file does not parse (or it is gone and there
+are circles), everyone but an admin gets nothing; an entry that does not check
+gives that person nothing. Edits are refused over a broken file, so it is never
+replaced by an almost empty one. Fix it by hand and restart the service.
+
 ## For developers
 
 - Code: `vps/family-site.js` (routes, people, roster and members, settings, email links, static list,

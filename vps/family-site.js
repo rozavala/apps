@@ -484,14 +484,21 @@ function membersStore(dataDir, known) {
     }
     return rec;
   }
+  // What the file said that could not be read (Círculos: who is limited is written here, so a
+  // doubt about it must never read as "everything"): state 'ok' | 'missing' | 'broken', and the
+  // ids of the entries that did not check.
+  let state = 'ok';
+  const bad = new Set();
   function load() {
     if (db) return db;
     const d = readJson(file, null);
     db = { v: 1, members: {} };
-    if (isPlainObject(d) && isPlainObject(d.members)) {
+    state = isPlainObject(d) && isPlainObject(d.members) ? 'ok' : fs.existsSync(file) ? 'broken' : 'missing';
+    if (state === 'ok') {
       for (const id of Object.keys(d.members)) {
         const rec = clean(id, d.members[id], d.members);
         if (rec) db.members[id] = rec;
+        else bad.add(id);
       }
       // a host that was dropped above (a bad entry) is dropped from its guests too
       for (const id of Object.keys(db.members)) {
@@ -501,8 +508,16 @@ function membersStore(dataDir, known) {
     }
     return db;
   }
-  function save() { writeJson(file, db); }
+  // never over a file that did not read: that would erase the roster, and who is limited
+  function save() {
+    if (state === 'broken') { db = null; throw new Error('_members.json does not read: fix it by hand first'); }
+    writeJson(file, db);
+    state = 'ok';
+  }
   return {
+    // is it unknown what this person may see? The whole file, or their own entry, did not read
+    doubt: (id) => { load(); return state === 'broken' || bad.has(id); },
+    missing: () => { load(); return state === 'missing'; },
     get: (id) => load().members[id] || null,
     all: () => load().members,
     count: () => Object.keys(load().members).length,
@@ -512,6 +527,7 @@ function membersStore(dataDir, known) {
       if (!out) return;
       members[id] = out;
       save();
+      bad.delete(id);
     },
     // a removed member's guests keep their place on the roster, without a host
     drop: (id) => {
@@ -884,6 +900,9 @@ function createHandler(opts) {
     if (!isAdmin) {
       if (p.waiting) me.waiting = true;
       else if (m && m.circles !== undefined) limit(me, m.circles);
+      // the roster says who is limited: if it (or their entry) did not read, or it is gone while
+      // there are circles, nobody is taken for someone with full access
+      else if (!m && (members.doubt(p.id) || (members.missing() && !circles.none()))) limit(me, []);
     } else if (req) {
       const pv = cookieOf(req, PREVIEW_COOKIE);
       if (pv !== null) {

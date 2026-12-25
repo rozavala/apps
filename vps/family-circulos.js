@@ -143,7 +143,9 @@ function store(dataDir, log) {
     } catch (e) { try { fs.unlinkSync(tmp); } catch {} throw e; }
     cache = null;
   }
-  return { get, write, file, histDir };
+  /** No circles at all (a file that does not read is a doubt, not "none"). */
+  function none() { const r = get(); return r.ok && Object.keys(r.circles).length === 0; }
+  return { get, write, none, file, histDir };
 }
 
 /** A new circle's id: 'c' + 8 hex digits, not one of `taken`. */
