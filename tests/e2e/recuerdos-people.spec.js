@@ -247,7 +247,7 @@ test.describe('Recuerdos: people, suggestions, the admins\' review', () => {
     const help = sheet.locator('.rc-help');
     await expect(help.locator('h3')).toHaveText('¿Nos ayudas?');
     // the names nobody has confirmed (free text or "por confirmar"), and a note
-    await expect(help.locator('.rc-ask')).toHaveText(['¿Sabes quién es «Diego»?', '¿Sabes quién es «Tía Marta»?', 'Corregir la fecha, el lugar u otra cosa']);
+    await expect(help.locator('.rc-ask')).toHaveText(['¿Sabes quién es «Diego»?', '¿Sabes quién es «Tía Marta»?', 'Corregir un dato']);
     await help.getByRole('button', { name: '¿Sabes quién es «Diego»?' }).click();
     const find = help.getByLabel('Búscalo en el árbol o en la familia');
     await expect(find).toBeFocused();
@@ -267,7 +267,7 @@ test.describe('Recuerdos: people, suggestions, the admins\' review', () => {
     await expect(help.locator('.rc-thanks')).toBeVisible();
     // a note, at most 300 characters
     await help.getByRole('button', { name: 'Sugerir otra cosa' }).click();
-    await help.getByRole('button', { name: 'Corregir la fecha, el lugar u otra cosa' }).click();
+    await help.getByRole('button', { name: 'Corregir un dato' }).click();
     const note = help.getByLabel('¿Qué hay que corregir?');
     await expect(note).toHaveAttribute('maxlength', '300');
     await help.getByRole('button', { name: 'Enviar' }).click();

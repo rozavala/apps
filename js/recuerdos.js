@@ -154,7 +154,10 @@
     // "Colecciones": an admin's touches to the themes (colecciones.json, as the server checked them)
     col: { temas: {} },
     // "Voces": an admin's "Por revisar" view (?voces=1&revisar=1) and the review panel in the bar
-    vrevView: false, vrev: null
+    vrevView: false, vrev: null,
+    // "Lo que recuerda la familia": how many notes each memory has and the latest (the list gives
+    // them), and the open sheet's notes: { id, list, loading, err, msg, form, edit, del, busy }
+    notas: { counts: {}, latest: [] }, nt: null
   };
 
   // ---------------------------------------------------------------
@@ -257,7 +260,7 @@
     }
     var at = saidAt(m);
     if (at) h += saidHtml(m.id, at, 'dicho', 'span');
-    return h + '</span></article></li>';
+    return h + ncountHtml(m.id) + '</span></article></li>';
   }
 
   // ---------------------------------------------------------------
@@ -583,7 +586,7 @@
     }
     h += '<div class="rc-bar"><label class="rc-search"><span class="rc-sr">' + esc(T('Buscar', 'Search')) + '</span>' + A.icon.search +
       '<input id="rc-q" type="search" data-act="q" value="' + esc(S.f.q) + '" placeholder="' + esc(T('Buscar: un lugar, una persona, qué pasó…', 'Search: a place, a person, what happened…')) + '" autocomplete="off" enterkeyhint="search"></label></div>' +
-      apartHtml() +
+      apartHtml() + latestHtml() +
       '<div id="rc-filters" class="rc-filters">' + filtersHtml() + '</div>' +
       (S.pmsg ? '<p class="fam-msg rc-pmsg" role="status">' + esc(S.pmsg) + '</p>' : '') +
       '<div id="rc-items">' + itemsHtml() + '</div>' + albumAdmin();
@@ -627,6 +630,7 @@
     syncDicho();
     if (f) f.innerHTML = filtersHtml();
     if (it) it.innerHTML = itemsHtml();
+    refreshLatest();
     var ic = document.getElementById('rc-icount');
     if (ic) { var c = introCounts(); ic.textContent = c; ic.hidden = !c; }
     writeAddress();
@@ -2750,9 +2754,9 @@
       });
     }
     if (m.kind === 'album') asks += '<button type="button" class="rc-ask" data-act="whoalbum">' + A.icon.people + '<span>' + esc(T('¿Quién más estaba?', 'Who else was there?')) + '</span></button>';
-    asks += '<button type="button" class="rc-ask" data-act="note">' + A.icon.edit + '<span>' + esc(T('Corregir la fecha, el lugar u otra cosa', 'Correct the date, the place or something else')) + '</span></button>';
+    asks += '<button type="button" class="rc-ask" data-act="note">' + A.icon.edit + '<span>' + esc(T('Corregir un dato', 'Correct a detail')) + '</span></button>';
     return '<section class="rc-help" aria-labelledby="rc-hh"><h3 id="rc-hh">' + esc(T('¿Nos ayudas?', 'Can you help?')) + '</h3>' +
-      '<p class="rc-hnote">' + esc(T('Si sabes quién es alguien o ves un error, cuéntanos. Un administrador lo revisa antes de cambiarlo.', 'If you know who someone is or see a mistake, tell us. An admin reviews it before it changes.')) + '</p>' +
+      '<p class="rc-hnote">' + esc(T('¿Sabes quién es alguien, o ves un error en la fecha, el lugar u otra cosa? Avísanos en privado: solo lo ve un administrador, que lo revisa antes de cambiarlo.', 'Do you know who someone is, or see a mistake in the date, the place or something else? Tell us privately: only an admin sees it, and reviews it before it changes.')) + '</p>' +
       '<div class="rc-asks">' + asks + '</div></section>';
   }
   // A found person to pick (the tree and the roster): the family first, then the guests ("Invitados"), tagged
@@ -2777,7 +2781,7 @@
   function panelHtml(H) {
     var h = '';
     if (H.mode === 'note') {
-      h += '<label class="rc-lbl" for="rc-hnote">' + esc(T('¿Qué hay que corregir?', 'What should be corrected?')) + '</label>' +
+      h += '<label class="rc-lbl" for="rc-hnote">' + esc(T('¿Qué hay que corregir? (solo lo ve un administrador)', 'What should be corrected? (only an admin sees it)')) + '</label>' +
         '<textarea id="rc-hnote" class="fam-input rc-ta" data-h="text" maxlength="300" rows="3" placeholder="' + esc(T('Por ejemplo: fue en el verano de 1995, en la casa del lago.', 'For example: it was the summer of 1995, at the lake house.')) + '">' + esc(H.text || '') + '</textarea>' +
         '<p class="fam-note" id="rc-hcount">' + esc(T((H.text || '').length + ' de 300', (H.text || '').length + ' of 300')) + '</p>' +
         '<div class="fam-row"><button type="button" class="fam-btn small" data-act="hsend"' + (H.busy ? ' disabled' : '') + '>' + esc(T('Enviar', 'Send')) + '</button>' +
@@ -2849,7 +2853,7 @@
       h += '<div class="rc-tapebox"><a class="fam-btn rc-gp" href="' + esc(o.href) + '">' + A.icon.recording +
         '<span>' + esc(o.media === 'video' ? T('Ver en Canciones y poemas', 'Watch in Songs & poems') : T('Escuchar en Canciones y poemas', 'Listen in Songs & poems')) + '</span></a></div>';
     }
-    h += helpHtml(m);
+    h += notasHtml(m) + helpHtml(m);
     if (m.kind === 'video' && isAdmin()) {
       h += '<div class="rc-adminbox"><button type="button" class="fam-btn small ghost" data-act="edit">' + A.icon.edit + '<span>' + esc(T('Editar este momento', 'Edit this moment')) + '</span></button>' +
         (S.edit && S.edit.err && S.edit.id === m.id ? '<p class="fam-msg err" role="alert">' + esc(S.edit.err) + '</p>' : '') + '</div>';
@@ -2907,6 +2911,7 @@
   function show(id, step) {
     if (!S.byId[id]) return;
     if (S.open !== id || S.adding) { S.help = null; S.edit = null; S.dform = null; S.dmsg = null; if (aform) aform.stop(); }
+    if (!S.nt || S.nt.id !== id) loadNotas(id);
     if (S.startAt && S.startAt.id !== id) S.startAt = null;
     S.adding = false;
     S.open = id;
@@ -2936,7 +2941,7 @@
   function hide() {
     var d = sheet;
     var wasAdding = S.adding;
-    S.open = null; S.help = null; S.edit = null; S.adding = false; S.amsg = null; S.startAt = null; S.dform = null; S.dmsg = null;
+    S.open = null; S.help = null; S.edit = null; S.adding = false; S.amsg = null; S.startAt = null; S.dform = null; S.dmsg = null; S.nt = null;
     stopDichos();
     if (aform) aform.stop();
     if (!d) return;
@@ -3040,6 +3045,8 @@
       if (ev.type === 'input') aform.input(t); else aform.change(t);
       return;
     }
+    var nn = t.getAttribute('data-n');
+    if (nn && notasInput(t, nn)) return;
     var h = t.getAttribute('data-h');
     if (h && S.help) {
       var H = S.help;
@@ -3081,6 +3088,7 @@
     if (a === 'dseek') { var sv = sheet.querySelector('.rc-player video'), stt = +el.getAttribute('data-t'); if (sv && stt >= 0) seek(sv, stt); return; }
     if (!m) return;
     if (dformClick(a, el, m)) return;
+    if (notasClick(a, el, m)) return;
     if (a === 'who') { S.help = { id: m.id, mode: 'who', name: el.getAttribute('data-name') || '', key: el.getAttribute('data-key') || null, q: el.getAttribute('data-name') || '' }; rerenderHelp('#rc-hfind'); if (S.help.q) find(S.help, helpResults); return; }
     if (a === 'whoalbum') { S.help = { id: m.id, mode: 'album', q: '' }; rerenderHelp('#rc-hfind'); return; }
     if (a === 'note') { S.help = { id: m.id, mode: 'note', text: '' }; rerenderHelp('#rc-hnote'); return; }
@@ -3113,6 +3121,212 @@
     // ---- the admin's editor ----
     if (a === 'edit') { startEdit(m); return; }
     editClick(a, el, m);
+  }
+
+  // ---------------------------------------------------------------
+  // "Lo que recuerda la familia": the family's own notes under a memory
+  // (GET / POST notas/<memory id>, PUT / DELETE notas/<memory id>/<note id>;
+  // vps/family-recuerdos.js). Seen by everyone at once, unlike a suggestion.
+  // ---------------------------------------------------------------
+  var NOTA_ID = /^[a-f0-9]{12}$/, NOTA_MAX = 1000;
+  function cleanNotas(list) {
+    return (Array.isArray(list) ? list : []).filter(function (x) { return x && NOTA_ID.test(x.id || '') && typeof x.text === 'string' && typeof x.at === 'string'; });
+  }
+  function takeNotas(n) {
+    n = n && typeof n === 'object' ? n : {};
+    var counts = {};
+    if (n.counts && typeof n.counts === 'object') Object.keys(n.counts).forEach(function (k) { if (E.MEMORY_ID.test(k) && typeof n.counts[k] === 'number' && n.counts[k] > 0) counts[k] = Math.floor(n.counts[k]); });
+    var latest = (Array.isArray(n.latest) ? n.latest : []).filter(function (x) { return x && E.MEMORY_ID.test(x.memory || '') && typeof x.text === 'string'; });
+    S.notas = { counts: counts, latest: latest };
+  }
+  function dayText(iso) {
+    var d = new Date(iso);
+    return isNaN(d) ? '' : shortDay(iso) + ' ' + d.getFullYear();
+  }
+  /** On a card: how many notes the family wrote under it. */
+  function ncountHtml(id) {
+    var n = S.notas.counts[id] || 0;
+    if (!n) return '';
+    return '<span class="rc-ncount">' + A.icon.quote + '<span>' + esc(n === 1 ? T('1 recuerdo de la familia', '1 family memory') : T(n + ' recuerdos de la familia', n + ' family memories')) + '</span></span>';
+  }
+  function refreshCards(id) {
+    Array.prototype.forEach.call(document.querySelectorAll('.rc-card[data-id="' + id + '"] .rc-body'), function (b) {
+      var old = b.querySelector('.rc-ncount'); if (old) old.parentNode.removeChild(old);
+      b.insertAdjacentHTML('beforeend', ncountHtml(id));
+    });
+  }
+  /** The front's "Lo último que contó la familia": the latest few, of memories this page shows now. */
+  function latestInner() {
+    if (personPage() || colNow()) return '';
+    var list = (S.notas.latest || []).filter(function (x) { var m = S.byId[x.memory]; return m && !E.isApart(m, S.on); }).slice(0, 4);
+    if (!list.length) return '';
+    return '<section class="rc-latest" aria-labelledby="rc-lh"><h2 class="rc-lh" id="rc-lh">' + A.icon.quote + '<span>' + esc(T('Lo último que contó la familia', 'What the family told lately')) + '</span></h2><ul>' +
+      list.map(function (x) {
+        var m = S.byId[x.memory];
+        return '<li><a class="rc-open rc-lnote" href="#' + esc(m.id) + '" data-id="' + esc(m.id) + '"><span class="rc-ltext">«' + esc(x.text) + '»</span>' +
+          '<span class="rc-lby">' + esc((x.by || '?') + ' · ' + m.title) + '</span></a></li>';
+      }).join('') + '</ul></section>';
+  }
+  function latestHtml() { return '<div id="rc-latest">' + latestInner() + '</div>'; }
+  function refreshLatest() { var b = document.getElementById('rc-latest'); if (b) b.innerHTML = latestInner(); }
+
+  function loadNotas(id) {
+    var N = S.nt = { id: id, list: null, loading: true };
+    api('GET', BASE + '/notas/' + encodeURIComponent(id)).then(function (d) {
+      if (S.nt !== N) return;
+      N.loading = false; N.list = cleanNotas(d.notas); rerenderNotas();
+    }, function () {
+      if (S.nt !== N) return;
+      N.loading = false; N.err = T('No se pudieron cargar los recuerdos de la familia.', 'The family\'s memories could not be loaded.'); rerenderNotas();
+    });
+  }
+  function notaTime(x, m) {
+    if (typeof x.t !== 'number' || !(x.t >= 0) || m.kind !== 'video' || !localUrl((m.open || {}).clip)) return '';
+    var c = E.clock(Math.floor(x.t));
+    return '<button type="button" class="rc-ntime" data-act="dseek" data-t="' + esc(String(x.t)) + '" aria-label="' + esc(T('Ver desde ' + c, 'Watch from ' + c)) + '">' + A.icon.play + '<span>' + esc(c) + '</span></button>';
+  }
+  function notaHtml(x, m) {
+    var N = S.nt, h;
+    if (N.edit && N.edit.id === x.id) {
+      var D = N.edit;
+      h = '<li class="rc-nota editing"><label class="rc-lbl" for="rc-netext">' + esc(T('Tu recuerdo', 'Your memory')) + '</label>' +
+        '<textarea id="rc-netext" class="fam-input rc-ta" data-n="etext" maxlength="' + NOTA_MAX + '" rows="4">' + esc(D.text) + '</textarea>' +
+        '<p class="fam-note" id="rc-necount">' + esc(T(D.text.length + ' de ' + NOTA_MAX, D.text.length + ' of ' + NOTA_MAX)) + '</p>';
+      if (typeof x.t === 'number') h += '<label class="rc-echk"><input type="checkbox" data-n="ekeep"' + (D.keepT ? ' checked' : '') + '><span>' + esc(T('En el minuto ' + E.clock(Math.floor(x.t)) + ' del video', 'At ' + E.clock(Math.floor(x.t)) + ' in the video')) + '</span></label>';
+      h += '<div class="fam-row"><button type="button" class="fam-btn small" data-act="nsave" data-id="' + esc(x.id) + '"' + (D.busy ? ' disabled' : '') + '>' + esc(T('Guardar', 'Save')) + '</button>' +
+        '<button type="button" class="fam-btn small ghost" data-act="ncancel">' + esc(T('Cancelar', 'Cancel')) + '</button></div>' +
+        (D.err ? '<p class="fam-msg err" role="alert">' + esc(D.err) + '</p>' : '') + '</li>';
+      return h;
+    }
+    h = '<li class="rc-nota' + (x.hidden ? ' hidden-n' : '') + '" data-nota="' + esc(x.id) + '">' +
+      '<p class="rc-nby"><b>' + esc(x.by || '?') + '</b><span> · <time datetime="' + esc(x.at) + '">' + esc(dayText(x.at)) + '</time>' + (x.edited ? esc(T(' · editado', ' · edited')) : '') + '</span>' +
+      (x.hidden ? ' <span class="rc-nhid">' + esc(T('Oculto: solo lo ven los administradores', 'Hidden: only admins see it')) + '</span>' : '') + '</p>' +
+      notaTime(x, m) + '<p class="rc-ntext">' + esc(x.text) + '</p>';
+    if (N.del === x.id) {
+      h += '<div class="rc-nacts" role="group"><span class="rc-nq">' + esc(x.mine ? T('¿Borrar tu recuerdo?', 'Delete your memory?') : T('¿Borrar este recuerdo?', 'Delete this memory?')) + '</span>' +
+        '<button type="button" class="fam-btn small" data-act="ndelyes" data-id="' + esc(x.id) + '"' + (N.busy ? ' disabled' : '') + '>' + esc(T('Sí, borrar', 'Yes, delete')) + '</button>' +
+        '<button type="button" class="fam-btn small ghost" data-act="ndelno">' + esc(T('No', 'No')) + '</button></div>';
+    } else {
+      var b = '';
+      if (x.mine) b += '<button type="button" class="rc-nbtn" data-act="nedit" data-id="' + esc(x.id) + '">' + esc(T('Editar', 'Edit')) + '</button>';
+      if (isAdmin() && !x.mine) b += '<button type="button" class="rc-nbtn" data-act="nhide" data-id="' + esc(x.id) + '"' + (N.busy ? ' disabled' : '') + '>' + esc(x.hidden ? T('Mostrar', 'Show') : T('Ocultar', 'Hide')) + '</button>';
+      if (x.mine || isAdmin()) b += '<button type="button" class="rc-nbtn" data-act="ndel" data-id="' + esc(x.id) + '">' + esc(T('Borrar', 'Delete')) + '</button>';
+      if (b) h += '<div class="rc-nacts">' + b + '</div>';
+    }
+    return h + '</li>';
+  }
+  function notasHtml(m) {
+    var N = S.nt && S.nt.id === m.id ? S.nt : null;
+    var h = '<section class="rc-notas" aria-labelledby="rc-nh"><h3 id="rc-nh">' + A.icon.quote + '<span>' + esc(T('Lo que recuerda la familia', 'What the family remembers')) + '</span></h3>';
+    if (!N || N.loading) return h + '<p class="fam-note">' + esc(T('Cargando…', 'Loading…')) + '</p></section>';
+    if (!N.list) {
+      return h + '<p class="fam-msg err" role="alert">' + esc(N.err || '') + '</p><button type="button" class="fam-btn small ghost" data-act="nretry">' + esc(T('Intentar otra vez', 'Try again')) + '</button></section>';
+    }
+    if (N.list.length) h += '<ol class="rc-nlist">' + N.list.map(function (x) { return notaHtml(x, m); }).join('') + '</ol>';
+    else h += '<p class="rc-hnote">' + esc(T('Nadie ha contado nada todavía. ¿Qué te acuerdas tú? Quién estaba, cómo se llamaba el perro, qué pasó después…', 'Nobody has told anything yet. What do you remember? Who was there, the dog\'s name, what happened next…')) + '</p>';
+    if (N.msg) h += '<p class="fam-msg rc-thanks rc-nmsg" role="status" tabindex="-1">' + A.icon.check + '<span>' + esc(N.msg) + '</span></p>';
+    if (N.err && !N.form) h += '<p class="fam-msg err" role="alert">' + esc(N.err) + '</p>';
+    var F = N.form;
+    if (F) {
+      h += '<div class="rc-nform"><label class="rc-lbl" for="rc-ntext">' + esc(T('Cuenta tu recuerdo', 'Tell your memory')) + '</label>' +
+        '<textarea id="rc-ntext" class="fam-input rc-ta" data-n="text" maxlength="' + NOTA_MAX + '" rows="4" placeholder="' + esc(T('Por ejemplo: ese perro se llamaba Canela. Ese día llovió toda la tarde.', 'For example: that dog was called Canela. It rained all afternoon that day.')) + '">' + esc(F.text) + '</textarea>' +
+        '<p class="fam-note" id="rc-ncount">' + esc(T(F.text.length + ' de ' + NOTA_MAX, F.text.length + ' of ' + NOTA_MAX)) + '</p>';
+      if (typeof F.t === 'number') h += '<label class="rc-echk"><input type="checkbox" data-n="uset"' + (F.useT ? ' checked' : '') + '><span>' + esc(T('En el minuto ' + E.clock(F.t) + ' del video', 'At ' + E.clock(F.t) + ' in the video')) + '</span></label>';
+      h += '<p class="rc-small rc-nwho">' + esc(T('Lo verá toda la familia, con tu nombre.', 'The whole family will see it, with your name.')) + '</p>' +
+        '<div class="fam-row"><button type="button" class="fam-btn small" data-act="nsend"' + (F.busy ? ' disabled' : '') + '>' + esc(T('Publicar', 'Post')) + '</button>' +
+        '<button type="button" class="fam-btn small ghost" data-act="ncancel">' + esc(T('Cancelar', 'Cancel')) + '</button></div>' +
+        (F.err ? '<p class="fam-msg err" role="alert">' + esc(F.err) + '</p>' : '') + '</div>';
+    } else {
+      h += '<button type="button" class="rc-ask rc-nadd" data-act="nadd">' + A.icon.plus + '<span>' + esc(T('Contar un recuerdo', 'Tell a memory')) + '</span></button>' +
+        '<p class="rc-small rc-nwho">' + esc(T('Lo verá toda la familia.', 'The whole family will see it.')) + '</p>';
+    }
+    return h + '</section>';
+  }
+  function rerenderNotas(focusSel) {
+    var m = S.byId[S.open], box = sheet && sheet.querySelector('.rc-notas');
+    if (!m || !box) return;
+    box.outerHTML = notasHtml(m);
+    if (focusSel) { var el = sheet.querySelector(focusSel); if (el) { el.focus(); if (el.setSelectionRange && el.value) try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} } }
+  }
+  /** After a write: the memory's notes as the server has them now, its card's count and the front's latest. */
+  function notasCame(N, m, d) {
+    N.list = cleanNotas(d.notas);
+    if (typeof d.count === 'number') { if (d.count > 0) S.notas.counts[m.id] = d.count; else delete S.notas.counts[m.id]; }
+    if (Array.isArray(d.latest)) takeNotas({ counts: S.notas.counts, latest: d.latest });
+    refreshCards(m.id); refreshLatest();
+  }
+  function notaErr(e) {
+    return e && e.code === 'limit' ? T('Ya contaste muchos recuerdos hoy. ¡Gracias! Puedes seguir mañana.', 'You have told many memories today. Thank you! You can go on tomorrow.')
+      : e && e.code === 'full' ? T('Este recuerdo ya tiene demasiados comentarios.', 'This memory has too many notes already.')
+      : T('No se pudo guardar: ', 'It could not be saved: ') + (e && e.message || '');
+  }
+  function notaWrite(method, url, body, N, m, done, fail) {
+    api(method, url, body).then(function (d) { if (S.nt !== N) return; N.busy = false; notasCame(N, m, d); done(d); }, function (e) {
+      if (S.nt !== N) return;
+      N.busy = false; fail(e);
+    });
+  }
+  /** The sheet's clicks for the notes; true when it was one of them. */
+  function notasClick(a, el, m) {
+    var N = S.nt && S.nt.id === m.id ? S.nt : null;
+    if (a === 'nretry') { loadNotas(m.id); rerenderNotas(); return true; }
+    if (!N || !N.list) return false;
+    var id = el.getAttribute('data-id'), x = id ? N.list.filter(function (y) { return y.id === id; })[0] : null;
+    var url = BASE + '/notas/' + encodeURIComponent(m.id) + (x ? '/' + encodeURIComponent(x.id) : '');
+    if (a === 'nadd') {
+      var at = m.kind === 'video' ? sheetTime() : 0;
+      N.form = { text: '', t: at >= 1 ? Math.floor(at) : null, useT: true }; N.msg = null; N.err = null; N.edit = null; N.del = null;
+      rerenderNotas('#rc-ntext'); return true;
+    }
+    if (a === 'ncancel') { var wasEdit = !!N.edit; N.form = null; N.edit = null; rerenderNotas(wasEdit ? '[data-nota] .rc-nbtn' : '.rc-nadd'); return true; }
+    if (a === 'nsend' && N.form && !N.form.busy) {
+      var F = N.form;
+      if (!F.text.trim()) { F.err = T('Escribe tu recuerdo.', 'Write your memory.'); rerenderNotas('#rc-ntext'); return true; }
+      var body = { text: F.text };
+      if (typeof F.t === 'number' && F.useT) body.t = F.t;
+      F.busy = true; F.err = null; rerenderNotas();
+      notaWrite('POST', url, body, N, m, function () { N.form = null; N.msg = T('Gracias. Ya lo puede leer toda la familia.', 'Thank you. The whole family can read it now.'); rerenderNotas('.rc-nmsg'); },
+        function (e) { F.busy = false; F.err = notaErr(e); rerenderNotas(); });
+      return true;
+    }
+    if (a === 'ndelno') { var was = N.del; N.del = null; rerenderNotas(was ? '[data-nota="' + was + '"] [data-act="ndel"]' : null); return true; }
+    if (!x) return /^n(edit|save|del|delyes|hide)$/.test(a);
+    if (a === 'nedit') { N.edit = { id: x.id, text: x.text, keepT: typeof x.t === 'number' }; N.form = null; N.del = null; N.msg = null; N.err = null; rerenderNotas('#rc-netext'); return true; }
+    if (a === 'nsave' && N.edit && !N.edit.busy) {
+      var D = N.edit;
+      if (!D.text.trim()) { D.err = T('Escribe tu recuerdo, o bórralo.', 'Write your memory, or delete it.'); rerenderNotas('#rc-netext'); return true; }
+      var eb = { text: D.text };
+      if (typeof x.t === 'number' && !D.keepT) eb.t = null;
+      D.busy = true; D.err = null; rerenderNotas();
+      notaWrite('PUT', url, eb, N, m, function () { N.edit = null; N.msg = T('Guardado.', 'Saved.'); rerenderNotas('.rc-nmsg'); },
+        function (e) { D.busy = false; D.err = notaErr(e); rerenderNotas(); });
+      return true;
+    }
+    if (a === 'ndel') { N.del = x.id; N.edit = null; N.msg = null; N.err = null; rerenderNotas('[data-act="ndelno"]'); return true; }
+    if ((a === 'ndelyes' || a === 'nhide') && !N.busy) {
+      N.busy = true; N.err = null; rerenderNotas();
+      var hiding = a === 'nhide';
+      notaWrite(hiding ? 'PUT' : 'DELETE', url, hiding ? { hidden: !x.hidden } : undefined, N, m, function () {
+        N.del = null;
+        N.msg = hiding ? (x.hidden ? T('Se ve otra vez.', 'It shows again.') : T('Oculto: ya no lo ve la familia.', 'Hidden: the family no longer sees it.')) : T('Borrado.', 'Deleted.');
+        rerenderNotas('.rc-nmsg');
+      }, function (e) { N.del = null; N.err = notaErr(e); rerenderNotas(); });
+      return true;
+    }
+    return false;
+  }
+  /** The sheet's typing for the notes; true when it was theirs. */
+  function notasInput(t, n) {
+    var N = S.nt;
+    if (!N) return true;
+    if (n === 'text' && N.form) {
+      N.form.text = t.value;
+      if (N.form.err && t.value.trim()) { N.form.err = null; var fe = sheet.querySelector('.rc-nform .fam-msg.err'); if (fe) fe.parentNode.removeChild(fe); }
+      var c = sheet.querySelector('#rc-ncount'); if (c) c.textContent = T(t.value.length + ' de ' + NOTA_MAX, t.value.length + ' of ' + NOTA_MAX); }
+    if (n === 'uset' && N.form) N.form.useT = !!t.checked;
+    if (n === 'etext' && N.edit) { N.edit.text = t.value; var c2 = sheet.querySelector('#rc-necount'); if (c2) c2.textContent = T(t.value.length + ' de ' + NOTA_MAX, t.value.length + ' of ' + NOTA_MAX); }
+    if (n === 'ekeep' && N.edit) N.edit.keepT = !!t.checked;
+    return true;
   }
 
   // ---------------------------------------------------------------
@@ -3592,6 +3806,7 @@
     S.spById = {};
     S.spots.forEach(function (x) { S.spById[x.id] = x; });
     S.places = lug.places && typeof lug.places === 'object' ? lug.places : null;
+    takeNotas(d.notas);
     S.col = d.colecciones && d.colecciones.temas && typeof d.colecciones.temas === 'object' ? { temas: d.colecciones.temas } : { temas: {} };
   }
   function load() {

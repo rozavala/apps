@@ -46,7 +46,8 @@
     memory: ['Recuerdos más abiertos', 'Most opened memories'],
     play: ['Videos más vistos (Recuerdos)', 'Most played videos (Memories)'],
     persona: ['Personas más vistas (Recuerdos)', 'Most viewed people (Memories)'],
-    suggest: ['Recuerdos con más sugerencias', 'Memories with the most suggestions']
+    suggest: ['Recuerdos con más sugerencias', 'Memories with the most suggestions'],
+    nota: ['Recuerdos donde más contó la familia', 'Memories the family told the most about']
   };
   var C_VISITS = '#3F8A57', C_PEOPLE = '#6a4ce2';   // validated together (dataviz validator, light surface)
 
@@ -119,6 +120,7 @@
     if (s.k === 'play') return T('Video: ', 'Video: ') + what;
     if (s.k === 'persona') return T('Recuerdos de: ', 'Memories of: ') + what;
     if (s.k === 'suggest') return T('Sugerencia en: ', 'Suggestion on: ') + what;
+    if (s.k === 'nota') return T('Contó un recuerdo en: ', 'Told a memory on: ') + what;
     return P(APP[s.a]);
   }
 
@@ -253,7 +255,7 @@
       }).join('') + '</ul></section>';
   }
   function itemsSection(items) {
-    var kinds = ['song', 'album', 'memory', 'play', 'persona', 'suggest', 'person', 'tab'].filter(function(k) { return items && items[k] && items[k].length; });
+    var kinds = ['song', 'album', 'memory', 'play', 'persona', 'suggest', 'nota', 'person', 'tab'].filter(function(k) { return items && items[k] && items[k].length; });
     if (!kinds.length) return '';
     return '<section class="fam-sec act-card" aria-labelledby="act-items-h"><h2 class="fam-h2" id="act-items-h">' + esc(T('Lo más abierto', 'Most opened')) + '</h2><div class="act-items">' +
       kinds.map(function(k) {
