@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>¿Cuánto sabes de la familia? · Familia</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/zs-theme.css">
+  <link rel="stylesheet" href="css/familia.css?v=15">
+  <link rel="stylesheet" href="css/familia-trivia.css?v=1">
+  <meta name="theme-color" content="#2C6B41">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="apple-touch-icon" href="icons/icon.svg">
+</head>
+<!-- The family quiz (zavalaguzman.com/trivia.html, a catalog app of the family
+     site): see vps/family-trivia.js. The server makes the questions from
+     Recuerdos and the tree (js/familia-trivia-engine.js) and keeps the
+     answers; js/familia-trivia.js draws it. Not the household's Trivia
+     Familiar (trivia-familiar.html). Elsewhere it only says where it belongs. -->
+<body class="fam">
+  <main class="fam-wrap ft-wrap" id="ft-root" aria-live="polite">
+    <p class="fam-loading">Cargando…</p>
+  </main>
+  <noscript><p class="fam-loading">Esta página necesita JavaScript. · This page needs JavaScript.</p></noscript>
+
+  <script src="js/auth.js?v=32"></script>
+  <script src="js/family-seen.js?v=1" data-app="trivia"></script>
+  <script src="js/familia-trivia-engine.js?v=1"></script>
+  <script src="js/familia-trivia.js?v=1"></script>
+</body>
+</html>

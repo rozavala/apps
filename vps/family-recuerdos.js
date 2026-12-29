@@ -2495,7 +2495,10 @@ function create(deps) {
     return { status: 200, body: { ok: true, key: info.key, historia: text ? (b.draft ? { text, draft: true } : { text }) : null } };
   }
 
-  return { handle, today, memories, titles, personName, coverAllowed, noteAuthors, circleReport };
+  /** For the quiz (vps/family-trivia.js, full access only): every memory, dicho and linked person, and the map's spots. */
+  function quizData() { const b = build(false); return { memories: b.memories, dichos: b.dichos, persons: b.persons, spots: lugares.get().spots }; }
+
+  return { handle, today, memories, titles, personName, coverAllowed, noteAuthors, circleReport, quizData };
 }
 
 module.exports = { LIMITED_ROUTES, writeWithHistory, create, buildMemories, buildAll, buildDichos, normalizeDichos, normalizeNotas, checkDicho, normalizeLugares, normalizeColecciones, lookupSpots, checkSpot, spotId, cleanBlock, checkTape, checkDate, checkPerson, checkNames, checkHistorias, checkDisplayName, peopleContext, googleLink, titleLead, serveFile, checkVozCut, TZ, LIMITS, CLIP, POSTER, VOZ, DICHO_KINDS, NOTA_ID };

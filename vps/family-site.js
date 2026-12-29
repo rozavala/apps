@@ -78,6 +78,7 @@ const familyRecuerdos = require('./family-recuerdos');
 const familyHub = require('./family-hub');
 const familyCirculos = require('./family-circulos');
 const familyRecetas = require('./family-recetas');
+const familyTrivia = require('./family-trivia');
 
 const ROOT = path.join(__dirname, '..');
 const HOUSEHOLD_DATA = path.join(__dirname, '..', 'data');
@@ -166,6 +167,16 @@ const CATALOG = [
     page: 'recetas.html',
     title: { es: 'Recetas', en: 'Recipes' },
     about: { es: 'Las recetas de la familia: los ingredientes, la preparación, la historia y la foto de la tarjeta escrita a mano.', en: 'The family\'s recipes: the ingredients, the steps, the story and a photo of the handwritten card.' },
+    shared: [],
+    on: false
+  },
+  {
+    // "¿Cuánto sabes de la familia?": a quiz made from Recuerdos and the tree, the answers kept on
+    // the server (vps/family-trivia.js); not for a person limited to some circles (not in LIMITED_APPS)
+    id: 'trivia',
+    page: 'trivia.html',
+    title: { es: '¿Cuánto sabes de la familia?', en: 'How well do you know the family?' },
+    about: { es: 'Preguntas de los recuerdos y del árbol: ¿de qué año es?, ¿dónde fue?, ¿quién lo dijo? Para jugar solo o en la mesa.', en: 'Questions from the memories and the tree: what year?, where?, who said it? Play alone or at the table.' },
     shared: [],
     on: false
   }
@@ -677,7 +688,8 @@ const LIMITED_API = {
   'family/members': null, 'family/tree-search': null, 'family/links': null, 'family/circulos': null,
   'family/tenis': null, 'family/navidad': null, 'family/cancionero': null, 'family/hub': null, 'family/activity': null,
   // an app that is not theirs and answers as if it were off: a 404, like its page (hidden)
-  'family/recetas': { what: 'nothing: not theirs (a 404, like its page)', allow: () => false, hidden: true }
+  'family/recetas': { what: 'nothing: not theirs (a 404, like its page)', allow: () => false, hidden: true },
+  'family/trivia': { what: 'nothing: not theirs (a 404, like its page)', allow: () => false, hidden: true }
 };
 function limitedRule(segs) {
   const key = segs[1] === 'family' ? 'family/' + segs[2] : segs[1];
@@ -791,6 +803,8 @@ function createHandler(opts) {
     onSuggest: (req, me, memoryId) => seen(req, me, 'recuerdos', 'suggest', memoryId),
     onNote: (req, me, memoryId) => seen(req, me, 'recuerdos', 'nota', memoryId)
   });
+  // the quiz: its questions from Recuerdos and the tree, nothing written (see vps/family-trivia.js)
+  const trivia = familyTrivia.create({ dataDir, send, log, now: opts.now, enabled: (id) => config.enabled(id), recuerdos, roster: () => roster(false) });
   // the hub's family photo (see vps/family-hub.js)
   const hubPhoto = familyHub.create({ dataDir, send, log });
   // the family's recipes: the roster for "de quién es" (see vps/family-recetas.js)
@@ -1490,6 +1504,12 @@ function createHandler(opts) {
     if (a === 'family' && b === 'recuerdos') {
       if (!config.enabled('recuerdos')) { if (method !== 'GET' && method !== 'HEAD') req.resume(); return send(res, 404, { error: 'not found' }); }
       return recuerdos.handle(req, res, segs.slice(3), me);
+    }
+
+    // the quiz, there only while the app is on (a limited person never gets here: LIMITED_API, hidden)
+    if (a === 'family' && b === 'trivia') {
+      if (!config.enabled('trivia')) { if (method !== 'GET' && method !== 'HEAD') req.resume(); return send(res, 404, { error: 'not found' }); }
+      return trivia.handle(req, res, segs.slice(3), me);
     }
 
     // the hub's family photo: everyone signed in sees it, admins change it
