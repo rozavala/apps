@@ -21,7 +21,8 @@
        (part of Recuerdos), /api/family/albumes/…, in vps/family-albums.js; the timeline of memories,
        its suggestions and an admin's edits, /api/family/recuerdos/…, in
        vps/family-recuerdos.js; the hub's family photo, /api/family/hub/photo, in
-       vps/family-hub.js). Nothing else of the household server
+       vps/family-hub.js; the family's recipes, /api/family/recetas/…, in
+       vps/family-recetas.js). Nothing else of the household server
        (media, photo reading, diag, calendars, scores, market, /private,
        profiles) exists in this mode.
      - Writes: a person writes only their own bucket (their id), plus the
@@ -76,6 +77,7 @@ const familyActivity = require('./family-activity');
 const familyRecuerdos = require('./family-recuerdos');
 const familyHub = require('./family-hub');
 const familyCirculos = require('./family-circulos');
+const familyRecetas = require('./family-recetas');
 
 const ROOT = path.join(__dirname, '..');
 const HOUSEHOLD_DATA = path.join(__dirname, '..', 'data');
@@ -155,6 +157,15 @@ const CATALOG = [
     page: 'patron-lancha.html',
     title: { es: 'Patrón de lancha', en: 'Boat licence' },
     about: { es: 'Para el examen de patrón deportivo de bahía: aprender, practicar y un examen de prueba. Para la lancha en Panguipulli.', en: 'For Chile\'s recreational boat licence exam: learn, practise and a mock exam. For the boat at Panguipulli.' },
+    shared: [],
+    on: false
+  },
+  {
+    // the family's recipes: typed in, or a photo of the handwritten card to type in later (vps/family-recetas.js)
+    id: 'recetas',
+    page: 'recetas.html',
+    title: { es: 'Recetas', en: 'Recipes' },
+    about: { es: 'Las recetas de la familia: los ingredientes, la preparación, la historia y la foto de la tarjeta escrita a mano.', en: 'The family\'s recipes: the ingredients, the steps, the story and a photo of the handwritten card.' },
     shared: [],
     on: false
   }
@@ -664,11 +675,16 @@ const LIMITED_API = {
   'family/seen': { what: 'the pages\' beacon (Actividad)', allow: (m, s) => s.length === 3 && m === 'POST' },
   'family/preview': { what: 'leaving a preview (salir)', allow: (m, s) => s.length === 4 && s[3] === 'salir' && READ.includes(m) },
   'family/members': null, 'family/tree-search': null, 'family/links': null, 'family/circulos': null,
-  'family/tenis': null, 'family/navidad': null, 'family/cancionero': null, 'family/hub': null, 'family/activity': null
+  'family/tenis': null, 'family/navidad': null, 'family/cancionero': null, 'family/hub': null, 'family/activity': null,
+  // an app that is not theirs and answers as if it were off: a 404, like its page (hidden)
+  'family/recetas': { what: 'nothing: not theirs (a 404, like its page)', allow: () => false, hidden: true }
 };
-function limitedAllowed(method, segs, me) {
+function limitedRule(segs) {
   const key = segs[1] === 'family' ? 'family/' + segs[2] : segs[1];
-  const rule = Object.prototype.hasOwnProperty.call(LIMITED_API, key) ? LIMITED_API[key] : null;
+  return Object.prototype.hasOwnProperty.call(LIMITED_API, key) ? LIMITED_API[key] : null;
+}
+function limitedAllowed(method, segs, me) {
+  const rule = limitedRule(segs);
   return !!rule && rule.allow(method, segs, me);
 }
 function cookieOf(req, name) {
@@ -777,6 +793,8 @@ function createHandler(opts) {
   });
   // the hub's family photo (see vps/family-hub.js)
   const hubPhoto = familyHub.create({ dataDir, send, log });
+  // the family's recipes: the roster for "de quién es" (see vps/family-recetas.js)
+  const recetas = familyRecetas.create({ dataDir, send, readJsonBody, log, now: opts.now, maxPhoto: opts.recetasMaxPhoto, roster: () => roster(false) });
   // Círculos: who sees what (vps/family-circulos.js). openDoor: a newcomer nobody expected gets
   // everything, as before Círculos (only tests of other features ask for it; never main())
   const circles = familyCirculos.store(dataDir, log);
@@ -1257,7 +1275,11 @@ function createHandler(opts) {
     if (me.waiting) { if (!READ.includes(method)) req.resume(); return send(res, 403, { error: 'waiting for an admin to let you in', code: 'waiting' }); }
     if (a === 'family' && b === 'preview') return previewRoute(req, res, segs, me);
     if (me.readOnly && !READ.includes(method)) { req.resume(); return send(res, 403, { error: 'a preview is read-only', code: 'preview' }); }
-    if (me.limited && !limitedAllowed(method, segs, me)) { if (!READ.includes(method)) req.resume(); return send(res, 403, { error: 'not available', code: 'limited' }); }
+    if (me.limited && !limitedAllowed(method, segs, me)) {
+      if (!READ.includes(method)) req.resume();
+      const rule = limitedRule(segs);
+      return rule && rule.hidden ? send(res, 404, { error: 'not found' }) : send(res, 403, { error: 'not available', code: 'limited' });
+    }
 
     if (a === 'ping' && n === 2 && method === 'GET') return send(res, 200, { status: 'ok', time: new Date().toISOString() });
 
@@ -1458,6 +1480,11 @@ function createHandler(opts) {
       // a limited person: the covers of their albums (LIMITED_API lets only covers through); any other is not there
       if (me.limited && !recuerdos.coverAllowed(me, String(d || ''))) return send(res, 404, { error: 'not found' });
       return albums.handle(req, res, segs.slice(3), me);
+    }
+    // the recipes, likewise; never for a limited person (the gate above answered them already)
+    if (a === 'family' && b === 'recetas') {
+      if (!config.enabled('recetas') || me.limited) { if (method !== 'GET' && method !== 'HEAD') req.resume(); return send(res, 404, { error: 'not found' }); }
+      return recetas.handle(req, res, segs.slice(3), me);
     }
     // the timeline of memories and its clips, likewise
     if (a === 'family' && b === 'recuerdos') {

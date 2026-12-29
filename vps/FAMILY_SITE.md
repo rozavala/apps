@@ -91,6 +91,15 @@ What the family gets:
   own item (`p<id>/patron.json`, written only by them), so it follows them
   from phone to computer. On this site its arrow says "Familia" and goes
   back to the hub, and it does not use the household's Repaso.
+- **Recetas** (`recetas.html`, internal id `recetas`, off until an admin
+  turns it on): the family's recipes. Each has its title, whose recipe it
+  is, the ingredients and the steps, optionally its story, portions, time,
+  occasions and people from the roster, and photos of the dish and of the
+  handwritten card. A photographed card alone is enough ("Falta
+  escribirla": anyone types it in later). Search (accents don't matter),
+  tags, a portions control that scales only what reads safely, ingredients
+  to tick off, "Cocinar" (one step at a time, large, the screen kept awake)
+  and printing. Not for people limited to a circle. See "Recetas" below.
 - **An admin panel** on the hub (admins only): the family photo (upload,
   caption, focus, remove), turn catalog apps on or off,
   edit the link cards, and the members: add one (search the tree by name;
@@ -129,7 +138,7 @@ before (port 3333, `../data`, tailnet only).
   `/api/family/people`, `/api/family/config`, `/api/family/links`,
   `/api/family/members`, `/api/family/tree-search`, `/api/family/circulos` and
   `/api/family/preview` (admins; see "Círculos") and, while Tenis is
-  on, `/api/family/tenis/…` (while Navidad is on, `/api/family/navidad/…`; while Cancionero is on, `/api/family/cancionero/…`; while Recuerdos, or the old Álbumes switch, is on, `/api/family/albumes/…`; while Recuerdos is on, `/api/family/recuerdos…`), `/api/family/seen` (the pages' beacon for Actividad) and, for
+  on, `/api/family/tenis/…` (while Navidad is on, `/api/family/navidad/…`; while Cancionero is on, `/api/family/cancionero/…`; while Recuerdos, or the old Álbumes switch, is on, `/api/family/albumes/…`; while Recuerdos is on, `/api/family/recuerdos…`; while Recetas is on, `/api/family/recetas/…`), `/api/family/seen` (the pages' beacon for Actividad) and, for
   Actividad's viewers only, `/api/family/activity…` (a 404 for everyone else). No media, photo reading,
   diag, calendars, scores, market, `/private` or profiles.
 - **Who may write what.**
@@ -261,12 +270,14 @@ before (port 3333, `../data`, tailnet only).
   _recuerdos/history/<tape id>/      the tape file before each edit or approval (the last 30)
   _recuerdos/people.json             display names for people whose tree name is wrong or too long (optional)
   _recuerdos/history/_people/        people.json before each admin's change (the last 30)
+  _recetas/recipes/<id>.json     one recipe each (see "Recetas")
+  _recetas/photos/<32 hex>.<ext> its photos (jpg, png, webp), <32 hex>.json beside each: who sent it, when
   _activity/<YYYY-MM-DD>.jsonl   what was opened that Pacific day, one event a line (see "Actividad"); kept ~400 days
   _household/           the shared tree (family_tree*.json) and files/ (photos, recordings)
   p<id>/                each person's own app data
   .history/             the last 10 copies of each shared item; _tenis/<year>/ and _navidad/<year>/: the last 30;
                         _cancionero/<song id>/: the last 30 versions of each song (and a deleted song's last one);
-                        _albumes/<album id>/: likewise for each album; _circulos/: _circulos.json before each change (the last 30)
+                        _albumes/<album id>/ and _recetas/<recipe id>/: likewise for each album and recipe; _circulos/: _circulos.json before each change (the last 30)
 ```
 
 Back it up like `data/`. It is untracked in the checkout (and ignored by
@@ -1974,6 +1985,78 @@ person's key, `lugar`, `tema`, `dia` = MM-DD, `sitio` = a spot of the map; an ol
 name). An album is found by the search, a person, a place and an
 occasion like any memory.
 
+## Recetas
+
+*Las recetas de la familia: los ingredientes, la preparación, la historia y
+la foto de la tarjeta escrita a mano.*
+
+**What the organizer does (an admin):** Hub → Ajustes → Apps: turn on
+"Recetas". It starts empty (no recipes ship with the app; the page invites
+the first one) and shows under "Más" on the hub. Nothing else to set up.
+
+**Adding one** ("Agregar", on a phone first): the title, "De quién es" (free
+text: whose recipe it is, where it comes from), "Foto de la tarjeta" and
+"Foto del plato" (the camera or the gallery; each photo can be switched
+between card and dish), the ingredients (one per line; a line ending in
+`:` such as `Para la masa:` is a heading) and the steps (one per line; their
+own numbers, `1.` `2)` `Paso 3:`, are dropped). Under "Más detalles
+(opcional)": portions, time, occasions and kinds (postre, asado, navidad,
+once… or one's own), people of the family from the roster, and the story.
+Only the title and either something typed in or one photo are needed. A
+recipe that is only its photo shows "Falta escribirla", the list counts and
+filters them ("¿La escribes tú?"), and "Escribirla ahora" opens the editor
+with the card above the boxes. What is typed is kept on the device until
+it is saved (a phone's camera can reload the page). Photos are made JPEG on
+the device before they go (the card up to 2000 px, a dish 1600 px). Nothing
+is read from the photos (no OCR) and nothing goes to any outside service.
+
+**For everyone:** search by every word of the title, whose, the people,
+tags and the text (accents and case don't matter); tag filters. A recipe:
+the dish's photo and the others large (Back closes them), the portions
+control (− / + on the portions when the recipe says how many, else ×½ ×1
+×2 ×3), ingredients to tick off (kept on the device), "Cocinar", "Imprimir".
+**Scaling** (`js/recetas-engine.js`) changes only an amount at the start of
+a line that reads safely: whole numbers, decimals (`1,5` or `1.5`),
+fractions (`1/2`, `1 1/2`, `½`), ranges (`2-3`, `2 a 3`) and units glued to
+the number (`200g`); the word right after it follows the number
+(`1 taza` → `2 tazas`). Anything else (`Una pizca`, `Ralladura de 2
+limones`, `180°`, `2x3`, a year) stays exactly as typed and is marked `*`
+with a note while scaled. **Cocinar** opens full screen over the recipe
+(Back or ✕ closes it): first the ingredients (scaled, to tick off), then
+one step at a time, large, with A− A+, swipe or the arrow keys; when only
+photos exist it shows them. It asks the browser to keep the screen on
+("La pantalla se queda encendida" when allowed) and lets go on close.
+
+**Who may do what** (server-side, `vps/family-recetas.js`, as Cancionero):
+everyone with full access reads, adds and edits any recipe (the last
+editor and time are kept, the replaced version goes to the history) and
+adds photos. Who added a photo, or an admin, takes it out (its file is
+deleted). Who added a recipe, or an admin, deletes it. Admins see a
+recipe's earlier versions and put one back, and bring back a deleted one
+("Administrar: recetas borradas" on the list). An admin's preview of a
+circle is read-only, and people limited to a circle get a 404 for the
+page, its files and its API, and no card (see "Círculos").
+
+**Data:** one file per recipe, `DATA_DIR/_recetas/recipes/<id>.json`
+(format in the header of `vps/family-recetas.js`), written atomically;
+photos in `DATA_DIR/_recetas/photos/<32 hex>.<jpg|png|webp>` with a
+`<32 hex>.json` beside each (who sent it, when). Everything is re-read and
+checked on every request. Limits: 2000 recipes, title 100 characters,
+ingredients 200 lines, steps 120 lines, story 4000, portions 1–200, 10
+tags, 20 people, 12 photos a recipe, 8 MB a photo, 4 GB of photos in all,
+24 photos waiting for a recipe per person. A photo's first bytes must be
+JPEG, PNG or WebP; it is served only to the signed-in family, with
+`nosniff` and a sandbox CSP. A photo is its sender's (and the admins')
+until a recipe names it; one no recipe or version names is removed after
+a day. Deleting a recipe keeps its photos, so bringing it back keeps them.
+
+**By hand** (on the server; make a copy first): write
+`DATA_DIR/_recetas/recipes/<name>.json` (`<name>`: 1–40 of a–z, 0–9, `_`,
+`-`), e.g. `{ "v": 1, "title": "…", "ingredients": "2 tazas de harina\n…",
+"steps": "…", "tags": ["postre"] }`; missing or bad fields read as empty and
+a recipe with no title is skipped. Only an admin deletes a recipe written by
+hand.
+
 ## Actividad
 
 *Quién entra al sitio, cuánto rato y qué abre. Solo lo ve quien organiza el sitio.*
@@ -2140,6 +2223,7 @@ map, themes, notes and their authors, dicho search, song links.
 | `/api/family/albumes…` (list, albums, today, deleted, writes) | 403 |
 | `POST /api/family/seen` | yes (Actividad) |
 | `/api/family/members`, `tree-search`, `links`, `circulos`, `tenis`, `navidad`, `cancionero`, `hub`, `activity` | 403 |
+| `/api/family/recetas…` (everything), `recetas.html` and its files | 404, as if it did not exist (an admin's preview too) |
 | `POST /api/family/preview` | 403 (admins only); `GET …/preview/salir`: yes |
 
 Árbol is read-only for them: the page shows a notice ("Puedes mirar el
@@ -2189,6 +2273,8 @@ replaced by an almost empty one. Fix it by hand and restart the service.
   `vps/family-songs.js` (Cancionero: songs, recordings, history) with `js/cancionero-engine.js`
   (ChordPro, chord names, transposition, guitar shapes and piano voicings, ABC, shared with the page)
   and `js/cancionero-art.js` (piano keys, the staff, icons; its logo is also on the hub's card);
+  `vps/family-recetas.js` (Recetas: recipes, photos, history) with `js/recetas-engine.js`
+  (ingredient and step lines, safe scaling, search; shared with the page) and `js/recetas.js`;
   `vps/family-albums.js` (the albums: covers, the background fetch, history) with
   `vps/album-cover.js` (the one fetch from Google, its rules), `js/albumes-engine.js`
   (links, dates, order, the hub's "Recuerdos", shared with the pages), `js/albumes-form.js`
@@ -2228,6 +2314,8 @@ replaced by an almost empty one. Fix it by hand and restart the service.
   `tests/e2e/navidad.spec.js` (`NAVIDAD_SHOTS=<folder>` also saves screenshots),
   `tests/unit/cancionero-engine.spec.js`, `tests/unit/family-songs-server.spec.js`,
   `tests/e2e/cancionero.spec.js` (`CANCIONERO_SHOTS=<folder>` also saves screenshots),
+  `tests/unit/recetas-engine.spec.js`, `tests/unit/family-recetas-server.spec.js` (with limited people
+  and an admin's preview), `tests/e2e/recetas.spec.js` (`RECETAS_SHOTS=<folder>` also saves screenshots),
   `tests/unit/albumes-engine.spec.js`, `tests/unit/album-cover.spec.js` (the fetcher against a stub on
   127.0.0.1), `tests/unit/family-albums-server.spec.js` (with the rule above: on with Recuerdos,
   the old switch, the redirect, Actividad), `tests/e2e/recuerdos-albums.spec.js` (albums in

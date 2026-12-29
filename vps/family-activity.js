@@ -10,7 +10,7 @@
      { t, m, a, k, i?, d, c? }
        t  the time (ms since 1970)
        m  the roster id of the person (p + 12 hex digits)
-       a  the app: hub, arbol, tenis, navidad, cancionero, albumes, recuerdos
+       a  the app: hub, arbol, tenis, navidad, cancionero, albumes, recuerdos, patron, recetas
           (albumes: the albums before they moved into Recuerdos, or while
           Recuerdos is off; the dashboard counts them under Recuerdos while
           it is on, see aliased())
@@ -56,7 +56,7 @@ const FLUSH_MS = 3000;
 const GAP_MS = 30 * 60 * 1000;
 const FLOOR_MS = 60 * 1000;
 
-const APPS = ['hub', 'arbol', 'tenis', 'navidad', 'cancionero', 'albumes', 'recuerdos', 'patron'];
+const APPS = ['hub', 'arbol', 'tenis', 'navidad', 'cancionero', 'albumes', 'recuerdos', 'patron', 'recetas'];
 const KINDS = ['page', 'song', 'album', 'person', 'tab', 'memory', 'play', 'persona', 'suggest', 'nota', 'alive', 'end'];
 const ITEM_KINDS = ['song', 'album', 'person', 'tab', 'memory', 'play', 'persona', 'suggest', 'nota'];
 const MARKERS = ['alive', 'end'];
