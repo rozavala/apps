@@ -56,7 +56,7 @@ const FLUSH_MS = 3000;
 const GAP_MS = 30 * 60 * 1000;
 const FLOOR_MS = 60 * 1000;
 
-const APPS = ['hub', 'arbol', 'tenis', 'navidad', 'cancionero', 'albumes', 'recuerdos', 'patron', 'recetas'];
+const APPS = ['hub', 'arbol', 'tenis', 'navidad', 'cancionero', 'albumes', 'recuerdos', 'patron', 'recetas', 'trivia'];
 const KINDS = ['page', 'song', 'album', 'person', 'tab', 'memory', 'play', 'persona', 'suggest', 'nota', 'alive', 'end'];
 const ITEM_KINDS = ['song', 'album', 'person', 'tab', 'memory', 'play', 'persona', 'suggest', 'nota'];
 const MARKERS = ['alive', 'end'];

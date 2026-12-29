@@ -235,4 +235,19 @@ function create(dataDir, opts) {
   return { get, person, search };
 }
 
-module.exports = { create, parseBirthday, indexTree, shortName };
+/**
+ * The whole tree as Árbol stored it, for the quiz's kinship (vps/family-trivia.js): { key, load() }
+ * (key changes when the tree does; load() reads and parses it, and throws while an upload is under
+ * way), or null when there is no tree. Nothing is kept here.
+ * @param {string} dataDir
+ */
+function readRaw(dataDir) {
+  const dir = path.join(dataDir, '_household');
+  const m = readJson(path.join(dir, 'family_tree.json'));
+  if (!m || typeof m !== 'object') return null;
+  if (m.P && typeof m.P === 'object') return { key: 'v1:' + String(m._syncedAt || ''), load: () => m };
+  if (m.v !== 2 || m.empty) return null;
+  return { key: 'v2:' + Number(m.ts), load: () => JSON.parse(treeText(dir, m)) };
+}
+
+module.exports = { create, parseBirthday, indexTree, shortName, readRaw };

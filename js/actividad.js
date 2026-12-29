@@ -31,7 +31,8 @@
   var APP = {
     hub: ['Inicio', 'Home'], arbol: ['Árbol familiar', 'Family tree'], tenis: ['Tenis', 'Tennis'],
     navidad: ['Navidad', 'Christmas'], cancionero: ['Canciones y poemas', 'Songs & poems'], albumes: ['Álbumes', 'Albums'],
-    recuerdos: ['Recuerdos', 'Memories'], patron: ['Patrón de lancha', 'Boat licence'], recetas: ['Recetas', 'Recipes']
+    recuerdos: ['Recuerdos', 'Memories'], patron: ['Patrón de lancha', 'Boat licence'], recetas: ['Recetas', 'Recipes'],
+    trivia: ['¿Cuánto sabes de la familia?', 'Family quiz']
   };
   var DEVICE = { phone: ['Teléfono', 'Phone'], tablet: ['Tableta', 'Tablet'], desktop: ['Computador', 'Computer'] };
   var TAB = {

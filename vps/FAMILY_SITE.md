@@ -100,6 +100,12 @@ What the family gets:
   tags, a portions control that scales only what reads safely, ingredients
   to tick off, "Cocinar" (one step at a time, large, the screen kept awake)
   and printing. Not for people limited to a circle. See "Recetas" below.
+- **¿Cuánto sabes de la familia?** (`trivia.html`, internal id `trivia`,
+  off until an admin turns it on): a quiz made from Recuerdos and the
+  family tree (the year, the place, who was there, who said it, how two
+  people are related), on one phone or "En la mesa" for a TV or an iPad.
+  Not for people limited to a circle. Not the household's Trivia Familiar.
+  See "Trivia" below.
 - **An admin panel** on the hub (admins only): the family photo (upload,
   caption, focus, remove), turn catalog apps on or off,
   edit the link cards, and the members: add one (search the tree by name;
@@ -138,7 +144,7 @@ before (port 3333, `../data`, tailnet only).
   `/api/family/people`, `/api/family/config`, `/api/family/links`,
   `/api/family/members`, `/api/family/tree-search`, `/api/family/circulos` and
   `/api/family/preview` (admins; see "Círculos") and, while Tenis is
-  on, `/api/family/tenis/…` (while Navidad is on, `/api/family/navidad/…`; while Cancionero is on, `/api/family/cancionero/…`; while Recuerdos, or the old Álbumes switch, is on, `/api/family/albumes/…`; while Recuerdos is on, `/api/family/recuerdos…`; while Recetas is on, `/api/family/recetas/…`), `/api/family/seen` (the pages' beacon for Actividad) and, for
+  on, `/api/family/tenis/…` (while Navidad is on, `/api/family/navidad/…`; while Cancionero is on, `/api/family/cancionero/…`; while Recuerdos, or the old Álbumes switch, is on, `/api/family/albumes/…`; while Recuerdos is on, `/api/family/recuerdos…`; while Recetas is on, `/api/family/recetas/…`; while the quiz is on, `GET /api/family/trivia…`), `/api/family/seen` (the pages' beacon for Actividad) and, for
   Actividad's viewers only, `/api/family/activity…` (a 404 for everyone else). No media, photo reading,
   diag, calendars, scores, market, `/private` or profiles.
 - **Who may write what.**
@@ -2073,6 +2079,87 @@ a day. Deleting a recipe keeps its photos, so bringing it back keeps them.
 a recipe with no title is skipped. Only an admin deletes a recipe written by
 hand.
 
+## Trivia (¿Cuánto sabes de la familia?)
+
+`trivia.html` (internal id `trivia`, off until an admin turns it on). A quiz
+made from what the site already holds: Recuerdos' moments (their years,
+places and tagged people), the dichos (who says them) and the family tree
+(who is whose what). `vps/family-trivia.js` reads the data on every request
+and asks `js/familia-trivia-engine.js` (pure, seeded) for the questions; the
+page (`js/familia-trivia.js`, `css/familia-trivia.css`) gets a question's
+options and learns which one is right only when it answers. It writes
+nothing; its files are named `familia-trivia*` because `trivia*.js` are the
+household's Trivia Familiar.
+
+**Kinds** (a person picks which to play; each shows how many it can make now):
+
+- *¿De qué año es?* A moment or an album with an exact year (never "c.",
+  "hacia", a range, a label that hedges or says another year; an album's
+  photo date only when its title says the same year). Only its picture
+  before answering (a camcorder may print the date on the clip), never one
+  whose words say a date is on the screen. The other years at least 3
+  apart (5 for kids).
+- *¿Dónde fue?* A memory whose place is one spot of Recuerdos' map. The
+  other spots are used by other memories, at least 80 km away (300 for
+  kids; 150 from a lake or valley), never an area (lake, river, valley,
+  island…), never a name that contains the right one or a word of its place,
+  title or summary.
+- *¿Quién sale aquí?* A video moment with someone tagged for sure (not
+  "por confirmar", not the one said to be filming). The others are tagged
+  nowhere on that tape, nor on the same day, nor named in any free-text
+  name, title, summary or dicho there. When the moment has a group or an
+  occasion in it ("toda la familia", "los primos", a birthday, a
+  Christmas…), the others are only people who could not be there: born
+  after that year or no longer alive, from the tree (never said, only used
+  to choose).
+- *¿Quién lo dijo?* A dicho checked by an admin (not "revisar"), of one
+  linked speaker for sure, in one voice (no lines of dialogue), whose
+  words do not name them. Its title is never shown (it often says who
+  speaks). The voice plays its stretch of the clip, or its Voces audio.
+- *¿Qué son entre ellos?* Two linked tree people who are near kin by birth
+  (parent, grandparent, child, grandchild, sibling, uncle or aunt, nephew
+  or niece, first cousin, husband or wife), by `js/arbol-kin.js`; no half,
+  adopted or doubly related pairs. The wrong words are of another
+  generation, so they cannot be true as well. Needs Árbol on.
+
+Never asked: living people's birth dates or ages, deaths, illness, anything
+from a moment whose words speak of a clinic, hospital, funeral or the like,
+moments set apart (aparte), guests who are not in the tree. Names are shown
+without the life years people.json's display names may carry. When in
+doubt the question is skipped.
+
+**Playing.** "Jugar": 10 questions on one phone. "En la mesa": big type,
+two to four teams take turns on one screen and it keeps the score. "Para
+niños": three options, the player's close family (their tree person's
+grandparents to grandchildren, uncles, cousins and spouses; else the 20
+most tagged), more pictures. After each answer: the right one, the
+moment's clip, "Ver en Recuerdos", "Ver en el Árbol" (kinship), and
+"Corregir un dato": a note to the admins through Recuerdos' own
+suggestions (`POST /api/family/recuerdos/suggestions`, kind `note`, the
+text starting "Trivia (<kind>):"), reviewed in Recuerdos' queue. The round
+in play is kept in the tab (sessionStorage) so it goes on after a visit to
+Recuerdos; Back leaves it ("Seguir la partida" brings it back). The
+person's own best score per level stays in their browser
+(`zs_familia_trivia_<id>`), never sent: no ranking of family members.
+
+**Routes** (GET only, while the app is on; a 405 for anything else):
+
+- `GET /api/family/trivia?nivel=normal|peques` -> `{ kinds: [{ id, n }],
+  level, recuerdos, arbol }` (the counts kept a minute for the same data,
+  player and level).
+- `GET /api/family/trivia/ronda?tipos=anio,lugar,quien,dicho,parentesco&nivel=…&n=1-30&semilla=1-2147483647`
+  -> `{ seed, level, questions }`, no answer in them; at most 30 rounds a
+  person a minute (429, `code: 'limit'`).
+- `GET /api/family/trivia/respuesta?q=<question id>&r=<option id>` ->
+  `{ correct, right, label, say, memory, links }`. A question's id says how
+  to make it again (kind, level, subject, seed), so nothing is kept between
+  requests; when the data changed and it cannot be made again, a 410
+  (`code: 'gone'`) and the page moves on.
+
+**Círculos.** Not one of `LIMITED_APPS`: a person limited to circles, or an
+admin previewing one, gets a 404 from the page and the API
+(`LIMITED_API` entry `hidden: true`) and sees no card.
+
 ## Actividad
 
 *Quién entra al sitio, cuánto rato y qué abre. Solo lo ve quien organiza el sitio.*
@@ -2286,6 +2373,8 @@ replaced by an almost empty one. Fix it by hand and restart the service.
   `vps/family-tennis.js` (Tenis: its routes, checks and file) with `js/tenis-engine.js` (its maths, shared with the page),
   `vps/family-navidad.js` (Navidad) with `js/navidad-engine.js` (ages, costume progress, lines and cues, shared with the page)
   and `js/navidad-art.js` (the costume pictures, also on the hub's card),
+  `vps/family-trivia.js` (the quiz: questions from Recuerdos and the tree, answers kept on the
+  server) with `js/familia-trivia-engine.js` (pure, seeded) and `js/familia-trivia.js`;
   `vps/family-songs.js` (Cancionero: songs, recordings, history) with `js/cancionero-engine.js`
   (ChordPro, chord names, transposition, guitar shapes and piano voicings, ABC, shared with the page)
   and `js/cancionero-art.js` (piano keys, the staff, icons; its logo is also on the hub's card);
@@ -2332,6 +2421,8 @@ replaced by an almost empty one. Fix it by hand and restart the service.
   `tests/e2e/cancionero.spec.js` (`CANCIONERO_SHOTS=<folder>` also saves screenshots),
   `tests/unit/recetas-engine.spec.js`, `tests/unit/family-recetas-server.spec.js` (with limited people
   and an admin's preview), `tests/e2e/recetas.spec.js` (`RECETAS_SHOTS=<folder>` also saves screenshots),
+  `tests/unit/familia-trivia-engine.spec.js`, `tests/unit/family-trivia-server.spec.js`,
+  `tests/e2e/familia-trivia.spec.js` (the quiz; `TRIVIA_SHOTS=<folder>` also saves screenshots),
   `tests/unit/albumes-engine.spec.js`, `tests/unit/album-cover.spec.js` (the fetcher against a stub on
   127.0.0.1), `tests/unit/family-albums-server.spec.js` (with the rule above: on with Recuerdos,
   the old switch, the redirect, Actividad), `tests/e2e/recuerdos-albums.spec.js` (albums in
