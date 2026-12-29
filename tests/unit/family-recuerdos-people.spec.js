@@ -573,3 +573,43 @@ test.describe('people, suggestions and edits on the family site', () => {
     expect(S.read('_recuerdos/people.json')).toEqual({ v: 1, names: { I1: 'Fernando Ejemplo' } });
   });
 });
+
+// ---------------------------------------------------------------
+// "Su historia" (historias.json)
+// ---------------------------------------------------------------
+test('su historia: an admin writes a draft only admins see, publishes it, takes it away; history kept', async () => {
+  const T = await start();
+  try {
+    await T.json('PUT', '/api/family/config', { as: ADMIN, body: { apps: { recuerdos: true } } });
+    T.put('_recuerdos/videos/c1.json', { v: 1, id: 'c1', title: 'Cinta', segments: [{ id: 's1', start: 0, end: 9, title: 'Asado', people: [{ name: 'Fer', tree: 'I1' }] }] });
+    const H = R + '/historias/I1', of = async (as) => (await T.json('GET', R, { as })).body.historias;
+    expect(await of(ANA)).toEqual({});
+    expect((await T.json('PUT', H, { as: ANA, body: { text: 'x', draft: false } })).status).toBe(404);
+    for (const body of [{ text: 'x' }, { draft: true }, { text: 7, draft: true }, { text: 'x'.repeat(6001), draft: true }]) expect((await T.json('PUT', H, { as: ADMIN, body })).status).toBe(400);
+    expect((await T.json('PUT', R + '/historias/I777', { as: ADMIN, body: { text: 'x', draft: true } })).status).toBe(404);
+    expect((await T.json('PUT', R + '/historias/..%2FI1', { as: ADMIN, body: { text: 'x', draft: true } })).status).toBe(404);
+
+    const text = 'Nació en Pueblo Ejemplo.\n\nLe gustaban [los asados](v-s1).';
+    let r = await T.json('PUT', H, { as: ADMIN, body: { text, draft: true } });
+    expect(r.body).toMatchObject({ key: 't:I1', historia: { text, draft: true } });
+    expect(await of(ANA)).toEqual({});
+    expect(await of(ADMIN)).toEqual({ 't:I1': { text, draft: true } });
+    r = await T.json('PUT', H, { as: ADMIN, body: { text, draft: false } });
+    expect(await of(ANA)).toEqual({ 't:I1': { text } });
+    expect(T.ls('_recuerdos/history/_historias').length).toBe(1);
+    await T.json('PUT', H, { as: ADMIN, body: { text: '  ', draft: false } });
+    expect(await of(ADMIN)).toEqual({});
+    // a file that does not read is never written over
+    T.put('_recuerdos/historias.json', '{ broken');
+    expect(await of(ADMIN)).toEqual({});
+    expect((await T.json('PUT', H, { as: ADMIN, body: { text, draft: false } })).status).toBe(500);
+    expect(fs.readFileSync(path.join(T.dataDir, '_recuerdos/historias.json'), 'utf8')).toBe('{ broken');
+  } finally { await T.close(); }
+});
+
+test('historias.json by hand: only a clear "draft": false is published; bad entries are left out', () => {
+  const r = RC.checkHistorias({ v: 1, historias: { I1: { text: 'a', draft: false }, I2: { text: 'b' }, I3: { text: 'c', draft: 'no' }, X4: { text: 'd', draft: false }, I5: { text: '', draft: false }, I6: 'e' } });
+  expect([...r.historias].map(([k, h]) => k + ':' + h.draft)).toEqual(['I1:false', 'I2:true', 'I3:true']);
+  expect(r.problems.length).toBe(3);
+  expect(RC.checkHistorias({ v: 2, historias: {} }).problems.length).toBe(1);
+});

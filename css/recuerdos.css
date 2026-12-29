@@ -775,3 +775,12 @@ a.rc-sug-mem:focus-visible { outline: 3px solid var(--fam-clay); outline-offset:
 .rc-circl li > span { display: grid; min-width: 0; }
 .rc-circl small { color: var(--rc-muted, #5E5A50); overflow-wrap: anywhere; }
 .rc-circl .fam-btn { flex: none; }
+
+/* "Su historia": a person's life, on their page */
+.rc-historia { margin: 0 0 20px; padding: 16px 18px; border-radius: 16px; background: #FFFCF5; border: 1px solid #EBD5C2; }
+.rc-htext { max-width: 65ch; font-size: 1.08rem; line-height: 1.65; color: #3A2E28; overflow-wrap: anywhere; }
+.rc-htext p { margin: 0 0 .9em; }
+.rc-htext p:last-child { margin-bottom: 0; }
+.rc-hlink { color: var(--rc-red); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.rc-hform textarea { width: 100%; min-height: 260px; font-size: 1rem; line-height: 1.5; resize: vertical; }
+.rc-hdraft { margin: 0 0 10px; }

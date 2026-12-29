@@ -258,6 +258,20 @@ test.describe('Círculos', () => {
     for (const u of ['/moments/cinta-uno-01', '/dichos/d-visible', '/lugares/spots', '/names/I1']) expect(await st(u === '/moments/cinta-uno-01' ? 'GET' : 'PUT', R + u, 'limA', { body: {} }), u).toBe(404);
   });
 
+  test('su historia: only of the people of their circles, never a draft, no trace of a memory they do not see', async () => {
+    const H = R + '/historias/', put = (id, text, draft) => ok('PUT', H + id, 'admin', { text, draft });
+    await put('I1', 'Le gustaba [la playa](v-cinta-uno-01) y [otra cosa](v-cinta-uno-02).', false);
+    await put('I3', 'Historia de otra rama.', false);
+    const of = async (as) => (await ok('GET', R, as)).historias;
+    expect(await of('limA')).toEqual({ 't:I1': { text: 'Le gustaba [la playa](v-cinta-uno-01) y otra cosa.' } });
+    expect(await of('limNone')).toEqual({});
+    expect(Object.keys(await of('full')).sort()).toEqual(['t:I1', 't:I3']);
+    expect((await json('PUT', H + 'I1', 'limA', { body: { text: 'x', draft: false } })).status).toBe(404);
+    await put('I1', 'Un borrador.', true);
+    for (const as of ['limA', 'preview', 'full']) expect(JSON.stringify(await of(as)), as).not.toContain('borrador');
+    await put('I1', '', false); await put('I3', '', false);
+  });
+
   test('albums: only a circle\'s own, and their covers; the albums\' own routes are closed', async () => {
     const st = async (method, url, as) => (await json(method, url, as)).status;
     expect(await st('GET', '/api/family/albumes/covers/' + COVER1, 'limA')).toBe(200);

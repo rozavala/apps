@@ -157,7 +157,8 @@
     vrevView: false, vrev: null,
     // "Lo que recuerda la familia": how many notes each memory has and the latest (the list gives
     // them), and the open sheet's notes: { id, list, loading, err, msg, form, edit, del, busy }
-    notas: { counts: {}, latest: [] }, nt: null
+    notas: { counts: {}, latest: [] }, nt: null,
+    historias: {}, hist: null   // "Su historia" by person key; the one an admin is writing
   };
 
   // ---------------------------------------------------------------
@@ -542,6 +543,56 @@
           '<span class="rc-when">' + esc(dateText(m.date)) + '</span></article></li>';
       }).join('') + '</ul></section>';
   }
+  // "Su historia": their life in a few paragraphs, written by an admin. [words](v-<moment>) is a
+  // link to that memory (just the words when this person does not see it).
+  function historiaText(text) {
+    return String(text).split(/\n\s*\n/).map(function (par) {
+      var out = '', last = 0, re = /\[([^\[\]\n]{1,300})\]\(([avr]-[A-Za-z0-9_-]{1,80})\)/g, m;
+      while ((m = re.exec(par))) {
+        out += esc(par.slice(last, m.index));
+        out += S.byId[m[2]] ? '<a class="rc-open rc-hlink" href="#' + esc(m[2]) + '" data-id="' + esc(m[2]) + '">' + esc(m[1]) + '</a>' : esc(m[1]);
+        last = m.index + m[0].length;
+      }
+      return '<p>' + (out + esc(par.slice(last))).replace(/\n/g, '<br>') + '</p>';
+    }).join('');
+  }
+  function personHistoria() {
+    var key = S.f.person, p = S.persons[key];
+    if (!p) return '';
+    var h = S.historias[key], X = isAdmin() && S.hist && S.hist.key === key ? S.hist : null;
+    if (!h && !isAdmin()) return '';
+    var o = '<section class="rc-historia" aria-labelledby="rc-hih"><h2 class="rc-dsh" id="rc-hih">' + A.icon.quote + '<span>' + esc(T('Su historia', 'Their story')) + '</span></h2>';
+    if (X) {
+      return o + '<form class="rc-hform" data-act="hsave" novalidate><label class="rc-lbl" for="rc-htext">' + esc(T('Texto', 'Text')) + '</label>' +
+        '<textarea id="rc-htext" class="fam-input" rows="14" maxlength="6000">' + esc(X.value) + '</textarea>' +
+        '<p class="rc-small">' + esc(T('Una línea en blanco separa los párrafos. Para enlazar un video: [las palabras](v-cinta-05-04); el código está al final del enlace del video.', 'An empty line starts a new paragraph. To link a video: [the words](v-cinta-05-04); the code is at the end of the video\'s link.')) + '</p>' +
+        (X.err ? '<p class="fam-msg err" role="alert">' + esc(X.err) + '</p>' : '') +
+        '<div class="fam-row rc-rrow"><button type="submit" class="fam-btn small" data-draft="0"' + (X.busy ? ' disabled' : '') + '>' + esc(X.busy ? T('Guardando…', 'Saving…') : T('Publicar', 'Publish')) + '</button>' +
+        '<button type="submit" class="fam-btn small ghost" data-draft="1"' + (X.busy ? ' disabled' : '') + '>' + esc(T('Guardar como borrador', 'Save as a draft')) + '</button>' +
+        '<button type="button" class="fam-btn small ghost" data-act="hcancel">' + esc(T('Cancelar', 'Cancel')) + '</button></div></form></section>';
+    }
+    if (h) o += (h.draft ? '<p class="fam-msg rc-hdraft">' + esc(T('Borrador: solo lo ven los administradores.', 'Draft: only admins see it.')) + '</p>' : '') + '<div class="rc-htext">' + historiaText(h.text) + '</div>';
+    if (isAdmin()) {
+      o += '<p class="rc-add">' + (h && h.draft ? '<button type="button" class="fam-btn small" data-act="hpublish">' + esc(T('Publicar', 'Publish')) + '</button> ' : '') +
+        '<button type="button" class="rc-plain rc-rename rc-hedit" data-act="hedit">' + A.icon.edit + '<span>' + esc(h ? T('Editar su historia', 'Edit their story') : T('Escribir su historia', 'Write their story')) + '</span></button></p>';
+    }
+    return o + '</section>';
+  }
+  function saveHistoria(value, draft) {
+    var key = S.f.person, X = S.hist;
+    if (X && X.busy) return;
+    if (!X) X = S.hist = { key: key, value: value, busy: 0, err: null };
+    X.value = value; X.busy = 1; X.err = null; renderAll();
+    api('PUT', BASE + '/historias/' + encodeURIComponent(key.slice(2)), { text: value, draft: !!draft }).then(function (d) {
+      if (d.historia) S.historias[key] = d.historia; else delete S.historias[key];
+      if (S.hist === X) S.hist = null;
+      renderAll();
+      var b = root.querySelector('.rc-hedit'); if (b) b.focus();
+    }, function (e) {
+      X.busy = 0; X.err = T('No se pudo guardar: ', 'It could not be saved: ') + (e && e.message || ''); renderAll();
+      var i = document.getElementById('rc-htext'); if (i) i.focus();
+    });
+  }
   // an admin's display name for this person (for a tree name that is wrong or too long)
   function renameHtml(key, p) {
     if (!isAdmin()) return '';
@@ -585,7 +636,7 @@
     if (S.view === 'colecciones') return top() + coleccionesPage();
     if (S.view === 'voces') return top() + vocesPage();
     var col = colNow();
-    var h = top() + (personPage() ? personHero() + personCumples() + personVoz() + personDichos() : col ? colHero(col) : intro());
+    var h = top() + (personPage() ? personHero() + personHistoria() + personCumples() + personVoz() + personDichos() : col ? colHero(col) : intro());
     if (!S.list.length) {
       return h + '<section class="fam-sec"><h2 class="fam-h2">' + esc(T('Todavía no hay recuerdos', 'No memories yet')) + '</h2><p class="fam-empty">' +
         esc(T('Aquí van a aparecer los videos de la familia (cuando estén cargados), los álbumes de fotos que agreguen (arriba: «Agregar un álbum») y las grabaciones con fecha de Canciones y poemas.', 'The family\'s videos (once they are loaded), the photo albums you add (above: "Add an album") and the dated recordings of Songs & poems will show here.')) + '</p></section>' + albumAdmin();
@@ -658,7 +709,7 @@
   /** Go to a person's page (or back to everyone, key ''): the other filters cleared, a new step in history. */
   function goPerson(key, replace) {
     S.f = { q: '', kind: '', person: key || '', place: '', tag: '', day: '', spot: '' };
-    S.rename = null;
+    S.rename = null; S.hist = null;
     S.view = 'list';
     S.df = { kind: '', who: '' };
     stopDichos();
@@ -3707,6 +3758,14 @@
       var ri = document.getElementById('rc-rname'); if (ri) { ri.focus(); ri.select(); }
       return;
     }
+    if (a === 'hedit') {
+      S.hist = { key: S.f.person, value: (S.historias[S.f.person] || {}).text || '', busy: 0, err: null };
+      renderAll();
+      var hi = document.getElementById('rc-htext'); if (hi) hi.focus();
+      return;
+    }
+    if (a === 'hcancel') { S.hist = null; renderAll(); var hb = root.querySelector('.rc-hedit'); if (hb) hb.focus(); return; }
+    if (a === 'hpublish') { var hh = S.historias[S.f.person]; if (hh) saveHistoria(hh.text, false); return; }
     if (a === 'rcancel') { S.rename = null; renderAll(); var rb = root.querySelector('.rc-rename'); if (rb) rb.focus(); return; }
     if (a === 'rclear') return saveName('');
     if (a === 'queue') { if (!plain) return; ev.preventDefault(); goQueue(); return; }
@@ -3793,6 +3852,12 @@
   root.addEventListener('submit', function (ev) {
     var f = ev.target;
     if (f && (f.getAttribute('data-act') === 'massign' || f.getAttribute('data-act') === 'mnewform')) { ev.preventDefault(); unplacedSubmit(f); return; }
+    if (f && f.getAttribute('data-act') === 'hsave') {
+      ev.preventDefault();
+      var ht = document.getElementById('rc-htext');
+      saveHistoria(ht ? ht.value : '', !ev.submitter || ev.submitter.getAttribute('data-draft') !== '0');
+      return;
+    }
     if (!f || f.getAttribute('data-act') !== 'rsave') return;
     ev.preventDefault();
     var i = document.getElementById('rc-rname');
@@ -3844,6 +3909,7 @@
     S.list.forEach(function (m) { S.byId[m.id] = m; });
     S.persons = d.persons && typeof d.persons === 'object' ? d.persons : {};
     S.sources = d.sources || {};
+    S.historias = d.historias && typeof d.historias === 'object' ? d.historias : {};
     S.aparte = (Array.isArray(d.aparte) ? d.aparte : []).filter(function (g) { return g && E.isGroup(g.id) && typeof g.n === 'number' && g.n > 0; })
       .map(function (g) { var c = E.APARTE[g.id]; return { id: g.id, es: c.es, en: c.en, n: Math.floor(g.n) }; });
     if (typeof d.suggestions === 'number') S.nsug = d.suggestions;

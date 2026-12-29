@@ -242,6 +242,7 @@ const LIMITS = {
   dichos: 500, dichoTitle: 80, dichoText: 1500, dichoNote: 300, dichoWho: 20, dichoSpan: 1800,
   spots: 1000, places: 2000, spotName: 60, placeText: 100, placeSpots: 20,
   temas: 500, temaName: 40,
+  historia: 6000, historias: 1000,
   notaText: 1000, notasPer: 200, notasPerDay: 30, notasLatest: 20, notaLead: 160
 };
 const TYPES = { mp4: 'video/mp4', jpg: 'image/jpeg', m4a: 'audio/mp4' };
@@ -904,6 +905,57 @@ function namesStore(dataDir, say) {
   return { get, set, file, histDir };
 }
 
+// ---------------------------------------------------------------
+// "Su historia": DATA_DIR/_recuerdos/historias.json, a person's life in a few paragraphs
+// { v: 1, historias: { "I6" | "p…": { text, draft, by, at } } }   (draft: only admins see it)
+// text: paragraphs apart by an empty line; [words](v-<segment>) links the words to a memory
+// ---------------------------------------------------------------
+const HIST_LINK = /\[([^\[\]\n]{1,300})\]\(([avr]-[A-Za-z0-9_-]{1,80})\)/g;
+/** historias.json, checked: { historias: Map(id -> { text, draft, by, at }), problems: [text] }. */
+function checkHistorias(d) {
+  const historias = new Map(), problems = [];
+  if (!isPlainObject(d)) return { historias, problems: ['not a JSON object'] };
+  if (d.v !== undefined && d.v !== 1) return { historias, problems: ['format v' + d.v + ' is not read (v 1 is)'] };
+  if (!isPlainObject(d.historias)) return { historias, problems: ['no historias object'] };
+  for (const [k, h] of Object.entries(d.historias)) {
+    if (!TREE_REF.test(k) && !MEMBER_ID.test(k)) { problems.push('"' + cleanText(k, 20) + '" is not a tree id or a roster id; ignored'); continue; }
+    const t = isPlainObject(h) && str(h.text) && h.text.length <= LIMITS.historia ? cleanBlock(h.text, LIMITS.historia) : '';
+    if (!t) { problems.push(k + ': the text is empty, not text or longer than ' + LIMITS.historia + ' characters; ignored'); continue; }
+    if (historias.size >= LIMITS.historias) { problems.push('more than ' + LIMITS.historias + '; the rest ignored'); break; }
+    // only a clear "draft": false is published: anything else stays with the admins
+    historias.set(k, { text: t, draft: h.draft !== false, by: str(h.by) && MEMBER_ID.test(h.by) ? h.by : null, at: str(h.at) ? cleanText(h.at, 40) : null });
+  }
+  return { historias, problems };
+}
+function historiasStore(dataDir, say) {
+  const file = path.join(dataDir, '_recuerdos', 'historias.json');
+  const histDir = path.join(dataDir, '_recuerdos', 'history', '_historias');
+  let cache = null;   // { mtimeMs, size, historias }
+  function get() {
+    let st;
+    try { st = fs.statSync(file); } catch { cache = null; return new Map(); }
+    if (!cache || cache.mtimeMs !== st.mtimeMs || cache.size !== st.size) {
+      const d = readJson(file);
+      const r = d === null ? { historias: new Map(), problems: ['not readable JSON'] } : checkHistorias(d);
+      for (const p of r.problems) say('historias.json: ' + p);
+      cache = { mtimeMs: st.mtimeMs, size: st.size, historias: r.historias };
+    }
+    return cache.historias;
+  }
+  /** Set (h) or remove (null) one person's; `drop`: the same person's other keys. Throws when it cannot be written. */
+  function set(id, h, drop) {
+    const d = readJson(file);
+    if (d === null && fs.existsSync(file)) throw new Error('historias.json does not read');   // never written over
+    const cur = isPlainObject(d) && isPlainObject(d.historias) ? d.historias : {};
+    const out = {};
+    for (const [k, v] of Object.entries(cur)) if (k !== id && !(drop || []).includes(k)) out[k] = v;
+    if (h) out[id] = h;
+    writeWithHistory(file, histDir, Object.assign({}, isPlainObject(d) ? d : {}, { v: 1, historias: out }));
+    cache = null;
+  }
+  return { get, set };
+}
+
 /** dichos.json: get() the checked dichos (read again when the file changes), raw(), write(data). */
 function dichosStore(dataDir, say) {
   const file = path.join(dataDir, '_recuerdos', 'dichos.json');
@@ -1312,7 +1364,7 @@ const LIMITED_ROUTES = {
   dicho: { methods: ['GET'], n: [1], what: 'search by what is said, in their moments only' },
   notas: { methods: ['GET', 'POST', 'PUT', 'DELETE'], n: [2, 3], what: 'the notes of a memory they see; their own to write' },
   suggestions: { methods: ['POST'], n: [1], what: '"¿Sabes quién es?" / "Corregir un dato" on a memory they see' },
-  moments: null, dichos: null, lugares: null, names: null   // an admin's editors
+  moments: null, dichos: null, lugares: null, names: null, historias: null   // an admin's editors
 };
 
 // ---------------------------------------------------------------
@@ -1336,6 +1388,7 @@ function create(deps) {
   const suggestions = suggestionStore(dataDir);
   const notas = notasStore(dataDir, tapes.say);
   const names = namesStore(dataDir, tapes.say);
+  const historias = historiasStore(dataDir, tapes.say);
   const dichos = dichosStore(dataDir, tapes.say);
   const lugares = lugaresStore(dataDir, tapes.say);
   const colecciones = coleccionesStore(dataDir, tapes.say);
@@ -1446,6 +1499,24 @@ function create(deps) {
   function vozSeen(me, name) {
     const d = dichos.get().find(x => x.id + '.m4a' === name);
     return !!d && visibleIds(me.scope, true).has('v-' + d.seg);
+  }
+  /**
+   * "Su historia" of the people in a build, by their key (t:I6): the published ones, and the
+   * drafts for an admin. A limited person: only of the people of their circles, and a link to a
+   * memory they do not see is just its words.
+   */
+  function historiasFor(me, b) {
+    const all = historias.get(), out = {};
+    if (!all.size) return out;
+    const ids = me.scope ? new Set(b.memories.map(m => m.id)) : null;
+    for (const [k, p] of Object.entries(b.persons)) {
+      const h = (p.tree && all.get(p.tree)) || (p.member && all.get(p.member)) || null;
+      if (!h || (h.draft && !me.isAdmin)) continue;
+      if (me.scope && !(p.tree && (me.scope.circles || []).some(c => c.people.has(p.tree)))) continue;
+      const text = ids ? h.text.replace(HIST_LINK, (all0, words, id) => ids.has(id) ? all0 : words) : h.text;
+      out[k] = h.draft ? { text, draft: true } : { text };
+    }
+    return out;
   }
   /** The themes' touches (colecciones.json); for a limited person (list: their memories) only their themes, a cover only of theirs. */
   function colTemas(list) {
@@ -2038,7 +2109,7 @@ function create(deps) {
       if (!rule || !rule.methods.includes(method) || !rule.n.includes(n)) { if (!reads) req.resume(); return send(res, 404, { error: 'not found' }); }
     }
     // only these read a body (and only when the person may): anything else's is drained here
-    const writes = (n === 1 && a === 'suggestions' && method === 'POST') || (n === 2 && (a === 'moments' || a === 'names') && method === 'PUT' && me.isAdmin) ||
+    const writes = (n === 1 && a === 'suggestions' && method === 'POST') || (n === 2 && (a === 'moments' || a === 'names' || a === 'historias') && method === 'PUT' && me.isAdmin) ||
       (a === 'dichos' && me.isAdmin && ((n === 1 && method === 'POST') || (n === 2 && method === 'PUT'))) ||
       (a === 'lugares' && me.isAdmin && ((n === 2 && name === 'spots' && method === 'POST') || (n === 3 && name === 'spots' && method === 'PUT') || (n === 2 && name === 'places' && method === 'PUT'))) ||
       (a === 'notas' && ((n === 2 && method === 'POST') || (n === 3 && method === 'PUT')));
@@ -2056,6 +2127,7 @@ function create(deps) {
       };
       // tapes searchable by what is said
       out.sources.dicho = transcripts.count(lim ? [...new Set(b.memories.filter(m => m.kind === 'video').map(m => m.open.tape))] : tapes.all().map(t => t.id));
+      out.historias = historiasFor(me, b);   // "Su historia", on a person's page
       out.notas = notasSummary(b.memories);   // "Lo que recuerda la familia": how many a memory, and the latest
       if (me.isAdmin) out.suggestions = suggestions.open().length;
       if (lim) out.memories = out.memories.map(limitedMemory);
@@ -2218,6 +2290,15 @@ function create(deps) {
         if (r.error) return send(res, r.error, { error: 'bad request' });
         out = savePlace(r.body, me);
       } else return send(res, 404, { error: 'not found' });
+      return send(res, out.status, out.body);
+    }
+    // a person's "Su historia" (historias.json): an admin writes it, publishes it or takes it away
+    if (a === 'historias' && n === 2) {
+      if (!me.isAdmin) return send(res, 404, { error: 'not found' });
+      if (method !== 'PUT') return send(res, 405, { error: 'method not allowed' });
+      const r = await body(req);
+      if (r.error) return send(res, r.error, { error: 'bad request' });
+      const out = saveHistoria(name, r.body, me);
       return send(res, out.status, out.body);
     }
     // an admin's display name for a person (people.json)
@@ -2396,7 +2477,25 @@ function create(deps) {
     return { status: 200, body: { ok: true, key: now2.key, name: now2.name, named: now2.named || null, nick: !!now2.nick } };
   }
 
+  function saveHistoria(id, b, me) {
+    id = String(id || '');
+    if (!TREE_REF.test(id) && !MEMBER_ID.test(id)) return { status: 404, body: { error: 'not found' } };
+    const ctx = context();
+    const info = TREE_REF.test(id) ? ctx.ofTree(id) : ctx.byId.has(id) ? ctx.ofMember(id) : null;
+    if (!info) return { status: 404, body: { error: 'no such person' } };
+    if (!isPlainObject(b) || !str(b.text) || typeof b.draft !== 'boolean') return { status: 400, body: { error: 'send { text, draft }' } };
+    if (b.text.length > LIMITS.historia) return { status: 400, body: { error: 'at most ' + LIMITS.historia + ' characters', code: 'long' } };
+    const text = cleanBlock(b.text, LIMITS.historia);
+    const at = info.tree || id;   // one a person: under their tree id when they have one
+    try { historias.set(at, text ? { text, draft: b.draft, by: me.id, at: now().toISOString() } : null, [info.member, id].filter(k => k && k !== at)); } catch (e) {
+      log('[family] recuerdos: historias.json could not be written: ' + (e && (e.code || e.message)));
+      return { status: 500, body: { error: 'the file could not be written' } };
+    }
+    log('[family] recuerdos: historia of ' + at + (!text ? ' removed' : b.draft ? ' saved as a draft' : ' published') + ' by ' + me.id);
+    return { status: 200, body: { ok: true, key: info.key, historia: text ? (b.draft ? { text, draft: true } : { text }) : null } };
+  }
+
   return { handle, today, memories, titles, personName, coverAllowed, noteAuthors, circleReport };
 }
 
-module.exports = { LIMITED_ROUTES, writeWithHistory, create, buildMemories, buildAll, buildDichos, normalizeDichos, normalizeNotas, checkDicho, normalizeLugares, normalizeColecciones, lookupSpots, checkSpot, spotId, cleanBlock, checkTape, checkDate, checkPerson, checkNames, checkDisplayName, peopleContext, googleLink, titleLead, serveFile, checkVozCut, TZ, LIMITS, CLIP, POSTER, VOZ, DICHO_KINDS, NOTA_ID };
+module.exports = { LIMITED_ROUTES, writeWithHistory, create, buildMemories, buildAll, buildDichos, normalizeDichos, normalizeNotas, checkDicho, normalizeLugares, normalizeColecciones, lookupSpots, checkSpot, spotId, cleanBlock, checkTape, checkDate, checkPerson, checkNames, checkHistorias, checkDisplayName, peopleContext, googleLink, titleLead, serveFile, checkVozCut, TZ, LIMITS, CLIP, POSTER, VOZ, DICHO_KINDS, NOTA_ID };
