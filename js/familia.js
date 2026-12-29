@@ -249,6 +249,15 @@
         '<path d="M40 21l15 5-15 5z" fill="#B4532A"/>' +
         '<path d="M14 74c6-3 11-3 17 0" stroke="#fff" stroke-width="2" stroke-linecap="round" fill="none" opacity=".8"/></svg>';
     },
+    // Recetas: a pot on the stove with a recipe card (as on its own page)
+    pot: function(px) {
+      return '<svg width="' + px + '" height="' + px + '" viewBox="0 0 84 84" aria-hidden="true" focusable="false">' +
+        '<rect x="44" y="10" width="30" height="38" rx="3" transform="rotate(8 59 29)" fill="#FFFCF5" stroke="#B5462F" stroke-width="2.6"/>' +
+        '<path d="M50 22l18 2.5M49.2 28l18 2.5M48.4 34l12 1.7" stroke="#C99A6B" stroke-width="2.2" stroke-linecap="round" transform="rotate(8 59 29)"/>' +
+        '<path d="M22 24c0-4 4-4 4-8M32 24c0-4 4-4 4-8" stroke="#C99A6B" stroke-width="2.6" stroke-linecap="round" fill="none"/>' +
+        '<path d="M8 38h48v8a18 18 0 0 1-18 18h-12A18 18 0 0 1 8 46z" fill="#B5462F"/><path d="M4 38h56" stroke="#7E2A1B" stroke-width="4" stroke-linecap="round"/>' +
+        '<path d="M6 72h56M22 64l-4 8M42 64l4 8" stroke="#5B4A3A" stroke-width="3" stroke-linecap="round"/></svg>';
+    },
     camera: '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l2-3h6l2 3h3v11H4z" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" fill="none"/><circle cx="12" cy="13" r="3.4" stroke="currentColor" stroke-width="2.2" fill="none"/></svg>',
     chart: '<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20V10M10 20V5M16 20v-7M21 20H3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg>',
     go: '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
@@ -261,7 +270,7 @@
     cancionero: function(px) { return window.CancioneroArt ? window.CancioneroArt.logo(px) : ART.sign(px); },
     albumes: function(px) { return window.AlbumesArt ? window.AlbumesArt.logo(px) : ART.sign(px); },
     recuerdos: function(px) { return window.RecuerdosArt ? window.RecuerdosArt.logo(px) : ART.sign(px); },
-    patron: ART.boat
+    patron: ART.boat, recetas: ART.pot
   };
   function linkArt(url, px) { return /^https:\/\/casas\./i.test(url) ? ART.house(px || 64) : ART.sign(px || 64); }
 
