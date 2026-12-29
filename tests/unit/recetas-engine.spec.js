@@ -106,6 +106,25 @@ test.describe('Recetas engine', () => {
     expect(E.formatQty(2.5, {}, 'g')).toBe('2,5');
   });
 
+  test('three digits after a point: thousands in grams (as Chile writes them), never a decimal; unclear ones untouched', () => {
+    const x = (l, k) => E.scaleLine(l, k).text;
+    expect(x('1.500 g de harina', 2)).toBe('3.000 g de harina');
+    expect(x('1.500 g de harina', 0.5)).toBe('750 g de harina');
+    expect(x('1.000-1.500 cc de leche', 2)).toBe('2.000-3.000 cc de leche');
+    expect(x('0,250 kg de queso', 0.5)).toBe('0,125 kg de queso');
+    expect(x('1,500 kg de carne', 2)).toBe('3 kg de carne');
+    for (const l of ['1.500 kg de carne', '1,500 g de azúcar', '1.500 tazas']) expect(E.scaleLine(l, 2)).toEqual({ text: l, scaled: false });
+  });
+
+  test('a step keeps an amount it starts with: only its own number goes', () => {
+    const t = (l) => E.stepItems(l)[0].text;
+    expect(t('1.5 litros de agua a hervir')).toBe('1.5 litros de agua a hervir');
+    expect(t('2 - 3 minutos de reposo')).toBe('2 - 3 minutos de reposo');
+    expect(t('1. 2 huevos se baten')).toBe('2 huevos se baten');
+    expect(t('2 - Mezclar')).toBe('Mezclar');
+    expect(t('1.Batir')).toBe('Batir');
+  });
+
   test('factor between portions', () => {
     expect(E.factor(4, 8)).toBe(2);
     expect(E.factor(6, 3)).toBe(0.5);

@@ -420,7 +420,7 @@ function create(deps) {
     const t = now().getTime();
     if (!force && t - lastSweep < SWEEP_MS) return;
     lastSweep = t;
-    const keep = usedIds();
+    const keep = new Set(usedIds());   // a copy: canSee() reads the cached one
     for (const id of db.histIds()) for (const h of db.history(id)) for (const p of h.recipe.photos) keep.add(p.id);
     let n = 0;
     for (const id of db.photoIds()) {

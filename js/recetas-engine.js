@@ -25,8 +25,10 @@
       are whole; halves, thirds, quarters and eighths as fractions
       (1 1/2, or ½ when the line used those signs) under 10 of
       anything that is not grams or millilitres; grams and millilitres
-      from 10 up as whole numbers; otherwise at most two decimals, with
-      the line's own decimal sign (a comma unless it used a point).
+      from 10 up as whole numbers; kilos and litres at most three
+      decimals, anything else two, with the line's own decimal sign (a
+      comma unless it used a point). "1.500 g" is read, and written, as
+      thousands.
    4. Search: fold() drops accents and case, so "limon" finds "Limón".
    ================================================================ */
 (function (root) {
@@ -56,7 +58,7 @@
   function stepItems(text) {
     return splitLines(text).map(function (l) {
       if (/^#/.test(l) || (/:$/.test(l) && l.length <= 60 && !/[.!?]/.test(l.slice(0, -1)))) return { text: headText(l), head: true };
-      var t = l.replace(BULLET, '').replace(/^(?:paso|step)\s*\d{1,3}\s*[.:)\-–]?\s*/i, '').replace(/^\d{1,3}\s*[.)\-–]\s+/, '').replace(/^\d{1,3}[.)]\s*/, '').trim();
+      var t = l.replace(BULLET, '').replace(/^(?:paso|step)\s*\d{1,3}\s*[.:)\-–]?\s*/i, '').replace(/^\d{1,3}\s*(?:[.)]\s+|[\-–]\s+(?!\d))/, '').replace(/^\d{1,3}[.)](?!\d)\s*/, '').trim();
       return { text: t || l, head: false };
     }).filter(function (x) { return x.text; });
   }
@@ -109,11 +111,26 @@
     var a = readOne(m[1]), c = m[3] !== undefined ? readOne(m[3]) : null;
     if (a === null || !(a > 0) || (m[3] !== undefined && (c === null || !(c > 0)))) return null;
     if (a > 99999 || (c !== null && c > 99999)) return null;
+    // three digits after a point or a comma. "1.500 g" is a thousand and a half grams, as Chile
+    // writes it, never 1.5; "0,250 kg" and "1,500 kg" are decimals; anything else ("1.500 kg",
+    // "1,500 g", "1.500 tazas") can be read two ways, so it is not touched
+    var small = SMALL_METRIC.test(rest.trim()), thousands = false, unclear = false;
+    [m[1], m[3]].forEach(function (t) {
+      if (t === undefined || !/^\d+[.,]\d{3}$/.test(t) || /^0+[.,]/.test(t)) return;
+      if (small && /^[1-9]\d{0,2}\.\d{3}$/.test(t)) thousands = true;
+      else if (small || t.indexOf('.') >= 0 || !METRIC.test(rest.trim())) unclear = true;
+    });
+    if (unclear) return null;
+    if (thousands) {
+      if (/\d\.\d{3}$/.test(m[1])) a *= 1000;
+      if (m[3] !== undefined && /\d\.\d{3}$/.test(m[3])) c *= 1000;
+      a = Math.round(a); if (c !== null) c = Math.round(c);
+    }
     // years, not amounts: 1990-2000, 2015
     if ([a, c].some(function (v) { return v !== null && Number.isInteger(v) && v >= 1800 && v <= 2100; }) && !/^\s*\p{L}/u.test(rest) && !GLUED.test(rest)) return null;
     return {
       bullet: bullet, amounts: c === null ? [a] : [a, c], sep: m[2] || '', text: text, rest: rest,
-      style: { uni: new RegExp(UNI_RE).test(text), frac: /\//.test(text) || new RegExp(UNI_RE).test(text), point: /\d\.\d/.test(text) }
+      style: { uni: new RegExp(UNI_RE).test(text), frac: /\//.test(text) || new RegExp(UNI_RE).test(text), point: !thousands && /\d\.\d/.test(text), thousands: thousands }
     };
   }
 
@@ -123,6 +140,7 @@
     style = style || {};
     var u = String(unit || '');
     if (!(x > 0) || !isFinite(x)) return '0';
+    if (style.thousands && x >= 1000) return String(Math.round(x)).replace(/\B(?=(\d{3})+$)/g, '.');
     if (Math.abs(x - Math.round(x)) < 0.01 * Math.max(1, x / 10)) return String(Math.round(x));
     var small = SMALL_METRIC.test(u);
     if (small && x >= 10) return String(Math.round(x));
@@ -142,7 +160,8 @@
         return (whole ? whole + ' ' : '') + n + '/' + d;
       }
     }
-    var r = x >= 100 ? Math.round(x) : Math.round(x * 100) / 100;
+    // kilos and litres keep the grams: 0,125 kg, not 0,13
+    var r = x >= 100 ? Math.round(x) : METRIC.test(u) && !small ? Math.round(x * 1000) / 1000 : Math.round(x * 100) / 100;
     var t = String(r);
     return style.point ? t : t.replace('.', ',');
   }
