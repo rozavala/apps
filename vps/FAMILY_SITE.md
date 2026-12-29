@@ -1693,6 +1693,22 @@ to where it was opened from). In Árbol, a person's page gets "Recuerdos
 (`GET /api/family/recuerdos/counts`: `{ tree: { <tree id>: n } }`, one
 request when Árbol loads; a 404 while Recuerdos is off, so no link).
 
+**"Su historia"** (a person's page): their life in a few paragraphs, under
+the header. An admin writes it there ("Escribir su historia"), keeps it as a
+draft (only admins see it) or publishes it. An empty line starts a new
+paragraph; `[las palabras](v-<moment id>)` links the words to a memory.
+Plain text otherwise (no HTML), at most 6000 characters. It shows for people
+who are in some memory.
+- Data: `DATA_DIR/_recuerdos/historias.json` `{ "v": 1, "historias": { "I6":
+  { "text": "…", "draft": true, "by": "p…", "at": "…" } } }`, by tree id (or
+  roster id); each write keeps the one before in `history/_historias/` (the
+  last 30). Read again when it changes. Only `"draft": false` is published.
+- `PUT /api/family/recuerdos/historias/<id>` `{ text, draft }` (`""` takes it
+  away; a 404 for anyone but an admin). `GET /api/family/recuerdos` gives
+  `historias: { <person key>: { text, draft? } }`, drafts to admins only.
+- A person limited to a circle reads only those of the people of their
+  circles, and a link to a memory they do not see comes as plain words.
+
 **"Primera vez en cinta" and "Sus cumpleaños"** (a person's page).
 Under the header, one line: "Aparece por primera vez en 1991, a los 3
 años · Verlo", their earliest dated tape moment (by date, then tape and

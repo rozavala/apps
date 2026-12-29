@@ -204,6 +204,34 @@ test.describe('Recuerdos', () => {
     await expect(page.locator('#rc-yh-2003')).toBeFocused();
   });
 
+  test('su historia: an admin writes it on the person\'s page, publishes it, and its words open a memory', async ({ page, browser }) => {
+    S = await site();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await S.open(page, ADMIN, '/recuerdos.html?persona=t%3AI1');
+    await page.getByRole('button', { name: 'Escribir su historia' }).click();
+    await page.getByLabel('Texto').fill('Ana nació en <b>Pueblo Ejemplo</b>.\n\nLe gustaban [los asados](v-cinta-01-01) y [lo que no está](v-no-hay).');
+    await page.getByRole('button', { name: 'Guardar como borrador' }).click();
+    const box = page.locator('.rc-historia');
+    await expect(box).toContainText('Borrador: solo lo ven los administradores.');
+    await expect(box.locator('.rc-htext p')).toHaveText(['Ana nació en <b>Pueblo Ejemplo</b>.', 'Le gustaban los asados y lo que no está.']);
+    await expect(box.locator('a')).toHaveText(['los asados']);
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    const other = await ctx.newPage();
+    await S.open(other, ANA, new URL('/recuerdos.html?persona=t%3AI1', page.url()).href);
+    await expect(other.locator('#rc-pname')).toBeVisible();
+    await expect(other.locator('.rc-historia')).toHaveCount(0);
+    await box.getByRole('button', { name: 'Publicar' }).click();
+    await expect(box).not.toContainText('Borrador');
+    await shot(page, 'recuerdos-historia-phone.png');
+    await other.reload();
+    await expect(other.locator('.rc-historia')).toContainText('Le gustaban los asados');
+    await expect(other.locator('.rc-historia button')).toHaveCount(0);
+    await other.locator('.rc-historia a').click();
+    await expect(other).toHaveURL(/#v-cinta-01-01$/);
+    await expect(other.getByRole('dialog')).toContainText('Asado de verano');
+    await ctx.close();
+  });
+
   test('search ignores accents and capitals; kinds; a person and a tag combine, and live in the address', async ({ page }) => {
     S = await site();
     await page.setViewportSize({ width: 1000, height: 900 });
