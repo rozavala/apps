@@ -1365,7 +1365,8 @@ const LIMITED_ROUTES = {
   dicho: { methods: ['GET'], n: [1], what: 'search by what is said, in their moments only' },
   notas: { methods: ['GET', 'POST', 'PUT', 'DELETE'], n: [2, 3], what: 'the notes of a memory they see; their own to write' },
   suggestions: { methods: ['POST'], n: [1], what: '"¿Sabes quién es?" / "Corregir un dato" on a memory they see, or on the "Su historia" of someone in their circles' },
-  moments: null, dichos: null, lugares: null, names: null, historias: null   // an admin's editors
+  historias: { methods: ['GET'], n: [2], what: 'the "Su historia" of someone in their circles; any other: 404' },
+  moments: null, dichos: null, lugares: null, names: null   // an admin's editors
 };
 
 // ---------------------------------------------------------------
@@ -1506,11 +1507,32 @@ function create(deps) {
    * drafts for an admin. A limited person: only of the people of their circles, and a link to a
    * memory they do not see is just its words.
    */
+  /** persons, and everyone else with a story: an ancestor who is in no memory has a page too. */
+  function withStories(persons) {
+    const out = Object.assign({}, persons), ctx = context();
+    for (const k of historias.get().keys()) {
+      const v = TREE_REF.test(k) ? ctx.ofTree(k) : ctx.ofMember(k);
+      if (v && !out[v.key] && !(v.guest && !v.tree)) out[v.key] = storyPerson(v);
+    }
+    return out;
+  }
+  function storyPerson(v) {
+    const o = { name: v.name, full: v.full, by: v.by, dy: v.dy, tree: v.tree, member: v.member };
+    if (v.nick) o.nick = true;
+    if (v.named) o.named = v.named;
+    return o;
+  }
+  /** b.persons for the page: with the people of the stories this person reads (never of one they do not). */
+  function personsFor(b, stories) {
+    const all = withStories(b.persons), out = Object.assign({}, b.persons);
+    for (const k of Object.keys(stories)) if (!out[k]) out[k] = all[k];
+    return out;
+  }
   function historiasFor(me, b) {
     const all = historias.get(), out = {};
     if (!all.size) return out;
     const ids = me.scope ? new Set(b.memories.map(m => m.id)) : null;
-    for (const [k, p] of Object.entries(b.persons)) {
+    for (const [k, p] of Object.entries(withStories(b.persons))) {
       const h = (p.tree && all.get(p.tree)) || (p.member && all.get(p.member)) || null;
       if (!h || (h.draft && !me.isAdmin)) continue;
       if (me.scope && !(p.tree && (me.scope.circles || []).some(c => c.people.has(p.tree)))) continue;
@@ -2140,8 +2162,9 @@ function create(deps) {
     if (n === 0) {
       if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
       const b = view(me);
+      const stories = historiasFor(me, b);   // "Su historia", on a person's page
       const out = {
-        memories: b.memories, persons: b.persons, aparte: groupCounts(b.memories),
+        memories: b.memories, persons: personsFor(b, stories), aparte: groupCounts(b.memories),
         // what is still to be checked, and an audio file cut for another stretch: for admins only
         dichos: me.isAdmin ? b.dichos : b.dichos.map(d => { if (!d.revisar && !d.audioStale && !(lim && d.song)) return d; const o = Object.assign({}, d); delete o.revisar; delete o.audioStale; if (lim) delete o.song; return o; }),
         lugares: lugaresView(me.isAdmin, lim ? b.memories : null),
@@ -2150,7 +2173,7 @@ function create(deps) {
       };
       // tapes searchable by what is said
       out.sources.dicho = transcripts.count(lim ? [...new Set(b.memories.filter(m => m.kind === 'video').map(m => m.open.tape))] : tapes.all().map(t => t.id));
-      out.historias = historiasFor(me, b);   // "Su historia", on a person's page
+      out.historias = stories;
       out.notas = notasSummary(b.memories);   // "Lo que recuerda la familia": how many a memory, and the latest
       if (me.isAdmin) out.suggestions = suggestions.open().length;
       if (lim) out.memories = out.memories.map(limitedMemory);
@@ -2181,7 +2204,8 @@ function create(deps) {
       if (method !== 'GET') return send(res, 405, { error: 'method not allowed' });
       const counts = {};
       for (const m of memories(false, me)) for (const p of m.people) if (p.key && p.key.startsWith('t:')) counts[p.key.slice(2)] = (counts[p.key.slice(2)] || 0) + 1;
-      return send(res, 200, { tree: counts });
+      // and who has a story there, drafts too for an admin (Árbol shows it on their page)
+      return send(res, 200, { tree: counts, historias: Object.keys(historiasFor(me, view(me))).filter(k => k.startsWith('t:')).map(k => k.slice(2)) });
     }
     // people by name, for "¿Sabes quién es?" and the editor
     if (n === 1 && a === 'find') {
@@ -2316,6 +2340,13 @@ function create(deps) {
       return send(res, out.status, out.body);
     }
     // a person's "Su historia" (historias.json): an admin writes it, publishes it or takes it away
+    // GET: one story, for the tree (who does not read it: a 404); an admin gets the person without one too, to write it
+    if (a === 'historias' && n === 2 && method === 'GET') {
+      const ctx = context(), v = TREE_REF.test(name || '') ? ctx.ofTree(name) : MEMBER_ID.test(name || '') ? ctx.ofMember(name) : null;
+      const h = v ? historiasFor(me, view(me))[v.key] || null : null;
+      if (!v || (!h && !me.isAdmin)) return send(res, 404, { error: 'no such story' });
+      return send(res, 200, { key: v.key, person: storyPerson(v), historia: h });
+    }
     if (a === 'historias' && n === 2) {
       if (!me.isAdmin) return send(res, 404, { error: 'not found' });
       if (method !== 'PUT') return send(res, 405, { error: 'method not allowed' });

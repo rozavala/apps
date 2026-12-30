@@ -556,6 +556,16 @@
       return '<p>' + (out + esc(par.slice(last))).replace(/\n/g, '<br>') + '</p>';
     }).join('');
   }
+  // An admin on the page of someone in no memory and with no story yet (from the Árbol): asked for, to write it
+  function storyPerson() {
+    var key = S.f.person;
+    if (!isAdmin() || !/^t:/.test(key || '') || S.persons[key]) return;
+    api('GET', BASE + '/historias/' + encodeURIComponent(key.slice(2))).then(function (d) {
+      if (!d || d.key !== key || !d.person || S.persons[key]) return;
+      S.persons[key] = d.person;
+      if (S.f.person === key && S.view === 'list') renderAll();
+    }, function () {});
+  }
   function personHistoria() {
     var key = S.f.person, p = S.persons[key];
     if (!p) return '';
@@ -3655,7 +3665,7 @@
     };
     X.busy = true; X.err = null; renderSheet();
     api('PUT', BASE + '/moments/' + encodeURIComponent(X.seg), body).then(function (d) {
-      if (d.persons) S.persons = d.persons;
+      if (d.persons) Object.keys(d.persons).forEach(function (k) { S.persons[k] = d.persons[k]; });
       if (d.memory && d.memory.id === m.id) {
         S.list = S.list.map(function (x) { return x.id === m.id ? d.memory : x; });
         S.byId[m.id] = d.memory;
@@ -3973,6 +3983,7 @@
       take(d);
       if (albums) syncCovers(true);
       renderAll();
+      storyPerson();
       if (S.view === 'queue') loadQueue();
       fromHash();
       seguidoFromAddress();

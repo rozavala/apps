@@ -818,7 +818,7 @@ var Arbol = (function() {
       (code || v.birthPlace ? '<p class="ar-born">' + flagHtml(code, 30) + '<span>' + esc(T('Nació en ', 'Born in ')) + esc(v.birthPlace || countryName(code)) + '</span></p>' : '') +
       '</div></section>' +
       '<div class="ar-actions"><button class="ar-btn" data-act="treefrom" data-id="' + esc(id) + '">🌳 ' + esc(T('Ver su árbol', 'See their tree')) + '</button>' +
-      (!isLittle() && me && id !== me ? '<button class="ar-btn alt" data-act="relwith" data-id="' + esc(id) + '">🔗 ' + esc(T('¿Cómo somos parientes?', 'How are we related?')) + '</button>' : '') + recuerdosBtn(id) + '</div>' +
+      (!isLittle() && me && id !== me ? '<button class="ar-btn alt" data-act="relwith" data-id="' + esc(id) + '">🔗 ' + esc(T('¿Cómo somos parientes?', 'How are we related?')) + '</button>' : '') + recuerdosBtn(id) + '</div>' + historiaSection(id) +
       (isLittle() ? '' : (tl ? '<h3 class="ar-h3">' + esc(T('Su vida', 'Their life')) + '</h3><ol class="ar-tl">' + tl + '</ol>' : '')) +
       (!isLittle() && map ? '<h3 class="ar-h3">' + esc(T('Sus lugares', 'Their places')) + '</h3>' + map : '') +
       (notes ? '<h3 class="ar-h3">' + esc(T('Historias', 'Stories')) + '</h3><div class="ar-notes">' + notes + '</div>' : '') +
@@ -1771,8 +1771,35 @@ var Arbol = (function() {
     fetch('/api/family/recuerdos/counts', { credentials: 'same-origin' }).then(function(r) { return r.ok ? r.json() : null; }).then(function(d) {
       if (!d || !d.tree || typeof d.tree !== 'object') return;
       recCounts = d.tree;
+      recStories = {};
+      (Array.isArray(d.historias) ? d.historias : []).forEach(function(x) { if (/^I\d{1,7}$/.test(x)) recStories[x] = 1; });
       if (st.view === 'person') render();
     }).catch(function() {});
+  }
+  // "Su historia": the person's life as the family wrote it in Recuerdos, shown here too. Fetched
+  // when their page opens and kept; its words open the memories there. An admin may write one.
+  var recStories = null, storyText = {};
+  function historiaSection(id) {
+    if (!recStories || isLittle() || !/^I\d{1,7}$/.test(id)) return '';
+    var page = 'recuerdos.html?persona=' + encodeURIComponent('t:' + id);
+    if (!recStories[id]) {
+      return famAdmin() ? '<p class="ar-hwrite"><a href="' + page + '">✍️ ' + esc(T('Escribir su historia', 'Write their story')) + '</a></p>' : '';
+    }
+    var h = storyText[id];
+    if (h === undefined) {
+      storyText[id] = null;
+      fetch('/api/family/recuerdos/historias/' + id, { credentials: 'same-origin' }).then(function(r) { return r.ok ? r.json() : null; }).then(function(d) {
+        if (d && d.historia && typeof d.historia.text === 'string') storyText[id] = d.historia; else delete recStories[id];
+        if (st.view === 'person' && st.pid === id) render();
+      }).catch(function() { delete storyText[id]; });
+    }
+    if (!h) return '';
+    var body = h.text.split(/\n\s*\n/).map(function(par) {
+      return '<p>' + esc(par).replace(/\[([^\[\]\n]{1,300})\]\(([avr]-[A-Za-z0-9_-]{1,80})\)/g, '<a href="recuerdos.html#$2">$1</a>').replace(/\n/g, '<br>') + '</p>';
+    }).join('');
+    return '<section class="ar-historia" aria-labelledby="ar-hish"><h3 class="ar-h3" id="ar-hish">' + esc(T('Su historia', 'Their story')) + '</h3>' +
+      (h.draft ? '<p class="ar-hint">' + esc(T('Borrador: solo lo ven los administradores.', 'Draft: only admins see it.')) + '</p>' : '') + body +
+      '<p class="ar-hmore"><a href="' + page + '">' + esc(famAdmin() ? T('Editar en Recuerdos', 'Edit in Memories') : T('Corregir un dato en Recuerdos', 'Correct a detail in Memories')) + '</a></p></section>';
   }
   function recuerdosBtn(id) {
     var n = recCounts && /^I\d{1,7}$/.test(id) ? recCounts[id] : 0;

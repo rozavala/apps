@@ -1703,8 +1703,14 @@ request when Árbol loads; a 404 while Recuerdos is off, so no link).
 the header. An admin writes it there ("Escribir su historia"), keeps it as a
 draft (only admins see it) or publishes it. An empty line starts a new
 paragraph; `[las palabras](v-<moment id>)` links the words to a memory.
-Plain text otherwise (no HTML), at most 6000 characters. It shows for people
-who are in some memory.
+Plain text otherwise (no HTML), at most 6000 characters. Anyone in the tree
+may have one, an ancestor in no memory too: the story gives them a page.
+- **In the Árbol** a person's page shows it ("Su historia"), its links opening
+  the memories in Recuerdos, while Recuerdos is on; not at the youngest level.
+  Admins get "Escribir su historia" on anyone without one. `GET
+  /api/family/recuerdos/counts` says who has one (`historias: [<tree id>]`)
+  and `GET …/historias/<id>` gives it (`{ key, person, historia }`; a 404 for
+  who does not read it; an admin gets `historia: null` when there is none).
 - Data: `DATA_DIR/_recuerdos/historias.json` `{ "v": 1, "historias": { "I6":
   { "text": "…", "draft": true, "by": "p…", "at": "…" } } }`, by tree id (or
   roster id); each write keeps the one before in `history/_historias/` (the
@@ -2328,6 +2334,7 @@ map, themes, notes and their authors, dicho search, song links.
 | `…/recuerdos/dicho?q=` | transcript search in their moments only |
 | `…/recuerdos/notas/<memory>` (list, write, edit, delete) | on a memory they see; their own to write |
 | `POST …/recuerdos/suggestions` | on a memory they see, or the "Su historia" of someone in their circles; the queue (`GET`) 404 |
+| `GET …/recuerdos/historias/<id>` | of someone in their circles; any other 404 |
 | `…/recuerdos/moments`, `dichos`, `lugares`, `names` | 404 (admins' editors) |
 | `GET /api/family/albumes/covers/<id>` | the cover of an album they see; other covers 404 |
 | `/api/family/albumes…` (list, albums, today, deleted, writes) | 403 |
