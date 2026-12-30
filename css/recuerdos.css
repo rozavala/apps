@@ -784,3 +784,7 @@ a.rc-sug-mem:focus-visible { outline: 3px solid var(--fam-clay); outline-offset:
 .rc-hlink { color: var(--rc-red); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .rc-hform textarea { width: 100%; min-height: 260px; font-size: 1rem; line-height: 1.5; resize: vertical; }
 .rc-hdraft { margin: 0 0 10px; }
+.rc-hfixf { margin-top: 14px; }
+.rc-hfixf textarea { width: 100%; font-size: 1rem; line-height: 1.5; resize: vertical; }
+.rc-hfixed { margin: 14px 0 0; }
+.rc-sug-what { white-space: pre-line; }

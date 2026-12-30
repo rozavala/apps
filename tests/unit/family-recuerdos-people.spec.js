@@ -597,6 +597,20 @@ test('su historia: an admin writes a draft only admins see, publishes it, takes 
     r = await T.json('PUT', H, { as: ADMIN, body: { text, draft: false } });
     expect(await of(ANA)).toEqual({ 't:I1': { text } });
     expect(T.ls('_recuerdos/history/_historias').length).toBe(1);
+
+    // "Corregir un dato": a note to the admins' queue, about a story they read
+    const sug = (as, body) => T.json('POST', R + '/suggestions', { as, body: Object.assign({ kind: 'historia', person: 't:I1' }, body) });
+    for (const body of [{}, { text: '  ' }, { text: 'x'.repeat(1001) }, { person: 'I1', text: 'x' }]) expect((await sug(ANA, body)).status).toBe(400);
+    expect((await sug(ANA, { person: 't:I2', text: 'x' })).status).toBe(404);
+    expect((await sug(ANA, { text: 'Nació en otra parte.\nY fue en mayo.' })).status).toBe(200);
+    const q = (await T.json('GET', R + '/suggestions', { as: ADMIN })).body.suggestions;
+    expect(q).toHaveLength(1);
+    expect(q[0]).toMatchObject({ kind: 'historia', state: 'note', person: { key: 't:I1' }, text: 'Nació en otra parte.\nY fue en mayo.' });
+    expect(q[0].person.name).toBeTruthy();
+    expect((await of(ANA))['t:I1'].text).toBe(text);   // nothing changes by itself
+    expect((await T.json('POST', R + '/suggestions/' + q[0].id + '/approve', { as: ADMIN, body: {} })).body.suggestions).toEqual([]);
+    await T.json('PUT', H, { as: ADMIN, body: { text, draft: true } });
+    expect((await sug(ANA, { text: 'x' })).status).toBe(404);   // a draft is not there for them
     await T.json('PUT', H, { as: ADMIN, body: { text: '  ', draft: false } });
     expect(await of(ADMIN)).toEqual({});
     // a file that does not read is never written over
