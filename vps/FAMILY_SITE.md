@@ -1714,6 +1714,13 @@ who are in some memory.
   `historias: { <person key>: { text, draft? } }`, drafts to admins only.
 - A person limited to a circle reads only those of the people of their
   circles, and a link to a memory they do not see comes as plain words.
+- Everyone who reads one and cannot edit it gets **Corregir un dato** under
+  it: a private note to the admins (at most 1000 characters), `POST
+  /api/family/recuerdos/suggestions` `{ kind: "historia", person: <person
+  key>, text }`, kept with the other suggestions (`person` in place of
+  `memory`), under the same limits. In the queue it links to the page; an
+  admin edits the text there, then marks it **Hecho**. A 404 for a story
+  that person does not read.
 
 **"Primera vez en cinta" and "Sus cumpleaños"** (a person's page).
 Under the header, one line: "Aparece por primera vez en 1991, a los 3
@@ -2320,7 +2327,7 @@ map, themes, notes and their authors, dicho search, song links.
 | `…/recuerdos/find` | the tree only (not the roster) |
 | `…/recuerdos/dicho?q=` | transcript search in their moments only |
 | `…/recuerdos/notas/<memory>` (list, write, edit, delete) | on a memory they see; their own to write |
-| `POST …/recuerdos/suggestions` | on a memory they see; the queue (`GET`) 404 |
+| `POST …/recuerdos/suggestions` | on a memory they see, or the "Su historia" of someone in their circles; the queue (`GET`) 404 |
 | `…/recuerdos/moments`, `dichos`, `lugares`, `names` | 404 (admins' editors) |
 | `GET /api/family/albumes/covers/<id>` | the cover of an album they see; other covers 404 |
 | `/api/family/albumes…` (list, albums, today, deleted, writes) | 403 |

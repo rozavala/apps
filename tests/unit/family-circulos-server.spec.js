@@ -267,6 +267,14 @@ test.describe('Círculos', () => {
     expect(await of('limNone')).toEqual({});
     expect(Object.keys(await of('full')).sort()).toEqual(['t:I1', 't:I3']);
     expect((await json('PUT', H + 'I1', 'limA', { body: { text: 'x', draft: false } })).status).toBe(404);
+    const sug = async (as, person) => (await json('POST', R + '/suggestions', as, { body: { kind: 'historia', person, text: 'Una corrección.' } })).status;
+    expect(await sug('limA', 't:I1')).toBe(200);
+    expect(await sug('limA', 't:I3')).toBe(404);
+    expect(await sug('limNone', 't:I1')).toBe(404);
+    expect(await sug('preview', 't:I1')).toBe(403);
+    const qs = (await ok('GET', R + '/suggestions', 'admin')).suggestions.filter(s => s.kind === 'historia');
+    expect(qs).toHaveLength(1);
+    await ok('POST', R + '/suggestions/' + qs[0].id + '/dismiss', 'admin', {});
     await put('I1', 'Un borrador.', true);
     for (const as of ['limA', 'preview', 'full']) expect(JSON.stringify(await of(as)), as).not.toContain('borrador');
     await put('I1', '', false); await put('I3', '', false);

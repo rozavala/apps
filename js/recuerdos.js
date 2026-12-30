@@ -576,7 +576,34 @@
       o += '<p class="rc-add">' + (h && h.draft ? '<button type="button" class="fam-btn small" data-act="hpublish">' + esc(T('Publicar', 'Publish')) + '</button> ' : '') +
         '<button type="button" class="rc-plain rc-rename rc-hedit" data-act="hedit">' + A.icon.edit + '<span>' + esc(h ? T('Editar su historia', 'Edit their story') : T('Escribir su historia', 'Write their story')) + '</span></button></p>';
     }
+    else o += historiaFix(key);
     return o + '</section>';
+  }
+  // "Corregir un dato" under it, for everyone who cannot edit it: a private note to the admins (the queue)
+  function historiaFix(key) {
+    var F = S.hfix && S.hfix.key === key ? S.hfix : null;
+    if (!F) return '<p class="rc-add"><button type="button" class="rc-plain rc-rename rc-hfixb" data-act="hfix">' + A.icon.edit + '<span>' + esc(T('Corregir un dato', 'Correct a detail')) + '</span></button></p>';
+    if (F.sent) return '<p class="fam-msg rc-hfixed" role="status" tabindex="-1">' + A.icon.check + '<span>' + esc(T('Gracias, un administrador lo revisará.', 'Thank you, an admin will review it.')) + '</span></p>';
+    return '<form class="rc-hfixf" data-act="hfixsend" novalidate><label class="rc-lbl" for="rc-hfixt">' + esc(T('¿Qué hay que corregir o agregar? (solo lo ve un administrador)', 'What should be corrected or added? (only an admin sees it)')) + '</label>' +
+      '<textarea id="rc-hfixt" class="fam-input" data-act="hfixt" rows="4" maxlength="1000">' + esc(F.text) + '</textarea>' +
+      (F.err ? '<p class="fam-msg err" role="alert">' + esc(F.err) + '</p>' : '') +
+      '<div class="fam-row rc-rrow"><button type="submit" class="fam-btn small"' + (F.busy ? ' disabled' : '') + '>' + esc(F.busy ? T('Enviando…', 'Sending…') : T('Enviar', 'Send')) + '</button>' +
+      '<button type="button" class="fam-btn small ghost" data-act="hfixno"' + (F.busy ? ' disabled' : '') + '>' + esc(T('Cancelar', 'Cancel')) + '</button></div></form>';
+  }
+  function sendHistoriaFix() {
+    var F = S.hfix;
+    if (!F || F.busy) return;
+    var done = function (sel) { if (S.hfix !== F) return; renderAll(); var el = root.querySelector(sel); if (el) el.focus(); };
+    if (!F.text.trim()) { F.err = T('Escribe qué hay que corregir.', 'Write what should be corrected.'); done('#rc-hfixt'); return; }
+    F.busy = true; F.err = null; renderAll();
+    api('POST', BASE + '/suggestions', { kind: 'historia', person: F.key, text: F.text }).then(function () {
+      F.busy = false; F.sent = true; done('.rc-hfixed');
+    }, function (e) {
+      F.busy = false;
+      F.err = e && e.code === 'limit' ? T('Ya enviaste muchas sugerencias hoy. ¡Gracias! Puedes seguir mañana.', 'You have sent many suggestions today. Thank you! You can go on tomorrow.')
+        : T('No se pudo enviar: ', 'It could not be sent: ') + (e && e.message || '');
+      done('#rc-hfixt');
+    });
   }
   function saveHistoria(value, draft) {
     var key = S.f.person, X = S.hist;
@@ -709,7 +736,7 @@
   /** Go to a person's page (or back to everyone, key ''): the other filters cleared, a new step in history. */
   function goPerson(key, replace) {
     S.f = { q: '', kind: '', person: key || '', place: '', tag: '', day: '', spot: '' };
-    S.rename = null; S.hist = null;
+    S.rename = null; S.hist = null; S.hfix = null;
     S.view = 'list';
     S.df = { kind: '', who: '' };
     stopDichos();
@@ -2037,6 +2064,9 @@
     } else if (s.kind === 'album') {
       kind = T('Quién estaba', 'Who was there');
       what = T('Estaba en el álbum: ', 'Was in the album: ') + whoText(s.who);
+    } else if (s.kind === 'historia') {
+      kind = T('Su historia', 'Their story');
+      what = '«' + (s.text || '') + '»';
     } else {
       kind = T('Nota', 'Note');
       what = '«' + (s.text || '') + '»';
@@ -2054,13 +2084,15 @@
     btns += '<button type="button" class="fam-btn small ghost" data-act="sdismiss" data-sid="' + esc(s.id) + '"' + (busy ? ' disabled' : '') + '><span>' + esc(T('Descartar', 'Dismiss')) + '</span></button>';
     var m = S.byId[s.memory];
     return '<li class="rc-sug" data-sid="' + esc(s.id) + '"><p class="rc-sug-kind">' + esc(kind) + '</p>' +
-      (m ? '<a class="rc-open rc-sug-mem" href="#' + esc(s.memory) + '" data-id="' + esc(s.memory) + '"><span>' + esc(m.title) + '</span><small>' + esc(dateText(m.date)) + '</small></a>'
+      (s.kind === 'historia' ? '<a class="rc-sug-mem rc-sug-per" href="' + esc(personHref(s.person.key)) + '" data-persona="' + esc(s.person.key) + '"><span>' + esc(s.person.name || T('(ya no está)', '(no longer there)')) + '</span></a>'
+        : m ? '<a class="rc-open rc-sug-mem" href="#' + esc(s.memory) + '" data-id="' + esc(s.memory) + '"><span>' + esc(m.title) + '</span><small>' + esc(dateText(m.date)) + '</small></a>'
         : '<p class="rc-sug-mem">' + esc(s.title || T('(un recuerdo que ya no está)', '(a memory no longer here)')) + '</p>') +
       '<p class="rc-sug-what">' + esc(what) + '</p>' +
       '<p class="rc-sug-by">' + esc(T('Enviada por ', 'Sent by ') + (s.by && s.by.name || '?') + ' · ' + shortDay(s.at)) + '</p>' +
       (state ? '<p class="rc-sug-state">' + esc(state) + '</p>' : '') +
       (s.state === 'note' && m && m.kind === 'video' ? '<p class="fam-note">' + esc(T('Una nota se aprueba editando el momento: ábrelo y toca «Editar este momento».', 'A note is approved by editing the moment: open it and tap “Edit this moment”.')) + '</p>' : '') +
       (s.state === 'note' && m && m.kind === 'album' ? '<p class="fam-note">' + esc(T('Un álbum se corrige en su ficha: ábrelo y toca «Editar el álbum».', 'An album is corrected on its sheet: open it and tap “Edit the album”.')) + '</p>' : '') +
+      (s.kind === 'historia' ? '<p class="fam-note">' + esc(T('Se corrige en su página: ábrela y toca «Editar su historia». Después marca «Hecho».', 'It is corrected on their page: open it and tap “Edit their story”. Then mark it “Done”.')) + '</p>' : '') +
       '<div class="fam-row rc-sug-btns">' + btns + '</div></li>';
   }
   function queueHtml() {
@@ -3764,6 +3796,8 @@
       var hi = document.getElementById('rc-htext'); if (hi) hi.focus();
       return;
     }
+    if (a === 'hfix') { S.hfix = { key: S.f.person, text: '', busy: false, err: null }; renderAll(); var hf = document.getElementById('rc-hfixt'); if (hf) hf.focus(); return; }
+    if (a === 'hfixno') { S.hfix = null; renderAll(); var hx = root.querySelector('.rc-hfixb'); if (hx) hx.focus(); return; }
     if (a === 'hcancel') { S.hist = null; renderAll(); var hb = root.querySelector('.rc-hedit'); if (hb) hb.focus(); return; }
     if (a === 'hpublish') { var hh = S.historias[S.f.person]; if (hh) saveHistoria(hh.text, false); return; }
     if (a === 'rcancel') { S.rename = null; renderAll(); var rb = root.querySelector('.rc-rename'); if (rb) rb.focus(); return; }
@@ -3798,6 +3832,7 @@
       rerenderUnplaced('#rc-mq');
       return;
     }
+    if (t && t.id === 'rc-hfixt' && S.hfix) { S.hfix.text = t.value; return; }
     if (!t || t.getAttribute('data-act') !== 'q') return;
     S.f.q = t.value;
     clearTimeout(qTimer);
@@ -3858,6 +3893,7 @@
       saveHistoria(ht ? ht.value : '', !ev.submitter || ev.submitter.getAttribute('data-draft') !== '0');
       return;
     }
+    if (f && f.getAttribute('data-act') === 'hfixsend') { ev.preventDefault(); sendHistoriaFix(); return; }
     if (!f || f.getAttribute('data-act') !== 'rsave') return;
     ev.preventDefault();
     var i = document.getElementById('rc-rname');

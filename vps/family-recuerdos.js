@@ -228,7 +228,7 @@ const SONG_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const TREE_REF = /^I\d{1,7}$/;                  // a person in the family tree (Árbol's GEDCOM ids)
 const MEMBER_ID = /^p[a-f0-9]{12}$/;             // a roster id (vps/family-site.js)
 const SUGGESTION_ID = /^[a-f0-9]{16}$/;
-const SUGGESTION_KINDS = ['person', 'album', 'note'];
+const SUGGESTION_KINDS = ['person', 'album', 'note', 'historia'];   // historia: a correction to a person's "Su historia" (person, no memory)
 const NOTA_ID = /^[a-f0-9]{12}$/;                // a family note under a memory (notas/<memory id>.json)
 const DICHO_ID = /^[a-z0-9-]{1,40}$/;            // a dicho's id (dichos.json; new ones: d-<8 hex>)
 const DICHO_KINDS = Object.keys(R.DICHO_KINDS);  // brindis, discurso, dicho, poema, cancion, voz
@@ -242,7 +242,7 @@ const LIMITS = {
   dichos: 500, dichoTitle: 80, dichoText: 1500, dichoNote: 300, dichoWho: 20, dichoSpan: 1800,
   spots: 1000, places: 2000, spotName: 60, placeText: 100, placeSpots: 20,
   temas: 500, temaName: 40,
-  historia: 6000, historias: 1000,
+  historia: 6000, historias: 1000, historiaNote: 1000,
   notaText: 1000, notasPer: 200, notasPerDay: 30, notasLatest: 20, notaLead: 160
 };
 const TYPES = { mp4: 'video/mp4', jpg: 'image/jpeg', m4a: 'audio/mp4' };
@@ -1167,7 +1167,8 @@ function coleccionesStore(dataDir, say) {
 // ---------------------------------------------------------------
 /** A suggestion file, checked: { v, id, memory, kind, payload, by, at, status, doneBy?, doneAt? } or null. */
 function cleanSuggestion(d) {
-  if (!isPlainObject(d) || !str(d.id) || !SUGGESTION_ID.test(d.id) || !str(d.memory) || !R.MEMORY_ID.test(d.memory)) return null;
+  if (!isPlainObject(d) || !str(d.id) || !SUGGESTION_ID.test(d.id)) return null;
+  if (d.kind === 'historia' ? !str(d.person) || !R.PERSON_KEY.test(d.person) : !str(d.memory) || !R.MEMORY_ID.test(d.memory)) return null;
   if (!SUGGESTION_KINDS.includes(d.kind) || !isPlainObject(d.payload) || !str(d.by) || !MEMBER_ID.test(d.by) || !str(d.at)) return null;
   return d;
 }
@@ -1363,7 +1364,7 @@ const LIMITED_ROUTES = {
   find: { methods: ['GET'], n: [1], what: 'people by name in the tree (not the roster)' },
   dicho: { methods: ['GET'], n: [1], what: 'search by what is said, in their moments only' },
   notas: { methods: ['GET', 'POST', 'PUT', 'DELETE'], n: [2, 3], what: 'the notes of a memory they see; their own to write' },
-  suggestions: { methods: ['POST'], n: [1], what: '"¿Sabes quién es?" / "Corregir un dato" on a memory they see' },
+  suggestions: { methods: ['POST'], n: [1], what: '"¿Sabes quién es?" / "Corregir un dato" on a memory they see, or on the "Su historia" of someone in their circles' },
   moments: null, dichos: null, lugares: null, names: null, historias: null   // an admin's editors
 };
 
@@ -1678,8 +1679,9 @@ function create(deps) {
   /** A new suggestion from anyone signed in: { status, body }. */
   function suggest(body, me, req) {
     if (!isPlainObject(body)) return { status: 400, body: { error: 'send { memory, kind, … }' } };
+    if (body.kind === 'historia') return suggestHistoria(body, me);
     if (!str(body.memory) || !R.MEMORY_ID.test(body.memory)) return { status: 400, body: { error: 'a bad memory' } };
-    if (!SUGGESTION_KINDS.includes(body.kind)) return { status: 400, body: { error: 'kind is person, album or note' } };
+    if (!SUGGESTION_KINDS.includes(body.kind)) return { status: 400, body: { error: 'kind is person, album, note or historia' } };
     const m = memories(false, me).find(x => x.id === body.memory);
     if (!m) return { status: 404, body: { error: 'no such memory' } };
     const ctx = context();
@@ -1707,16 +1709,32 @@ function create(deps) {
       if (m.people.some(p => p.key === w.info.key)) return { status: 409, body: { error: 'they are on that album already', code: 'there' } };
       payload = { who: w.ref };
     }
+    const out = addSuggestion({ memory: m.id, kind: body.kind, payload }, me);
+    if (out.status === 200 && deps.onSuggest) { try { deps.onSuggest(req, me, m.id); } catch {} }
+    return out;
+  }
+  /** Into the queue, within the limits: { status, body }. */
+  function addSuggestion(what, me) {
     if (recentOf(me.id).length >= LIMITS.perDay) return { status: 429, body: { error: 'at most ' + LIMITS.perDay + ' suggestions in a day', code: 'limit' } };
     if (suggestions.open().length >= LIMITS.open) return { status: 429, body: { error: 'too many suggestions wait for an admin', code: 'full' } };
     let id;
     do { id = crypto.randomBytes(8).toString('hex'); } while (suggestions.exists(id));
-    const at = now().toISOString();
-    suggestions.add({ v: 1, id, memory: m.id, kind: body.kind, payload, by: me.id, at, status: 'open' });
+    suggestions.add(Object.assign({ v: 1, id }, what, { by: me.id, at: now().toISOString(), status: 'open' }));
     recentOf(me.id).push(now().getTime());
     log('[family] recuerdos: a suggestion from ' + me.id);
-    if (deps.onSuggest) { try { deps.onSuggest(req, me, m.id); } catch {} }
     return { status: 200, body: { ok: true, id } };
+  }
+  /** "Corregir un dato" under "Su historia": a note about one this person reads (never a word of one they do not). */
+  function suggestHistoria(body, me) {
+    if (!str(body.person) || !R.PERSON_KEY.test(body.person)) return { status: 400, body: { error: 'a bad person' } };
+    const seen = historiasFor(me, view(me));
+    if (!Object.prototype.hasOwnProperty.call(seen, body.person)) return { status: 404, body: { error: 'no such story' } };
+    const max = LIMITS.historiaNote;
+    if (!str(body.text) || body.text.length > max * 2) return { status: 400, body: { error: 'a note is at most ' + max + ' characters' } };
+    const t = cleanBlock(body.text, max + 1);
+    if (!t) return { status: 400, body: { error: 'write the note' } };
+    if (t.length > max) return { status: 400, body: { error: 'a note is at most ' + max + ' characters' } };
+    return addSuggestion({ kind: 'historia', person: body.person, payload: { text: t } }, me);
   }
 
   // ---- "Lo que recuerda la familia": the family's own notes under a memory ----
@@ -1900,7 +1918,7 @@ function create(deps) {
   }
   /** How a suggestion would apply now: 'ok', 'tree-only' (an album, someone not on the roster), 'gone', 'changed', 'note'. */
   function applyState(s, list, ctx) {
-    if (s.kind === 'note') return 'note';
+    if (s.kind === 'note' || s.kind === 'historia') return 'note';
     const m = list.find(x => x.id === s.memory);
     if (!m) return 'gone';
     if (s.kind === 'album') {
@@ -1927,7 +1945,7 @@ function create(deps) {
     const built = build(false), ctx = context();
     const byMemory = new Map(built.memories.map(m => [m.id, m]));
     return suggestions.open().sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).map(s => {
-      const m = byMemory.get(s.memory);
+      const m = s.kind === 'historia' ? null : byMemory.get(s.memory);
       const by = ctx.byId.get(s.by);
       const o = {
         id: s.id, memory: s.memory, kind: s.kind, at: s.at,
@@ -1937,7 +1955,12 @@ function create(deps) {
       };
       if (s.kind === 'note') o.text = cleanText(s.payload.text, LIMITS.note);
       if (s.kind === 'person') o.target = { name: cleanText(s.payload.name, LIMITS.person), key: s.payload.key || null };
-      if (s.kind !== 'note') o.who = whoView(s.payload.who, ctx);
+      if (s.kind === 'historia') {
+        const p = ctx.resolve(s.person[0] === 't' ? { tree: s.person.slice(2) } : { member: s.person.slice(2) });
+        o.person = { key: s.person, name: p ? p.name : null };
+        o.text = cleanBlock(s.payload.text, LIMITS.historiaNote);
+      }
+      if (s.kind !== 'note' && s.kind !== 'historia') o.who = whoView(s.payload.who, ctx);
       if (s.payload.was) o.was = whoView(s.payload.was.who, ctx);
       return o;
     });
