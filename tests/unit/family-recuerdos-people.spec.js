@@ -253,7 +253,7 @@ test.describe('people, suggestions and edits on the family site', () => {
 
   test('Árbol\'s count: memories per tree person, only while Recuerdos is on', async () => {
     const r = await S.json('GET', R + '/counts', { as: LUIS });
-    expect(r.body).toEqual({ tree: { I1: 2, I3: 1, I4: 1, I5: 1 } });
+    expect(r.body).toEqual({ tree: { I1: 2, I3: 1, I4: 1, I5: 1 }, historias: [] });
     expect((await S.req('POST', R + '/counts', { as: LUIS, body: {} })).status).toBe(405);
     await S.json('PUT', '/api/family/config', { as: ADMIN, body: { apps: { recuerdos: false } } });
     expect((await S.req('GET', R + '/counts', { as: LUIS })).status).toBe(404);
@@ -618,6 +618,32 @@ test('su historia: an admin writes a draft only admins see, publishes it, takes 
     expect(await of(ADMIN)).toEqual({});
     expect((await T.json('PUT', H, { as: ADMIN, body: { text, draft: false } })).status).toBe(500);
     expect(fs.readFileSync(path.join(T.dataDir, '_recuerdos/historias.json'), 'utf8')).toBe('{ broken');
+  } finally { await T.close(); }
+});
+
+test('su historia of an ancestor who is in no memory: a page of their own, and what the Árbol asks for', async () => {
+  const T = await start();
+  try {
+    await T.json('PUT', '/api/family/config', { as: ADMIN, body: { apps: { recuerdos: true } } });
+    const H = R + '/historias/I4', get = (as, url) => T.json('GET', url, { as });
+    // no story: the admin gets who it is, to write it; anyone else a 404
+    expect((await get(ADMIN, H)).body).toMatchObject({ key: 't:I4', person: { tree: 'I4', dy: 2001 }, historia: null });
+    for (const u of [H, R + '/historias/I777', R + '/historias/x']) expect((await get(ANA, u)).status, u).toBe(404);
+    expect((await get(ADMIN, R + '/historias/I777')).status).toBe(404);
+    // a draft: the admin's only, everywhere
+    await T.json('PUT', H, { as: ADMIN, body: { text: 'Rosa hacía el pan.', draft: true } });
+    expect((await get(ANA, H)).status).toBe(404);
+    expect((await get(ANA, R + '/counts')).body.historias).toEqual([]);
+    expect((await get(ADMIN, R + '/counts')).body.historias).toEqual(['I4']);
+    let l = (await get(ANA, R)).body;
+    expect(l.historias).toEqual({}); expect(l.persons['t:I4']).toBeUndefined();
+    // published
+    await T.json('PUT', H, { as: ADMIN, body: { text: 'Rosa hacía el pan.', draft: false } });
+    expect((await get(ANA, H)).body).toMatchObject({ key: 't:I4', historia: { text: 'Rosa hacía el pan.' } });
+    expect((await get(ANA, R + '/counts')).body).toMatchObject({ historias: ['I4'] });
+    l = (await get(ANA, R)).body;
+    expect(l.persons['t:I4']).toMatchObject({ tree: 'I4', by: 1935, dy: 2001 });
+    expect((await T.json('POST', R + '/suggestions', { as: ANA, body: { kind: 'historia', person: 't:I4', text: 'Y las tortas.' } })).status).toBe(200);
   } finally { await T.close(); }
 });
 

@@ -267,6 +267,11 @@ test.describe('Círculos', () => {
     expect(await of('limNone')).toEqual({});
     expect(Object.keys(await of('full')).sort()).toEqual(['t:I1', 't:I3']);
     expect((await json('PUT', H + 'I1', 'limA', { body: { text: 'x', draft: false } })).status).toBe(404);
+    // for the Árbol: theirs, and a 404 as for no story at all
+    expect((await ok('GET', H + 'I1', 'limA')).historia.text).toBe('Le gustaba [la playa](v-cinta-uno-01) y otra cosa.');
+    for (const [as, id] of [['limA', 'I3'], ['limNone', 'I1'], ['limA', 'I999']]) expect((await json('GET', H + id, as)).status, as + ' ' + id).toBe(404);
+    expect((await ok('GET', R + '/counts', 'limA')).historias).toEqual(['I1']);
+    expect((await ok('GET', R, 'limA')).persons['t:I3']).toBeUndefined();
     const sug = async (as, person) => (await json('POST', R + '/suggestions', as, { body: { kind: 'historia', person, text: 'Una corrección.' } })).status;
     expect(await sug('limA', 't:I1')).toBe(200);
     expect(await sug('limA', 't:I3')).toBe(404);

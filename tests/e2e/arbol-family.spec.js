@@ -61,7 +61,9 @@ async function open(page, o = {}) {
     if (m) return json(200, server.items[m[1] + '/' + m[2]] || null);
     if (/^\/api\/kids\/[^/]+$/.test(u.pathname)) return json(200, {});
     // Recuerdos' count per tree person: there only while Recuerdos is on
-    if (u.pathname === '/api/family/recuerdos/counts' && o.recuerdos) return json(200, { tree: o.recuerdos });
+    if (u.pathname === '/api/family/recuerdos/counts' && o.recuerdos) return json(200, { tree: o.recuerdos, historias: Object.keys(o.historias || {}) });
+    const hist = /^\/api\/family\/recuerdos\/historias\/(I\d+)$/.exec(u.pathname);
+    if (hist && o.historias && o.historias[hist[1]]) return json(200, { key: 't:' + hist[1], person: {}, historia: o.historias[hist[1]] });
     return json(404, { error: 'not found' });
   });
   await page.addInitScript(() => {
@@ -256,6 +258,31 @@ test.describe('Árbol familiar on the family site', () => {
     await person(page, GRANDMA);
     await expect(page.locator('.ar-recu')).toHaveCount(0);
     expect(errors).toEqual([]);
+  });
+
+  test('"Su historia" on a person\'s page: the text, its links to the memories; an admin may write one for anyone else', async ({ page }) => {
+    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    const historias = { [DEAD]: { text: 'Llegó en <b>barco</b>.\n\nLe gustaban [los asados](v-cinta-01-01).' } };
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, { linked: true, admin: true, recuerdos: {}, historias });
+    await person(page, DEAD);
+    const sec = page.locator('.ar-historia');
+    await expect(sec.locator('p').first()).toHaveText('Llegó en <b>barco</b>.');
+    await expect(sec.getByRole('link', { name: 'los asados' })).toHaveAttribute('href', 'recuerdos.html#v-cinta-01-01');
+    await expect(sec.getByRole('link', { name: 'Editar en Recuerdos' })).toHaveAttribute('href', 'recuerdos.html?persona=t%3A' + DEAD);
+    if (process.env.ARBOL_SHOTS) await page.screenshot({ path: process.env.ARBOL_SHOTS + '/arbol-historia.png', fullPage: true });
+    await person(page, GRANDMA);
+    await expect(sec).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Escribir su historia' })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('"Su historia": who is not an admin gets "Corregir un dato", and no "Escribir su historia"', async ({ page }) => {
+    await open(page, { linked: true, recuerdos: {}, historias: { [DEAD]: { text: 'Una vida.' } } });
+    await person(page, DEAD);
+    await expect(page.locator('.ar-historia')).toContainText('Corregir un dato en Recuerdos');
+    await person(page, GRANDMA);
+    await expect(page.locator('.ar-hwrite, .ar-historia')).toHaveCount(0);
   });
 
   test('Recuerdos off: no memories link on a person', async ({ page }) => {
