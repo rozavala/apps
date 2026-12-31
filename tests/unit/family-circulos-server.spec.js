@@ -172,6 +172,7 @@ test.describe('Círculos', () => {
   test('the list: each one gets their slice, and nothing of the rest leaks (neighbours, counts, tape titles, places, themes, notes, songs)', async () => {
     const list = async (as) => (await ok('GET', R, as)).body || (await ok('GET', R, as));
     const idsOf = (b) => b.memories.map(m => m.id).sort();
+    fs.writeFileSync(path.join(S.dataDir, '_recuerdos', 'casas.json'), JSON.stringify({ v: 1, casas: [{ id: 'casa-azul', name: 'La casa azul', text: 'Un patio.' }] }));
     const full = await ok('GET', R, 'full');
     expect(idsOf(full)).toEqual(['a-alb-dos', 'a-alb-uno', 'r-' + REC, 'v-cinta-dos-01', 'v-cinta-uno-01', 'v-cinta-uno-02', 'v-cinta-uno-03', 'v-cinta-uno-04', 'v-cinta-uno-05']);
     expect(idsOf(await ok('GET', R, 'admin'))).toEqual(idsOf(full));
@@ -195,6 +196,9 @@ test.describe('Círculos', () => {
     expect(Object.keys(a.colecciones.temas)).toEqual(['verano']);
     expect(a.notas.counts).toEqual({ 'v-cinta-uno-01': 1 });
     expect(a.notas.latest.map(x => x.text)).toEqual(['Nota visible de la playa.']);
+    // "Las casas" are for full access only
+    expect(full.casas.map(c => c.id)).toEqual(['casa-azul']);
+    expect(a.casas).toBeUndefined();
     expect(a.aparte).toEqual([]);
     // the recording a circle put in: shown, without the link to Canciones y poemas
     const ab = await ok('GET', R, 'limAB');

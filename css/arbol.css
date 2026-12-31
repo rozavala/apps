@@ -349,3 +349,11 @@ img.ar-face { border-radius: 50%; object-fit: cover; background: #fff3d6; displa
 
 /* Círculos: a read-only visitor's notice */
 .ar-ro { margin: 12px 0; padding: 10px 14px; border-radius: 12px; background: #EEF5EE; border: 1px solid #BFD8C4; color: #24452E; font-weight: 700; }
+
+/* a person's albums in Google Photos (the family site) */
+.ar-galbums .ar-btn { text-decoration: none; }
+.ar-galadd { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--ar-line); }
+.ar-galadd h4 { margin: 0 0 8px; font-size: 1rem; color: var(--ar-bark); }
+.ar-galadd input { width: 100%; min-height: 46px; padding: 8px 12px; border: 2px solid var(--ar-line); border-radius: 12px; font-size: 1rem; background: #fff; color: var(--ar-ink); box-sizing: border-box; }
+.ar-galadd .ar-btn { margin-top: 12px; }
+.ar-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

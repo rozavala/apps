@@ -57,6 +57,8 @@ const DICHOS = {
 };
 
 const MEDIA = fs.mkdtempSync(path.join(os.tmpdir(), 'brindis-media-'));
+// removed when the worker ends, not in afterAll: a worker may be given more of this file's tests after it
+process.on('exit', () => { fs.rmSync(MEDIA, { recursive: true, force: true }); });
 let haveMedia = false;
 try {
   const ff = (args) => execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y'].concat(args), { stdio: 'ignore', timeout: 20000 });
@@ -67,7 +69,7 @@ try {
 
 /** @type {any} */ let jwks;
 test.beforeAll(async () => { jwks = await FA.jwksServer([key]); });
-test.afterAll(async () => { await new Promise(r => jwks.server.close(r)); fs.rmSync(MEDIA, { recursive: true, force: true }); });
+test.afterAll(async () => { await new Promise(r => jwks.server.close(r)); });
 
 async function shot(page, name, el) {
   if (!SHOTS) return;

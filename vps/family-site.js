@@ -853,7 +853,7 @@ function createHandler(opts) {
   function titleOf(a, k, i) {
     if (k === 'song' && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(i)) { const d = readJson(path.join(dataDir, '_cancionero', 'songs', i + '.json'), null); return d && typeof d.title === 'string' ? cleanText(d.title, 120) : null; }
     if (k === 'album' && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(i)) { const d = readJson(path.join(dataDir, '_albumes', 'albums', i + '.json'), null); return d && typeof d.title === 'string' ? cleanText(d.title, 120) : null; }
-    if (k === 'person' && TREE_ID.test(i)) { const p = tree.person(i); return p && p.name ? cleanText(p.name, 120) : null; }
+    if ((k === 'person' || k === 'foto' || k === 'fotos') && TREE_ID.test(i)) { const p = tree.person(i); return p && p.name ? cleanText(p.name, 120) : null; }
     return null;
   }
   // the roster as the dashboard lists it: everyone, and whether they could sign in at all
@@ -1544,7 +1544,7 @@ function createHandler(opts) {
       const r = await readJsonBody(req);
       if (r.error) return send(res, r.error, { error: 'bad request' });
       const v = r.body;
-      const BEACON = { album: ['albumes', 'hub', 'recuerdos'], tab: ['navidad'], person: ['arbol'], memory: ['recuerdos', 'hub'], play: ['recuerdos'], persona: ['recuerdos'], alive: familyActivity.APPS, end: familyActivity.APPS };
+      const BEACON = { album: ['albumes', 'hub', 'recuerdos'], tab: ['navidad'], person: ['arbol'], foto: ['arbol'], fotos: ['arbol'], memory: ['recuerdos', 'hub'], play: ['recuerdos'], persona: ['recuerdos'], alive: familyActivity.APPS, end: familyActivity.APPS };
       if (!isPlainObject(v) || !BEACON.hasOwnProperty(v.k) || !BEACON[v.k].includes(v.a)) return send(res, 400, { error: 'bad beacon' });
       // an album opened (from the hub, Recuerdos or the old Álbumes page) and a memory from the hub's
       // "Un día como hoy" count for Recuerdos (an album: for Álbumes while Recuerdos is off, see seen())

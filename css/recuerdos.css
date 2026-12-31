@@ -788,3 +788,13 @@ a.rc-sug-mem:focus-visible { outline: 3px solid var(--fam-clay); outline-offset:
 .rc-hfixf textarea { width: 100%; font-size: 1rem; line-height: 1.5; resize: vertical; }
 .rc-hfixed { margin: 14px 0 0; }
 .rc-sug-what { white-space: pre-line; }
+
+/* ---------- "Las casas": the houses, their story and photos (js/recuerdos.js casasPage) ---------- */
+.rc-casa { margin: 0 0 20px; padding: 16px 18px; border-radius: 16px; background: #FFFCF5; border: 1px solid #EBD5C2; }
+.rc-casa h2 { margin: 0; font-family: var(--font-display); font-size: 1.4rem; color: var(--fam-ink); overflow-wrap: anywhere; }
+.rc-casatxt { max-width: 68ch; line-height: 1.55; overflow-wrap: anywhere; }
+.rc-casapics { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+.rc-casapics a { display: block; border-radius: 8px; }
+.rc-casapics a:focus-visible { outline: 3px solid var(--fam-clay); outline-offset: 2px; }
+.rc-casapics img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; border: 1px solid #E6D8C6; background: #EFE6DA; }
+.rc-casapics span { display: block; margin-top: 4px; color: var(--rc-muted); font-size: .88rem; line-height: 1.3; }

@@ -143,6 +143,18 @@ test('the overview: totals, the per-day chart, people, who never came, apps and 
   }
 });
 
+test('the latest visits with what was opened, and the time per app, for everyone and for one person', async ({ page }) => {
+  await open(page);
+  const rec = page.locator('.act-recent li');
+  await expect(rec).toHaveCount(8);
+  await expect(rec.first()).toContainText('Abuela Rosa');
+  await expect(rec.first()).toContainText('Canción o poema: Canción de cuna del sur');
+  await expect(page.locator('.act-apps li').first()).toContainText('min');
+  await rec.first().locator('a').click();
+  await expect(page.locator('#act-time-h')).toBeVisible();
+  await expect(page.locator('.act-apps li').first()).toContainText('Canciones y poemas');
+});
+
 test('the range: 7 days, 90 days, everything', async ({ page }) => {
   const { calls } = await open(page);
   await expect(page.locator('.act-tile b').first()).toBeVisible();
@@ -165,7 +177,7 @@ test('the range: 7 days, 90 days, everything', async ({ page }) => {
 
 test("one person's recent visits: when, how long, the device, and what they opened", async ({ page }) => {
   const { calls } = await open(page);
-  await page.locator('.act-who', { hasText: 'Abuela Rosa' }).click();
+  await page.locator('.act-people .act-who', { hasText: 'Abuela Rosa' }).click();
   await expect(page).toHaveURL(/#\/p\/p0000000000a1$/);
   await expect.poll(() => calls).toContain('GET /api/family/activity/people/p0000000000a1?range=30');
   await expect(page.locator('.act-head h1')).toHaveText('Abuela Rosa «Yaya»');
@@ -197,7 +209,7 @@ test('phone width (390 px): nothing scrolls sideways, people are cards, the tap 
     expect(b && b.height, sel).toBeGreaterThanOrEqual(44);
   }
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'actividad-phone.png'), fullPage: true });
-  await page.locator('.act-who', { hasText: 'Tío Pedro' }).click();
+  await page.locator('.act-people .act-who', { hasText: 'Tío Pedro' }).click();
   await expect(page.locator('.act-visit').first()).toContainText('Verano en el lago');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

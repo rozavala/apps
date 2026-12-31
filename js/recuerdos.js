@@ -491,7 +491,7 @@
       '<p>' + esc(T('Los videos de la familia, los álbumes de fotos y las grabaciones, en una sola línea del tiempo: de lo más nuevo a lo más antiguo.', 'The family\'s home videos, photo albums and recordings on one timeline, newest first.')) + '</p>' +
       '<p class="rc-small" id="rc-icount"' + (counts ? '' : ' hidden') + '>' + esc(counts) + '</p>' +
       (S.sources.albumes && AF ? '<p class="rc-add"><a class="rc-plain rc-aladd" href="#' + NEW_ALBUM + '" data-act="aladd">' + A.icon.plus + '<span>' + esc(T('Agregar un álbum', 'Add an album')) + '</span></a></p>' : '') +
-      coleccionesEntry() + dichosEntry() + vocesEntry() + mapaEntry() + adminEntry() + '</div></section>';
+      casasEntry() + coleccionesEntry() + dichosEntry() + vocesEntry() + mapaEntry() + adminEntry() + '</div></section>';
   }
   function initials(name) {
     var w = String(name || '?').trim().split(/\s+/).filter(function (x) { return /^[\p{L}]/u.test(x); });
@@ -671,6 +671,7 @@
     if (S.view === 'dichos') return top() + dichosPage();
     if (S.view === 'mapa') return top() + mapaPage();
     if (S.view === 'colecciones') return top() + coleccionesPage();
+    if (S.view === 'casas') return top() + casasPage();
     if (S.view === 'voces') return top() + vocesPage();
     var col = colNow();
     var h = top() + (personPage() ? personHero() + personHistoria() + personCumples() + personVoz() + personDichos() : col ? colHero(col) : intro());
@@ -693,6 +694,7 @@
     document.title = p ? p.name + ' · ' + T('Recuerdos', 'Memories') : S.view === 'queue' ? T('Sugerencias · Recuerdos', 'Suggestions · Memories')
       : S.view === 'dichos' ? T('Dichos y brindis · Recuerdos', 'Toasts and sayings · Memories')
       : S.view === 'mapa' ? T('Mapa · Recuerdos', 'Map · Memories') : S.view === 'colecciones' ? T('Colecciones · Recuerdos', 'Collections · Memories')
+      : S.view === 'casas' ? T('Las casas · Recuerdos', 'The houses · Memories')
       : S.view === 'voces' ? T('Voces · Recuerdos', 'Voices · Memories') : T('Recuerdos · Familia', 'Memories · Family');
     if (S.err) {
       root.innerHTML = (S.me ? top() : '') + '<section class="fam-hello"><h1>' + esc(T('No se pudo cargar', 'It could not be loaded')) + '</h1><p>' +
@@ -712,7 +714,7 @@
   function update(focusSel) {
     if (S.view === 'dichos') { updateDichos(focusSel); return; }
     if (S.view === 'mapa') { updateMapa(focusSel); return; }
-    if (S.view === 'colecciones' || S.view === 'voces') {
+    if (S.view === 'colecciones' || S.view === 'casas' || S.view === 'voces') {
       // the cards again (the switch changes them); the focus stays where it was
       var fid = document.activeElement && document.activeElement.id;
       renderAll(); writeAddress();
@@ -736,6 +738,7 @@
     if (S.view === 'dichos') return '?dichos=1' + (S.df.kind ? '&clase=' + encodeURIComponent(S.df.kind) : '') + (S.df.who ? '&quien=' + encodeURIComponent(S.df.who) : '');
     if (S.view === 'mapa') return mapaQuery();
     if (S.view === 'colecciones') return '?colecciones=1';
+    if (S.view === 'casas') return '?casas=1';
     if (S.view === 'voces') return '?voces=1' + (S.vrevView ? '&revisar=1' : '');
     return E.writeQuery(S.f);
   }
@@ -1633,6 +1636,40 @@
     if (!n) return '';
     return '<p class="rc-add"><a class="rc-plain rc-clink" href="recuerdos.html?colecciones=1" data-act="colecciones">' + A.icon.shelf +
       '<span>' + esc(T('Colecciones', 'Collections') + ' (' + n + ')') + '</span></a></p>';
+  }
+  // ---------------------------------------------------------------
+  // "Las casas" (?casas=1, from "Las casas (N)" at the top): the houses the family lived in, with
+  // their story, their photos (the tree's files) and links to what was filmed there. Written by
+  // hand in casas.json (vps/family-recuerdos.js normalizeCasas); only for who sees everything.
+  // ---------------------------------------------------------------
+  function casasEntry() {
+    if (!S.casas || !S.casas.length) return '';
+    return '<p class="rc-add"><a class="rc-plain rc-hslink" href="recuerdos.html?casas=1" data-act="casas">' + A.icon.house +
+      '<span>' + esc(T('Las casas', 'The houses') + ' (' + S.casas.length + ')') + '</span></a></p>';
+  }
+  function goCasas() {
+    S.view = 'casas'; S.f = { q: '', kind: '', person: '', place: '', tag: '', day: '', spot: '' };
+    history.pushState({ rc: 1 }, '', location.pathname + '?casas=1');
+    renderAll(); window.scrollTo(0, 0);
+    var h = root.querySelector('h1'); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
+  }
+  function casaPhoto(p) {
+    var u = '/api/files/arbol/';
+    return '<li><a href="' + u + esc(p.id) + '" target="_blank" rel="noopener"><img src="' + u + esc(p.th || p.id) + '" alt="' + esc(p.t || T('Foto de la casa', 'Photo of the house')) + '" loading="lazy"></a>' +
+      (p.t ? '<span>' + esc(p.t) + '</span>' : '') + '</li>';
+  }
+  function casasPage() {
+    var list = S.casas || [];
+    var h = '<section class="rc-hero rc-dhero">' + A.logo(76) + '<div><p class="rc-small rc-allback"><a class="rc-plain" href="recuerdos.html" data-act="everyone">' + A.icon.back + '<span>' + esc(T('Recuerdos', 'Memories')) + '</span></a></p>' +
+      '<h1>' + esc(T('Las casas', 'The houses')) + '</h1>' +
+      '<p>' + esc(T('Las casas donde vivió la familia, con sus historias y sus fotos.', 'The houses the family lived in, with their stories and photos.')) + '</p></div></section><div id="rc-items">';
+    if (!list.length) return h + '<p class="fam-empty rc-none">' + esc(T('Todavía no hay casas.', 'No houses yet.')) + '</p></div>';
+    return h + list.map(function (c) {
+      var sub = [c.place, c.years].filter(Boolean).join(' · ');
+      return '<article class="rc-casa" id="casa-' + esc(c.id) + '"><h2>' + esc(c.name) + '</h2>' + (sub ? '<p class="rc-small">' + esc(sub) + '</p>' : '') +
+        '<div class="rc-casatxt">' + historiaText(c.text) + '</div>' +
+        (c.photos.length ? '<ul class="rc-casapics">' + c.photos.map(casaPhoto).join('') + '</ul>' : '') + '</article>';
+    }).join('') + '</div>';
   }
   function goColecciones() {
     S.view = 'colecciones'; S.f = { q: '', kind: '', person: '', place: '', tag: '', day: '', spot: '' };
@@ -3755,6 +3792,7 @@
       vPlay(vq.ids, vq.i, vq.label);
       return;
     }
+    if (a === 'casas') { if (!plain) return; ev.preventDefault(); goCasas(); return; }
     if (a === 'colecciones') { if (!plain || !C) return; ev.preventDefault(); goColecciones(); return; }
     if (a === 'col') {
       // a collection: the timeline of its tag, with the collection's header
@@ -3934,6 +3972,7 @@
   function readView() {
     if (isAdmin() && /[?&]sugerencias=1(?:&|$)/.test(location.search)) return 'queue';
     if (M && /[?&]mapa=1(?:&|$)/.test(location.search)) return 'mapa';
+    if (/[?&]casas=1(?:&|$)/.test(location.search)) return 'casas';
     if (C && /[?&]colecciones=1(?:&|$)/.test(location.search)) return 'colecciones';
     if (V && /[?&]voces=1(?:&|$)/.test(location.search)) return 'voces';
     return /[?&]dichos=1(?:&|$)/.test(location.search) ? 'dichos' : 'list';
@@ -3971,6 +4010,7 @@
     S.spots.forEach(function (x) { S.spById[x.id] = x; });
     S.places = lug.places && typeof lug.places === 'object' ? lug.places : null;
     takeNotas(d.notas);
+    S.casas = (Array.isArray(d.casas) ? d.casas : []).filter(function (c) { return c && typeof c.text === 'string' && Array.isArray(c.photos); });
     S.col = d.colecciones && d.colecciones.temas && typeof d.colecciones.temas === 'object' ? { temas: d.colecciones.temas } : { temas: {} };
   }
   function load() {

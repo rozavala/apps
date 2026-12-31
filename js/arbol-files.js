@@ -121,6 +121,31 @@ var ArbolFiles = (function() {
     var p = tree && tree.P[pid], f = p && p.a && Array.isArray(p.a.files) ? p.a.files : [];
     return f.filter(function(x) { return x && /^[a-f0-9]{32}$/.test(String(x.id)); });
   }
+  // ---- a person's albums in Google Photos: P[id].a.links = [{ u, t, by, ts }] (the family site) ----
+  // Only an https link to Google Photos, checked when it is added and again each time it is shown
+  // (the tree is one document many people write). '' when it is not one.
+  var MAX_LINKS = 6;
+  function albumUrl(v) {
+    var s = String(v == null ? '' : v).trim();
+    if (!s || s.length > 500 || /[\s<>"'`\\]/.test(s)) return '';
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = 'https://' + s;
+    var x;
+    try { x = new URL(s); } catch (e) { return ''; }
+    if (x.protocol !== 'https:' || x.username || x.password || x.port) return '';
+    if (x.hostname === 'photos.app.goo.gl') return /^\/[A-Za-z0-9_-]{5,80}\/?$/.test(x.pathname) ? 'https://photos.app.goo.gl' + x.pathname : '';
+    if (x.hostname !== 'photos.google.com') return '';
+    // an album: shared (/share/<id>?key=…) or the owner's own (/album/<id>, /u/0/album/<id>), nothing else of the site
+    var m = /^\/(?:u\/\d{1,2}\/)?(share|album)\/([A-Za-z0-9_-]{5,200})\/?$/.exec(x.pathname);
+    if (!m) return '';
+    var key = x.searchParams.get('key');
+    return 'https://photos.google.com/' + m[1] + '/' + m[2] + (key && /^[A-Za-z0-9_-]{1,200}$/.test(key) ? '?key=' + key : '');
+  }
+  // An album only its owner opens: the rest of the family would get an error.
+  function isPrivateAlbum(u) { return /^https:\/\/photos\.google\.com\/album\//.test(u); }
+  function links(tree, pid) {
+    var p = tree && tree.P[pid], l = p && p.a && Array.isArray(p.a.links) ? p.a.links : [];
+    return l.filter(function(x) { return x && albumUrl(x.u); }).slice(0, MAX_LINKS);
+  }
   function isImage(entry) { return /^image\//.test(entry.type); }
 
   // A face: a square crop of a photo already on the server, cut in the browser.
@@ -145,6 +170,6 @@ var ArbolFiles = (function() {
     }).then(function(id) { return { id: id, src: entry.id, kids: entry.kids ? 1 : 0 }; });
   }
 
-  return { newId: newId, url: url, put: put, typeOf: typeOf, prepare: prepare, upload: upload, remove: remove, list: list, isImage: isImage, makeFace: makeFace, MAX: MAX };
+  return { newId: newId, url: url, put: put, typeOf: typeOf, prepare: prepare, upload: upload, remove: remove, list: list, isImage: isImage, albumUrl: albumUrl, isPrivateAlbum: isPrivateAlbum, links: links, MAX_LINKS: MAX_LINKS, makeFace: makeFace, MAX: MAX };
 })();
 if (typeof window !== 'undefined') window.ArbolFiles = ArbolFiles;

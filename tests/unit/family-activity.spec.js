@@ -102,6 +102,17 @@ test.describe('visits and time', () => {
     expect(v.map(x => [x.m, x.ms])).toEqual([[M2, MIN], [M1, 5 * MIN]]);
   });
 
+  test('the time of a visit splits between its apps and adds up to the visit', () => {
+    const m = 'p0123456789ab', t = Date.parse('2026-12-05T20:00:00Z'), MIN = 60000;
+    const e = (min, a, k) => ({ t: t + min * MIN, m, a, k, d: 'phone' });
+    const [v] = ACT.deriveVisits([e(0, 'hub', 'page'), e(2, 'recuerdos', 'page'), e(12, 'recuerdos', 'end'), e(13, 'arbol', 'page'), e(18, 'arbol', 'end')]);
+    expect(ACT.appTimes(v)).toEqual({ hub: 2 * MIN, recuerdos: 11 * MIN, arbol: 5 * MIN });
+    expect(ACT.cleanEvent({ t, m, a: 'arbol', k: 'foto', i: 'I12', d: 'phone' })).toMatchObject({ k: 'foto', i: 'I12' });
+    expect(ACT.cleanEvent({ t, m, a: 'arbol', k: 'fotos', i: 'https://photos.app.goo.gl/x', d: 'phone' })).toBeNull();
+    const [one] = ACT.deriveVisits([e(0, 'hub', 'page')]);
+    expect(ACT.appTimes(one)).toEqual({ hub: MIN });
+  });
+
   test('"end" closes an open visit, but after a long gap it starts nothing', () => {
     const v = ACT.deriveVisits([ev(M1, '2026-12-05T18:00:00Z'), ev(M1, '2026-12-05T18:20:00Z', 'end'), ev(M1, '2026-12-05T21:00:00Z', 'end')]);
     expect(v.length).toBe(1);

@@ -22,6 +22,8 @@
           "Lo que recuerda la familia"), alive (they used the page after a while: a tap, a
           key, a scroll, at most every 5 minutes), end (they left the
           page or hid it)
+       (more k: foto, a photo of a person in the tree seen large; fotos, a
+          person's Google Photos album opened from the tree; i: the person)
        i  the item, for song / album / person / tab / memory / play / persona / suggest / nota:
           an id, a person's key ('t:I12', 'm:p…') or a tab name
        d  phone, tablet or desktop, from the User-Agent
@@ -55,10 +57,12 @@ const MAX_BUFFER = 5000;
 const FLUSH_MS = 3000;
 const GAP_MS = 30 * 60 * 1000;
 const FLOOR_MS = 60 * 1000;
+const RECENT = 8;          // the latest visits shown on the overview
+const RECENT_STEPS = 4;    // and what was opened in each
 
 const APPS = ['hub', 'arbol', 'tenis', 'navidad', 'cancionero', 'albumes', 'recuerdos', 'patron', 'recetas', 'trivia'];
-const KINDS = ['page', 'song', 'album', 'person', 'tab', 'memory', 'play', 'persona', 'suggest', 'nota', 'alive', 'end'];
-const ITEM_KINDS = ['song', 'album', 'person', 'tab', 'memory', 'play', 'persona', 'suggest', 'nota'];
+const KINDS = ['page', 'song', 'album', 'person', 'tab', 'memory', 'play', 'persona', 'suggest', 'nota', 'foto', 'fotos', 'alive', 'end'];
+const ITEM_KINDS = ['song', 'album', 'person', 'tab', 'memory', 'play', 'persona', 'suggest', 'nota', 'foto', 'fotos'];
 const MARKERS = ['alive', 'end'];
 const DEVICES = ['phone', 'tablet', 'desktop'];
 const NAVIDAD_TABS = ['afiche', 'reparto', 'guion', 'ensayar', 'dia', 'ajustes', 'otra'];   // otra: any other celebration's tab
@@ -109,7 +113,7 @@ function cleanEvent(e) {
   const out = { t: Math.round(e.t), m: e.m, a: e.a, k: e.k };
   if (ITEM_KINDS.includes(e.k)) {
     const i = typeof e.i === 'string' ? e.i : '';
-    const ok = e.k === 'song' ? SONG_ID.test(i) : e.k === 'album' ? ALBUM_ID.test(i) : e.k === 'person' ? TREE_ID.test(i)
+    const ok = e.k === 'song' ? SONG_ID.test(i) : e.k === 'album' ? ALBUM_ID.test(i) : e.k === 'person' || e.k === 'foto' || e.k === 'fotos' ? TREE_ID.test(i)
       : e.k === 'memory' || e.k === 'play' || e.k === 'suggest' || e.k === 'nota' ? MEMORY_ID.test(i) : e.k === 'persona' ? PERSON_KEY.test(i) : NAVIDAD_TABS.includes(i);
     if (!ok) return null;
     out.i = i;
@@ -147,6 +151,43 @@ function deriveVisits(events, o) {
     const device = Object.keys(dev).sort((a, b) => dev[b] - dev[a] || DEVICES.indexOf(a) - DEVICES.indexOf(b))[0] || 'desktop';
     return { m: v.m, start: v.first, end: v.last, ms: Math.max(floor, v.last - v.first), day: dayOf(v.first), device, country, events: v.events };
   }).sort((a, b) => b.start - a.start);
+}
+
+/**
+ * How a visit's time splits between the apps: { app: ms }. The time from one
+ * event to the next is the app's of the first; the floor (a one-page visit
+ * counts a minute) goes to the last one. The parts add up to the visit's ms.
+ */
+function appTimes(v) {
+  const out = {};
+  const ev = v.events;
+  for (let i = 0; i < ev.length - 1; i++) out[ev[i].a] = (out[ev[i].a] || 0) + ev[i + 1].t - ev[i].t;
+  const last = ev[ev.length - 1];
+  const rest = v.ms - (last.t - ev[0].t);
+  if (rest > 0) out[last.a] = (out[last.a] || 0) + rest;
+  return out;
+}
+/** Minutes per app of some visits, most first: [{ app, minutes }]. */
+function minutesPerApp(visits) {
+  const sum = {};
+  for (const v of visits) { const t = appTimes(v); for (const a of Object.keys(t)) sum[a] = (sum[a] || 0) + t[a]; }
+  return APPS.filter(a => sum[a] > 0).map(a => ({ app: a, minutes: Math.round(sum[a] / 60000) })).sort((a, b) => b.minutes - a.minutes);
+}
+/** What was opened in a visit, in order, with titles; a reload of the same thing is one. */
+function stepsOf(v, title) {
+  const steps = [];
+  for (const e of v.events) {
+    if (MARKERS.includes(e.k)) continue;
+    const prev = steps[steps.length - 1];
+    if (prev && prev.a === e.a && prev.k === e.k && prev.i === e.i) continue;
+    const s = { t: e.t, a: e.a, k: e.k };
+    if (e.i) {
+      s.i = e.i;
+      if (e.k !== 'tab') { const t = safeTitle(title, e.a, e.k, e.i); if (t) s.title = t; else s.gone = true; }
+    }
+    steps.push(s);
+  }
+  return steps;
 }
 
 // ---------------------------------------------------------------
@@ -364,12 +405,13 @@ function summary(input) {
   people.sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0) || a.name.localeCompare(b.name, 'es'));
 
   // per app
+  const mins = Object.fromEntries(minutesPerApp(visits).map(x => [x.app, x.minutes]));
   const apps = APPS.map(a => {
     const ppl = new Set();
     let n = 0, opens = 0;
     for (const v of visits) if (v.events.some(e => e.a === a)) { n++; ppl.add(v.m); }
     for (const e of inRange) if (e.a === a && !MARKERS.includes(e.k)) opens++;
-    return { app: a, visits: n, people: ppl.size, opens };
+    return { app: a, visits: n, people: ppl.size, opens, minutes: mins[a] || 0 };
   }).filter(x => x.visits > 0).sort((a, b) => b.visits - a.visits || b.people - a.people);
 
   // the most opened items
@@ -390,10 +432,23 @@ function summary(input) {
   const byKind = {};
   for (const it of top) { const k = it.kind; if (!byKind[k]) byKind[k] = []; if (byKind[k].length < 10) byKind[k].push(it); }
 
+  // the latest visits of everyone: who, when, and the last things opened in each
+  const names = new Map(people.map(p => [p.id, p]));
+  const recent = visits.slice(0, RECENT).map(v => {
+    const steps = stepsOf(v, input.title), p = names.get(v.m) || {};
+    const o = { m: v.m, name: p.name || '?', start: v.start, minutes: Math.max(1, Math.round(v.ms / 60000)), device: v.device, opened: steps.length };
+    if (p.nick) o.nick = p.nick;
+    if (p.guest) o.guest = true;
+    // the things opened say more than the pages they are on
+    const things = steps.filter(s => s.k !== 'page');
+    o.steps = (things.length ? things : steps).slice(-RECENT_STEPS);
+    return o;
+  });
+
   return {
     range: input.range, from: r.from, to: r.to, tz: TZ, today,
     totals: { people: per.size, visits: visits.length, minutes: Math.round(visits.reduce((s, v) => s + v.ms, 0) / 60000) },
-    days, people, apps, items: byKind
+    days, people, apps, recent, items: byKind
   };
 }
 
@@ -427,25 +482,14 @@ function personVisits(input) {
   return {
     range: input.range, from: r.from, to: r.to, tz: TZ,
     totals: { visits: visits.length, minutes: Math.round(visits.reduce((s, v) => s + v.ms, 0) / 60000) },
+    apps: minutesPerApp(visits),
     visits: visits.slice(0, 60).map(v => {
-      const steps = [];
-      for (const e of v.events) {
-        if (MARKERS.includes(e.k)) continue;
-        const prev = steps[steps.length - 1];
-        if (prev && prev.a === e.a && prev.k === e.k && prev.i === e.i) continue;   // a reload of the same thing
-        const s = { t: e.t, a: e.a, k: e.k };
-        if (e.i) {
-          s.i = e.i;
-          if (e.k !== 'tab') { const t = safeTitle(input.title, e.a, e.k, e.i); if (t) s.title = t; else s.gone = true; }
-        }
-        steps.push(s);
-      }
-      return { start: v.start, end: v.end, minutes: Math.max(1, Math.round(v.ms / 60000)), device: v.device, country: v.country || undefined, steps };
+      return { start: v.start, end: v.end, minutes: Math.max(1, Math.round(v.ms / 60000)), device: v.device, country: v.country || undefined, steps: stepsOf(v, input.title) };
     })
   };
 }
 
 module.exports = {
-  create, summary, personVisits, deriveVisits, cleanEvent, deviceOf, countryOf, dayOf, addDays, rangeDays,
+  create, summary, personVisits, deriveVisits, appTimes, cleanEvent, deviceOf, countryOf, dayOf, addDays, rangeDays,
   APPS, KINDS, NAVIDAD_TABS, RANGES, TZ, KEEP_DAYS, MAX_DAY_BYTES, GAP_MS, FLOOR_MS
 };

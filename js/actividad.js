@@ -13,7 +13,8 @@
      - the people: last seen, visits, time, apps, device; a tap opens
        their recent visits and what they opened in each. Who is on the
        roster and never came in is listed apart;
-     - each app's visits, and the most opened songs, albums, memories
+     - the latest visits of everyone, with what they opened;
+     - each app's visits and time, and the most opened songs, albums, memories
        (and played videos, people's pages and suggestions sent) of
        Recuerdos, people in the tree and Navidad tabs, with their titles.
    Times are Pacific (America/Los_Angeles), like the day files.
@@ -48,6 +49,8 @@
     play: ['Videos más vistos (Recuerdos)', 'Most played videos (Memories)'],
     persona: ['Personas más vistas (Recuerdos)', 'Most viewed people (Memories)'],
     suggest: ['Recuerdos con más sugerencias', 'Memories with the most suggestions'],
+    foto: ['Árbol: personas con más fotos vistas', 'Tree: people whose photos were seen most'],
+    fotos: ['Álbumes de Google Fotos más abiertos (Árbol)', 'Most opened Google Photos albums (tree)'],
     nota: ['Recuerdos donde más contó la familia', 'Memories the family told the most about']
   };
   var C_VISITS = '#3F8A57', C_PEOPLE = '#6a4ce2';   // validated together (dataviz validator, light surface)
@@ -117,6 +120,8 @@
     if (s.k === 'song') return T('Canción o poema: ', 'Song or poem: ') + what;
     if (s.k === 'album') return T('Álbum: ', 'Album: ') + what;
     if (s.k === 'person') return T('Árbol: ', 'Tree: ') + what;
+    if (s.k === 'foto') return T('Fotos de: ', 'Photos of: ') + what;
+    if (s.k === 'fotos') return T('Google Fotos de: ', 'Google Photos of: ') + what;
     if (s.k === 'memory') return T('Recuerdo: ', 'Memory: ') + what;
     if (s.k === 'play') return T('Video: ', 'Video: ') + what;
     if (s.k === 'persona') return T('Recuerdos de: ', 'Memories of: ') + what;
@@ -245,18 +250,41 @@
     return h + '</section>';
   }
 
+  // ---- the latest visits, everyone's ----
+  function recentSection(list) {
+    if (!list || !list.length) return '';
+    return '<section class="fam-sec act-card" aria-labelledby="act-rec-h"><h2 class="fam-h2" id="act-rec-h">' + esc(T('Lo último', 'Latest')) + '</h2><ol class="act-recent">' +
+      list.map(function(v) {
+        var more = v.opened - v.steps.length;
+        return '<li><p class="act-vhead"><b><a href="#/p/' + esc(v.m) + '" class="act-who">' + esc(personName(v)) + '</a></b><small>' +
+          esc([lastSeen(v.start), minutes(v.minutes), v.device ? P(DEVICE[v.device]) : ''].filter(Boolean).join(' · ')) + '</small></p>' +
+          '<p class="act-did">' + v.steps.map(function(s) { return esc(stepText(s)); }).join('<br>') +
+          (more > 0 && v.steps.some(function(s) { return s.k !== 'page'; }) ? '<br><span class="act-more">' + esc(T('y ' + more + ' más', 'and ' + more + ' more')) + '</span>' : '') + '</p></li>';
+      }).join('') + '</ol></section>';
+  }
+
   // ---- apps and items ----
+  // one person's time in each app, on their page
+  function timeSection(apps) {
+    if (!apps || !apps.length) return '';
+    var max = apps.reduce(function(m, a) { return Math.max(m, a.minutes); }, 1);
+    return '<section class="fam-sec act-card" aria-labelledby="act-time-h"><h2 class="fam-h2" id="act-time-h">' + esc(T('Tiempo por app', 'Time per app')) + '</h2>' +
+      '<ul class="act-apps">' + apps.map(function(a) {
+        return '<li><span class="act-aname">' + esc(P(APP[a.app])) + '</span><span class="act-abar" aria-hidden="true"><i style="width:' + Math.max(2, Math.round(a.minutes / max * 100)) + '%"></i></span>' +
+          '<span class="act-aval"><b>' + esc(a.minutes < 1 ? T('menos de 1 min', 'under 1 min') : minutes(a.minutes)) + '</b></span></li>';
+      }).join('') + '</ul></section>';
+  }
   function appsSection(apps) {
     if (!apps.length) return '';
     var max = apps.reduce(function(m, a) { return Math.max(m, a.visits); }, 1);
     return '<section class="fam-sec act-card" aria-labelledby="act-apps-h"><h2 class="fam-h2" id="act-apps-h">' + esc(T('Por app', 'Per app')) + '</h2>' +
       '<ul class="act-apps">' + apps.map(function(a) {
         return '<li><span class="act-aname">' + esc(P(APP[a.app])) + '</span><span class="act-abar" aria-hidden="true"><i style="width:' + Math.max(2, Math.round(a.visits / max * 100)) + '%"></i></span>' +
-          '<span class="act-aval"><b>' + a.visits + '</b> ' + esc(a.visits === 1 ? T('visita', 'visit') : T('visitas', 'visits')) + ' · ' + a.people + ' ' + esc(a.people === 1 ? T('persona', 'person') : T('personas', 'people')) + '</span></li>';
+          '<span class="act-aval"><b>' + a.visits + '</b> ' + esc(a.visits === 1 ? T('visita', 'visit') : T('visitas', 'visits')) + ' · ' + a.people + ' ' + esc(a.people === 1 ? T('persona', 'person') : T('personas', 'people')) + ' · ' + esc(a.minutes < 1 ? T('menos de 1 min', 'under 1 min') : minutes(a.minutes)) + '</span></li>';
       }).join('') + '</ul></section>';
   }
   function itemsSection(items) {
-    var kinds = ['song', 'album', 'memory', 'play', 'persona', 'suggest', 'nota', 'person', 'tab'].filter(function(k) { return items && items[k] && items[k].length; });
+    var kinds = ['song', 'album', 'memory', 'play', 'persona', 'suggest', 'nota', 'person', 'foto', 'fotos', 'tab'].filter(function(k) { return items && items[k] && items[k].length; });
     if (!kinds.length) return '';
     return '<section class="fam-sec act-card" aria-labelledby="act-items-h"><h2 class="fam-h2" id="act-items-h">' + esc(T('Lo más abierto', 'Most opened')) + '</h2><div class="act-items">' +
       kinds.map(function(k) {
@@ -277,7 +305,7 @@
     h += '<section class="act-head"><h1>' + esc(personName(p)) + '</h1>' + rangeBar() +
       '<p class="act-sub">' + esc(rangeText()) + ' · ' + esc(d.totals.visits + ' ' + (d.totals.visits === 1 ? T('visita', 'visit') : T('visitas', 'visits')) + ' · ' + minutes(d.totals.minutes)) + '</p></section>';
     if (!d.visits.length) return h + '<p class="fam-empty">' + esc(p.canSignIn === false ? T('No entra al sitio (no tiene correo en la lista).', 'Does not sign in (no email on the list).') : T('No entró en este período.', 'Did not come in during this period.')) + '</p>' + estimateNote();
-    h += '<ol class="act-visits">' + d.visits.map(function(v) {
+    h += timeSection(d.apps) + '<ol class="act-visits">' + d.visits.map(function(v) {
       var meta = [minutes(v.minutes), v.device ? P(DEVICE[v.device]) : '', v.country || ''].filter(Boolean).join(' · ');
       return '<li class="act-visit"><p class="act-vhead"><b>' + esc(dayLabel(dayKey(v.start), true) + ', ' + time(v.start) + (v.end > v.start ? '–' + time(v.end) : '')) + '</b><small>' + esc(meta) + '</small></p>' +
         '<ul class="act-steps">' + (v.steps || []).map(function(s) {
@@ -311,7 +339,7 @@
     if (!d) { root.innerHTML = h + (S.err ? '' : '<p class="fam-loading">' + esc(T('Cargando…', 'Loading…')) + '</p>'); return; }
     h += tiles(d.totals) + estimateNote();
     // the chart needs its box's width: draw the rest, then the chart into it
-    h += chartSection(d.days) + peopleSection(d.people) + appsSection(d.apps) + itemsSection(d.items);
+    h += chartSection(d.days) + recentSection(d.recent) + peopleSection(d.people) + appsSection(d.apps) + itemsSection(d.items);
     root.innerHTML = h;
     redrawChart();
   }

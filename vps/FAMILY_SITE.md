@@ -115,7 +115,8 @@ What the family gets:
   tree person, give an email they will sign in with, remove.
 - **Actividad** (`actividad.html`, for the site's organizer only:
   `FAMILY_STATS_VIEWERS`, else the admins): who comes in, how often, for
-  how long (estimated) and what they open; a link in the hub's settings.
+  how long (estimated) and what they open; the latest visits, and the time spent
+  in each app; a link on the hub, just above the settings.
   Everyone else gets a 404 and sees no link. The hub's footer says, for
   everyone, that the site notes which pages are visited and that only the
   organizer sees it. See "Actividad" below.
@@ -1071,6 +1072,22 @@ albums with no cover are fetched in the background, one every 3 seconds
 (the page looks again a few times while they come). One that fails is tried again after 6 hours, or at
 once with "Buscar portadas que faltan". An album nobody added through the
 page is edited by admins only.
+
+### "Las casas"
+
+`recuerdos.html?casas=1` (a link at the top of Recuerdos when there is at
+least one): the houses the family lived in, from
+`DATA_DIR/_recuerdos/casas.json`, written by hand and read again when it
+changes (`normalizeCasas` in `vps/family-recuerdos.js` has the format and
+checks it; `[words](v-<moment>)` links a memory). Its photos are files of the
+tree (`/api/files/arbol/<id>`), so none show while Árbol is off. Someone
+limited to a circle does not get it.
+
+### Google Photos albums on a person (Árbol)
+
+`P[id].a.links = [{ u, t, by, ts }]`: at most 6, only links to a Google
+Photos album (checked when added and again when shown). Anyone with full
+access adds one; an admin or who added it removes it.
 
 ## Recuerdos
 

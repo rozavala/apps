@@ -1163,6 +1163,59 @@ function coleccionesStore(dataDir, say) {
 }
 
 // ---------------------------------------------------------------
+// "Las casas": DATA_DIR/_recuerdos/casas.json, the houses the family lived in (written by hand)
+// ---------------------------------------------------------------
+const CASA_ID = /^[a-z0-9][a-z0-9-]{0,39}$/, CASA_FILE = /^[a-f0-9]{32}$/;
+/**
+ * casas.json, checked (exported: check a file before loading it by hand):
+ *   { v: 1, casas: [ { id, name, place?, years?, text, photos?: [ { id, th?, t? } ] } ] }
+ * in the order shown. text: paragraphs split by a blank line; [words](v-<moment>) links a memory,
+ * as in "Su historia". A photo is one of the tree's files (/api/files/arbol/<id>). A bad entry is
+ * left out with its reason. Returns { casas, problems }.
+ */
+function normalizeCasas(d) {
+  const problems = [], casas = [], seen = new Set();
+  if (!isPlainObject(d) || (d.v !== undefined && d.v !== 1) || !Array.isArray(d.casas)) return { casas, problems: ['not { v: 1, casas: [...] }'] };
+  d.casas.slice(0, 40).forEach((c, i) => {
+    const at = 'casa ' + (isPlainObject(c) && str(c.id) ? '"' + c.id.slice(0, 40) + '"' : i + 1);
+    if (!isPlainObject(c) || !str(c.id) || !CASA_ID.test(c.id)) { problems.push(at + ': no good id; left out'); return; }
+    if (seen.has(c.id)) { problems.push(at + ': already there; left out'); return; }
+    const name = cleanText(c.name, 80), text = str(c.text) ? cleanBlock(c.text, 4000) : '';
+    if (!name || !text) { problems.push(at + ': needs a name and a text; left out'); return; }
+    if (c.text.length > 4000) problems.push(at + ': its text is cut at 4000 characters');
+    seen.add(c.id);
+    const out = { id: c.id, name, text, photos: [] };
+    const place = cleanText(c.place, 120), years = cleanText(c.years, 40);
+    if (place) out.place = place;
+    if (years) out.years = years;
+    for (const p of Array.isArray(c.photos) ? c.photos.slice(0, 24) : []) {
+      if (!isPlainObject(p) || !str(p.id) || !CASA_FILE.test(p.id)) { problems.push(at + ': a photo with no good id; left out'); continue; }
+      const f = { id: p.id, t: cleanText(p.t, 160) || '' };
+      if (str(p.th) && CASA_FILE.test(p.th)) f.th = p.th;
+      out.photos.push(f);
+    }
+    casas.push(out);
+  });
+  if (d.casas.length > 40) problems.push('more than 40 casas; the rest left out');
+  return { casas, problems };
+}
+/** casas.json: get() the checked list (read again when it changes; none: an empty list). */
+function casasStore(dataDir, say) {
+  const file = path.join(dataDir, '_recuerdos', 'casas.json');
+  let cache = null;
+  return { get() {
+    let st;
+    try { st = fs.statSync(file); } catch { cache = null; return []; }
+    if (!cache || cache.mtimeMs !== st.mtimeMs || cache.size !== st.size) {
+      const r = normalizeCasas(readJson(file));
+      for (const p of r.problems) say('casas.json: ' + p);
+      cache = { mtimeMs: st.mtimeMs, size: st.size, casas: r.casas };
+    }
+    return cache.casas;
+  } };
+}
+
+// ---------------------------------------------------------------
 // Suggestions: one small file each, open or archived
 // ---------------------------------------------------------------
 /** A suggestion file, checked: { v, id, memory, kind, payload, by, at, status, doneBy?, doneAt? } or null. */
@@ -1394,6 +1447,7 @@ function create(deps) {
   const dichos = dichosStore(dataDir, tapes.say);
   const lugares = lugaresStore(dataDir, tapes.say);
   const colecciones = coleccionesStore(dataDir, tapes.say);
+  const casas = casasStore(dataDir, tapes.say);
   const transcripts = DICHO.store(dataDir, tapes.say);
   const dichoAllowed = DICHO.limiter(now, 40, 60 * 1000);   // searches a person may make a minute
   const clipsDir = path.join(dataDir, '_recuerdos', 'clips');
@@ -2175,6 +2229,8 @@ function create(deps) {
       out.sources.dicho = transcripts.count(lim ? [...new Set(b.memories.filter(m => m.kind === 'video').map(m => m.open.tape))] : tapes.all().map(t => t.id));
       out.historias = stories;
       out.notas = notasSummary(b.memories);   // "Lo que recuerda la familia": how many a memory, and the latest
+      // "Las casas": for full access only; its pictures are the tree's, so none while Árbol is off
+      if (!lim) out.casas = casas.get().map(c => deps.enabled('arbol') ? c : Object.assign({}, c, { photos: [] }));
       if (me.isAdmin) out.suggestions = suggestions.open().length;
       if (lim) out.memories = out.memories.map(limitedMemory);
       return send(res, 200, out);
@@ -2555,4 +2611,4 @@ function create(deps) {
   return { handle, today, memories, titles, personName, coverAllowed, noteAuthors, circleReport, quizData };
 }
 
-module.exports = { LIMITED_ROUTES, writeWithHistory, create, buildMemories, buildAll, buildDichos, normalizeDichos, normalizeNotas, checkDicho, normalizeLugares, normalizeColecciones, lookupSpots, checkSpot, spotId, cleanBlock, checkTape, checkDate, checkPerson, checkNames, checkHistorias, checkDisplayName, peopleContext, googleLink, titleLead, serveFile, checkVozCut, TZ, LIMITS, CLIP, POSTER, VOZ, DICHO_KINDS, NOTA_ID };
+module.exports = { LIMITED_ROUTES, writeWithHistory, create, buildMemories, buildAll, buildDichos, normalizeDichos, normalizeNotas, checkDicho, normalizeLugares, normalizeColecciones, normalizeCasas, lookupSpots, checkSpot, spotId, cleanBlock, checkTape, checkDate, checkPerson, checkNames, checkHistorias, checkDisplayName, peopleContext, googleLink, titleLead, serveFile, checkVozCut, TZ, LIMITS, CLIP, POSTER, VOZ, DICHO_KINDS, NOTA_ID };

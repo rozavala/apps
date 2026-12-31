@@ -350,7 +350,7 @@
 .fam-foot span { overflow-wrap: anywhere; }
 .fam-privacy { flex-basis: 100%; margin: 4px 0 0; font-size: .86rem; color: var(--text-muted); }
 
-/* ---------- Actividad: the link in the settings (its viewers only) ---------- */
+/* ---------- Actividad: the link above the settings (its viewers only) ---------- */
 .fam-actlink {
   display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px;
   padding: 12px 14px; margin-bottom: 6px; border-radius: 14px; text-decoration: none; color: var(--fam-ink);
