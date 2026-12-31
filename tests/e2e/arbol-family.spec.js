@@ -178,6 +178,33 @@ test.describe('Árbol familiar on the family site', () => {
     await expect(page.locator('#ar-file')).toHaveCount(0);
   });
 
+  test('anyone adds a Google Photos album: a button on the person; only real album links; who added it removes it', async ({ page }) => {
+    const server = await open(page, { linked: true });
+    await person(page, DEAD);
+    await page.locator('[data-act="fileadd"]').click();
+    for (const bad of ['https://example.com/album/abcdef', 'javascript:alert(1)', 'https://photos.google.com/photo/abcdef', 'https://photos.google.com.example.com/share/abcdef']) {
+      await page.locator('#ar-lurl').fill(bad);
+      await page.locator('[data-act="linkadd"]').click();
+      await expect(page.locator('.ar-galadd [role="status"]')).toContainText('no es el enlace');
+    }
+    await page.locator('#ar-lurl').fill('https://photos.google.com/album/abcdefgh');
+    await page.locator('[data-act="linkadd"]').click();
+    await expect(page.locator('.ar-galadd [role="status"]')).toContainText('solo lo puedes abrir tú');
+    await expect(page.locator('.ar-galbums')).toHaveCount(0);
+    await page.locator('#ar-lurl').fill('photos.app.goo.gl/InventadoAbc123?x=1');
+    await page.locator('#ar-ltitle').fill('Fotos <b>de Giuseppe</b>');
+    await page.locator('[data-act="linkadd"]').click();
+    const btn = page.locator('.ar-galbums a');
+    await expect(btn).toHaveAttribute('href', 'https://photos.app.goo.gl/InventadoAbc123');
+    await expect(btn).toHaveAttribute('target', '_blank');
+    await expect(btn).toHaveAttribute('data-seen', 'arbol:fotos:' + DEAD);
+    await expect(btn).toContainText('Fotos <b>de Giuseppe</b>');
+    if (process.env.ACT_SHOTS) await page.screenshot({ path: path.join(process.env.ACT_SHOTS, 'arbol-album.png'), fullPage: true });
+    await expect.poll(() => server.puts.some(p => p === '_household/family_tree')).toBe(true);
+    await page.locator('[data-act="linkdel"]').click();
+    await expect(page.locator('.ar-galbums')).toHaveCount(0);
+  });
+
   test('an admin opens the 🔒 area without a PIN and links the family\'s people', async ({ page }) => {
     await open(page, { admin: true, linked: true });
     await page.click('[data-act=parent]');

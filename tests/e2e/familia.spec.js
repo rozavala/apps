@@ -222,17 +222,16 @@ test.describe('Actividad (the owner-only dashboard)', () => {
     await expect(page.getByText('Actividad del sitio')).toHaveCount(0);
   });
 
-  test('a viewer finds it in the settings; a viewer who is not an admin gets settings with only that', async ({ page }) => {
+  test('a viewer finds it on the hub, settings closed; a viewer who is not an admin too, with no settings', async ({ page }) => {
     await open(page, { me: { isAdmin: true, canSeeActivity: true } });
     await page.locator('#fam-admin summary').click();
-    const link = page.locator('#fam-admin a.fam-actlink');
+    const link = page.locator('a.fam-actlink');
     await expect(link).toHaveAttribute('href', 'actividad.html');
     await expect(link).toContainText('Actividad del sitio');
     await expect(page.locator('#fam-admin .fam-switch').first()).toBeVisible();
     await open(page, { me: { isAdmin: false, canSeeActivity: true } });
-    await expect(page.locator('#fam-admin summary')).toContainText('Ajustes');
-    await page.locator('#fam-admin summary').click();
-    await expect(page.locator('#fam-admin a.fam-actlink')).toBeVisible();
+    await expect(page.locator('a.fam-actlink')).toBeVisible();
+    await expect(page.locator('#fam-admin')).toHaveCount(0);
     await expect(page.locator('#fam-admin .fam-switch, #fam-admin .fam-members, [data-act=save]')).toHaveCount(0);
     // only `true` counts
     await open(page, { me: { isAdmin: false, canSeeActivity: 'yes' } });

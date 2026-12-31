@@ -70,6 +70,8 @@ const TAPES = {
 // Media made here, once: a 2-second clip and a few posters (ffmpeg's own patterns)
 // ---------------------------------------------------------------
 const MEDIA = fs.mkdtempSync(path.join(os.tmpdir(), 'recuerdos-media-'));
+// removed when the worker ends, not in afterAll: a worker may be given more of this file's tests after it
+process.on('exit', () => { fs.rmSync(MEDIA, { recursive: true, force: true }); });
 let haveMedia = false;
 function makeMedia() {
   const ff = (args) => execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y'].concat(args), { stdio: 'ignore', timeout: 20000 });
@@ -86,7 +88,7 @@ const poster = (i) => haveMedia ? fs.readFileSync(path.join(MEDIA, 'p' + i + '.j
 
 /** @type {any} */ let jwks;
 test.beforeAll(async () => { jwks = await FA.jwksServer([key]); });
-test.afterAll(async () => { await new Promise(r => jwks.server.close(r)); fs.rmSync(MEDIA, { recursive: true, force: true }); });
+test.afterAll(async () => { await new Promise(r => jwks.server.close(r)); });
 
 async function shot(page, name, full = true) {
   if (!SHOTS) return;

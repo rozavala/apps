@@ -81,7 +81,7 @@
        it to admins too;
      - for the viewers of Actividad only (FAMILY_STATS_VIEWERS, else the
        admins; the server says so with canSeeActivity): a link to
-       actividad.html in the settings. Nobody else sees it, and the server
+       actividad.html just above the settings. Nobody else sees it, and the server
        answers them 404;
      - "Instalar como app": a small hint low on the page (after "Más") to put the site on
        the home screen as an app (vps/FAMILY_SITE.md "Instalar como app"):
@@ -995,15 +995,10 @@
   }
 
   function admin() {
-    if (!S.me.isAdmin && S.me.canSeeActivity) {
-      // a viewer of Actividad who is not an admin: settings with just that
-      return '<details class="fam-admin" id="fam-admin"' + (S.adminOpen ? ' open' : '') + '><summary>' + ART.gear + '<span>' + esc(T('Ajustes', 'Settings')) + '</span>' + ART.chev + '</summary><div class="fam-admin-body">' + activityLink() + '</div></details>';
-    }
     if (!S.me.isAdmin || !S.cfg) return '';
     if (!S.draft) S.draft = draftFrom(S.cfg);
     var D = S.draft;
     var h = '<details class="fam-admin" id="fam-admin"' + (S.adminOpen ? ' open' : '') + '><summary>' + ART.gear + '<span>' + esc(T('Ajustes (administrador)', 'Settings (admin)')) + '</span>' + ART.chev + '</summary><div class="fam-admin-body">';
-    h += activityLink();
     h += photoAdmin();
     h += '<div><h3>' + esc(T('Apps', 'Apps')) + '</h3>' + S.cfg.apps.map(function(a) {
       return '<label class="fam-switch"><input type="checkbox" data-app="' + esc(a.id) + '"' + (D.apps[a.id] ? ' checked' : '') + '><span>' + esc(L(a.title)) + '<small>' + esc(L(a.about)) + '</small></span></label>';
@@ -1041,7 +1036,7 @@
     }
     // "Un día como hoy" first, big; "Ponme recuerdos"; the three choices; what is coming and the
     // song of the day; then, quieter: the family photo, "Más", the install hint, the settings, the footer
-    root.innerHTML = top() + recuerdos() + ponme() + doors() + events() + cancionero() + banner() + more() + installHint() + admin() + foot();
+    root.innerHTML = top() + recuerdos() + ponme() + doors() + events() + cancionero() + banner() + more() + installHint() + (S.me.canSeeActivity ? '<div class="fam-acthome">' + activityLink() + '</div>' : '') + admin() + foot();
   }
 
   function elsewhere() {

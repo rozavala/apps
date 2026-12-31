@@ -818,7 +818,7 @@ var Arbol = (function() {
       (code || v.birthPlace ? '<p class="ar-born">' + flagHtml(code, 30) + '<span>' + esc(T('Nació en ', 'Born in ')) + esc(v.birthPlace || countryName(code)) + '</span></p>' : '') +
       '</div></section>' +
       '<div class="ar-actions"><button class="ar-btn" data-act="treefrom" data-id="' + esc(id) + '">🌳 ' + esc(T('Ver su árbol', 'See their tree')) + '</button>' +
-      (!isLittle() && me && id !== me ? '<button class="ar-btn alt" data-act="relwith" data-id="' + esc(id) + '">🔗 ' + esc(T('¿Cómo somos parientes?', 'How are we related?')) + '</button>' : '') + recuerdosBtn(id) + '</div>' + historiaSection(id) +
+      (!isLittle() && me && id !== me ? '<button class="ar-btn alt" data-act="relwith" data-id="' + esc(id) + '">🔗 ' + esc(T('¿Cómo somos parientes?', 'How are we related?')) + '</button>' : '') + recuerdosBtn(id) + '</div>' + linksSection(id) + historiaSection(id) +
       (isLittle() ? '' : (tl ? '<h3 class="ar-h3">' + esc(T('Su vida', 'Their life')) + '</h3><ol class="ar-tl">' + tl + '</ol>' : '')) +
       (!isLittle() && map ? '<h3 class="ar-h3">' + esc(T('Sus lugares', 'Their places')) + '</h3>' + map : '') +
       (notes ? '<h3 class="ar-h3">' + esc(T('Historias', 'Stories')) + '</h3><div class="ar-notes">' + notes + '</div>' : '') +
@@ -866,6 +866,55 @@ var Arbol = (function() {
     }).join('');
     return '<h3 class="ar-h3">' + esc(T('Fotos y documentos', 'Photos and documents')) + '</h3><div class="ar-files">' + tiles + '</div>';
   }
+  // "Fotos y videos": their albums in Google Photos, a button each (the family site). Shown by the
+  // same rule as their files; the link opens in a new tab and says nothing of where it came from.
+  function seesLinks(id) { return FAM && !(livingSet[id] && !(tree.cfg && tree.cfg.living) && !parentOk); }
+  function linksSection(id) {
+    var list = seesLinks(id) ? Files.links(tree, id) : [];
+    if (!list.length) return '';
+    return '<div class="ar-actions ar-galbums">' + list.map(function(l) {
+      return '<a class="ar-btn alt" href="' + esc(Files.albumUrl(l.u)) + '" target="_blank" rel="noopener noreferrer" data-seen="arbol:fotos:' + esc(id) + '">📷 ' +
+        esc(l.t || T('Fotos y videos', 'Photos and videos')) + '<span class="ar-sr"> ' + esc(T('(Google Fotos, se abre aparte)', '(Google Photos, opens in a new tab)')) + '</span></a>';
+    }).join('') + '</div>';
+  }
+  // The form for them, in the panel to add photos: anyone may add one, and remove what they added (an admin, any).
+  function linksPanel(id) {
+    if (!FAM || RO) return '';
+    var list = Files.links(tree, id), L = st.lnk && st.lnk.pid === id ? st.lnk : {};
+    var rows = list.filter(function(l) { return parentOk || (l.by && l.by === kidKey); }).map(function(l) {
+      return '<li><span class="ar-fname">📷 ' + esc(l.t || T('Fotos y videos', 'Photos and videos')) + '</span><button class="ar-link" data-act="linkdel" data-u="' + esc(l.u) + '">' + esc(T('Quitar', 'Remove')) + '</button></li>';
+    }).join('');
+    return '<div class="ar-galadd"><h4>' + esc(T('Álbum de Google Fotos', 'Google Photos album')) + '</h4>' + (rows ? '<ul class="ar-flist">' + rows + '</ul>' : '') +
+      (list.length >= Files.MAX_LINKS ? '' :
+      '<label class="ar-lbl" for="ar-lurl">' + esc(T('Enlace para compartir el álbum', 'The album\'s sharing link')) + '</label>' +
+      '<input id="ar-lurl" type="url" inputmode="url" maxlength="500" autocomplete="off" placeholder="https://photos.app.goo.gl/…" value="' + esc(L.u || '') + '">' +
+      '<label class="ar-lbl" for="ar-ltitle">' + esc(T('Título (opcional)', 'Title (optional)')) + '</label>' +
+      '<input id="ar-ltitle" type="text" maxlength="60" autocomplete="off" placeholder="' + esc(T('Fotos y videos', 'Photos and videos')) + '" value="' + esc(L.t || '') + '">' +
+      '<button class="ar-btn" data-act="linkadd">📷 ' + esc(T('Agregar álbum', 'Add album')) + '</button>') +
+      (L.msg ? '<p class="' + (L.err ? 'ar-warn' : 'ar-ok') + '" role="status">' + esc(L.msg) + '</p>' : '') +
+      '<p class="ar-note">' + esc(T('En Google Fotos: abre el álbum, toca Compartir y copia el enlace. Cualquiera que tenga ese enlace puede ver el álbum.', 'In Google Photos: open the album, tap Share and copy the link. Anyone who has that link can see the album.')) + '</p></div>';
+  }
+  function addLink(id) {
+    var p = tree.P[id], a = $('#ar-lurl'), b = $('#ar-ltitle');
+    if (!FAM || RO || !p || !a) return;
+    var raw = a.value, t = String(b ? b.value : '').replace(/\s+/g, ' ').trim().slice(0, 60), u = Files.albumUrl(raw), list = Files.links(tree, id);
+    var err = !u ? T('Ese no es el enlace de un álbum de Google Fotos (photos.app.goo.gl/… o photos.google.com/share/…).', 'That is not a link to a Google Photos album (photos.app.goo.gl/… or photos.google.com/share/…).')
+      : Files.isPrivateAlbum(u) ? T('Ese enlace solo lo puedes abrir tú. En Google Fotos toca Compartir y copia el enlace que te da.', 'Only you can open that link. In Google Photos tap Share and copy the link it gives you.')
+      : list.some(function(l) { return Files.albumUrl(l.u) === u; }) ? T('Ese álbum ya está.', 'That album is there already.') : '';
+    if (err || list.length >= Files.MAX_LINKS) { st.lnk = { pid: id, u: raw, t: t, err: 1, msg: err }; render(); return; }
+    if (!p.a) p.a = {};
+    p.a.links = list.concat([{ u: u, t: t, by: kidKey, ts: Date.now() }]);
+    st.lnk = { pid: id, msg: T('Álbum agregado.', 'Album added.') };
+    saveTree().then(render);
+  }
+  function removeLink(id, u) {
+    var p = tree.P[id];
+    if (!FAM || RO || !p || !p.a || !Array.isArray(p.a.links)) return;
+    p.a.links = p.a.links.filter(function(l) { return !(l && l.u === u && (parentOk || (l.by && l.by === kidKey))); });
+    if (!p.a.links.length) delete p.a.links;
+    st.lnk = null;
+    saveTree().then(render);
+  }
   function lightbox(id) {
     if (!st.fview) return '';
     var f = Files.list(tree, id).filter(function(x) { return x.id === st.fview; })[0];
@@ -900,6 +949,7 @@ var Arbol = (function() {
       '<p class="ar-note">' + esc(T('También puedes subir una grabación que ya tengas (Notas de Voz del iPhone, .m4a o .mp3): queda en «Su voz».', 'You can also upload a recording you already have (iPhone Voice Memos, .m4a or .mp3): it goes to “Their voice”.')) + '</p>' +
       '<p class="ar-note">' + esc(T('¿Las fotos están en Google Fotos? En la app de Google Fotos, abre la foto, toca Compartir y luego «Guardar en el dispositivo». Después elígela aquí desde la fototeca.', 'Photos in Google Photos? In the Google Photos app, open the photo, tap Share, then “Save to device”. Then choose it here from the photo library.')) + '</p>' +
       '<p class="ar-note">' + esc(T('Para mostrar su cara en el árbol: sube una foto y toca «Usar para la cara».', 'To show their face in the tree: upload a photo and tap “Use for the face”.')) + '</p>' +
+      linksPanel(id) +
       '<button class="ar-link" data-act="parentdone">🔓 ' + esc(K('Listo: salir del modo papás', 'Done: leave parent mode', 'Listo: salir de administrar', 'Done: stop managing')) + '</button>' +
       '</section>';
   }
@@ -908,7 +958,7 @@ var Arbol = (function() {
   function famAddPanel(id) {
     if (RO) return roNote();
     var U = st.fup;
-    if (!U) return '<div class="ar-fadd"><button class="ar-btn alt" data-act="fileadd">📎 ' + esc(T('Agregar fotos, documentos o grabaciones', 'Add photos, documents or recordings')) + '</button></div>';
+    if (!U) return '<div class="ar-fadd"><button class="ar-btn alt" data-act="fileadd">📎 ' + esc(T('Agregar fotos, un álbum, documentos o grabaciones', 'Add photos, an album, documents or recordings')) + '</button></div>';
     var mine = Files.list(tree, id).filter(function(f) { return f.by && f.by === kidKey; });
     var rows = mine.map(function(f) {
       return '<li><span class="ar-fname">' + (Files.isImage(f) ? '🖼️ ' : '📄 ') + esc(f.t || T('(sin título)', '(no title)')) + '</span>' +
@@ -923,6 +973,7 @@ var Arbol = (function() {
       (U.msg ? '<p class="' + (U.err ? 'ar-warn' : 'ar-ok') + '" role="status">' + esc(U.msg) + '</p>' : '') +
       '<p class="ar-note">' + esc(T('Fotos (JPEG, PNG, HEIC), documentos PDF y grabaciones (.m4a, .mp3), hasta 25 MB cada uno. Toda la familia los puede ver.', 'Photos (JPEG, PNG, HEIC), PDF documents and recordings (.m4a, .mp3), up to 25 MB each. The whole family can see them.')) + '</p>' +
       (livingSet[id] && !(tree.cfg && tree.cfg.living) ? '<p class="ar-note">' + esc(T('Esta persona parece estar viva: sus archivos los ven solo los administradores, mientras los datos de personas vivas estén protegidos.', 'This person looks to be living: only admins see their files while living relatives are protected.')) + '</p>' : '') +
+      linksPanel(id) +
       '<button class="ar-link" data-act="fileaddclose">' + esc(T('Listo', 'Done')) + '</button></section>';
   }
   function isFaceOf(id, fid) { var p = tree.P[id]; return !!(p && p.a && p.a.face && p.a.face.src === fid); }
@@ -2095,7 +2146,9 @@ var Arbol = (function() {
         if (um && famAdmin()) putLink(um, null).then(function(ok) { if (ok) render(); });
         break;
       }
-      case 'fileview': st.fview = el.getAttribute('data-fid'); render(); break;
+      case 'fileview': st.fview = el.getAttribute('data-fid'); render(); if (typeof window.zsSeen === 'function') window.zsSeen('arbol', 'foto', st.pid); break;
+      case 'linkadd': addLink(st.pid); break;
+      case 'linkdel': removeLink(st.pid, el.getAttribute('data-u')); break;
       case 'fileclose': st.fview = null; render(); break;
       case 'facepick': st.crop = { pid: st.pid, fid: el.getAttribute('data-fid'), x: 0.5, y: 0.35, z: 2 }; render(); break;
       case 'cropcancel': st.crop = null; render(); break;
@@ -2104,7 +2157,7 @@ var Arbol = (function() {
       case 'parentdone': parentOk = false; st.fup = null; st.fview = null; render(); break;
       case 'fileunlock': askParent(function() { st.fup = null; render(); }); break;
       case 'fileadd': if (FAM && user) { st.fup = {}; render(); } break;
-      case 'fileaddclose': st.fup = null; render(); break;
+      case 'fileaddclose': st.fup = null; st.lnk = null; render(); break;
       case 'linkme':
         if (FAM && user && tree && tree.P[id] && !meId()) {
           tree.cfg.map[kidKey] = id; st.meq = '';

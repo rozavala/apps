@@ -57,6 +57,8 @@ TAPE.segments.forEach((s, i) => { s.start = i * 100; s.end = i * 100 + 60; });
 const LUGARES = { v: 1, spots: [{ id: 'caleta-inventada', name: 'Caleta Inventada', lat: -33.05, lng: -71.4 }], places: { 'Caleta Inventada': ['caleta-inventada'] } };
 
 const MEDIA = fs.mkdtempSync(path.join(os.tmpdir(), 'colecciones-media-'));
+// removed when the worker ends, not in afterAll: a worker may be given more of this file's tests after it
+process.on('exit', () => { fs.rmSync(MEDIA, { recursive: true, force: true }); });
 let haveMedia = false;
 try {
   const ff = (args) => execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y'].concat(args), { stdio: 'ignore', timeout: 20000 });
@@ -67,7 +69,7 @@ try {
 
 /** @type {any} */ let jwks;
 test.beforeAll(async () => { jwks = await FA.jwksServer([key]); });
-test.afterAll(async () => { await new Promise(r => jwks.server.close(r)); fs.rmSync(MEDIA, { recursive: true, force: true }); });
+test.afterAll(async () => { await new Promise(r => jwks.server.close(r)); });
 
 async function shot(page, name, full = true) {
   if (!SHOTS) return;
@@ -140,6 +142,25 @@ const query = (page) => new URL(page.url()).searchParams;
 test.describe('Colecciones and Ver seguido', () => {
   /** @type {any} */ let S;
   test.afterEach(async () => { if (S) await S.close(); S = null; });
+
+  test('"Las casas": none, no link; with a file, each house with its text, its links and its photos, at 360 px', async ({ page }) => {
+    S = await site();
+    await page.setViewportSize({ width: 360, height: 780 });
+    await S.open(page, ANA);
+    await expect(page.locator('.rc-hslink')).toHaveCount(0);
+    const id = 'c'.repeat(32);
+    S.put('_recuerdos/casas.json', { v: 1, casas: [{ id: 'casa-azul', name: 'La casa <azul>', place: 'Villa Ejemplo', years: '1950', text: 'Había un patio.\n\n[Las velas](v-cinta-01-04) y [otra cosa](v-no-esta).', photos: [{ id, t: 'El patio' }] }] });
+    await page.reload();
+    await page.locator('.rc-hslink').click();
+    await expect(page).toHaveURL(/\?casas=1$/);
+    const casa = page.locator('.rc-casa');
+    await expect(casa.locator('h2')).toHaveText('La casa <azul>');
+    await expect(casa.locator('.rc-casatxt a')).toHaveCount(1);
+    await expect(casa.locator('.rc-casapics a')).toHaveAttribute('href', '/api/files/arbol/' + id);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    await casa.locator('.rc-casatxt a').click();
+    await expect(page.locator('dialog[open]')).toContainText('Velas y serpentinas');
+  });
 
   test('the collections at 360 px: a card a theme with 3 memories or more, the switch, a card to its timeline', async ({ page }) => {
     S = await site();

@@ -61,6 +61,7 @@
     skipnext: ico('<path d="M18 5v14"/><path d="M6 5l9 7-9 7z"/>'),
     shuffle: ico('<path d="M3 7h3.5c4.5 0 6.5 10 11 10H21"/><path d="M3 17h3.5c1.8 0 3-1.5 4-3.3M13.5 10.3c1-1.8 2.2-3.3 4-3.3H21"/><path d="M18.5 4.5L21 7l-2.5 2.5M18.5 14.5L21 17l-2.5 2.5"/>'),
     full: ico('<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
+    house: ico('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>'),
     shelf: ico('<path d="M4 4v16M9 4v16M14 5l4 15"/><path d="M3 20h18"/>'),
     series: ico('<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M8 9.5v5l4-2.5z"/><path d="M19 8v8M22 9.5v5"/>'),
     // "Voces": a microphone (the view, "Su voz") and a speaker ("Escuchar")

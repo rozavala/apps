@@ -300,3 +300,14 @@ test.describe('the server', () => {
     expect(logs.filter(l => l === '[family] recuerdos: colecciones.json: not readable JSON').length).toBe(1);
   });
 });
+
+test('normalizeCasas ("Las casas"): a good file as it is; a bad entry left out with its reason; never a throw', () => {
+  const id = 'a'.repeat(32), th = 'b'.repeat(32);
+  const r = RC.normalizeCasas({ v: 1, casas: [
+    { id: 'casa-azul', name: ' La casa  azul ', place: 'Villa Ejemplo', years: '1950-1960', text: 'Uno.\n\n[Dos](v-c1-01).', photos: [{ id, th, t: 'El patio' }, { id: '../x' }] },
+    { id: 'casa-azul', name: 'Otra', text: 'x' }, { id: 'sin-texto', name: 'Nada' }, { id: 'NO', name: 'x', text: 'x' }, 7
+  ] });
+  expect(r.casas).toEqual([{ id: 'casa-azul', name: 'La casa azul', text: 'Uno.\n\n[Dos](v-c1-01).', photos: [{ id, t: 'El patio', th }], place: 'Villa Ejemplo', years: '1950-1960' }]);
+  expect(r.problems.length).toBe(5);
+  for (const x of [null, 7, [], {}, { v: 2, casas: [] }]) expect(RC.normalizeCasas(x).casas).toEqual([]);
+});
