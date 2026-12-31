@@ -227,6 +227,10 @@ test.describe('Círculos', () => {
       expect(await st('GET', R + '/clip/cinta-dos-01.mp4', as)).toBe(404);
     }
     expect(await st('GET', R + '/clip/cinta-uno-01.mp4', 'limNone')).toBe(404);
+    // "Descargar": the same rule as watching
+    expect(await st('GET', R + '/clip/cinta-uno-01.mp4?descargar=1', 'limA')).toBe(200);
+    expect(await st('GET', R + '/clip/cinta-uno-02.mp4?descargar=1', 'limA')).toBe(404);
+    expect(await st('GET', R + '/clip/cinta-uno-01.mp4?descargar=1', 'limNone')).toBe(404);
     expect(await st('GET', R + '/poster/cinta-uno-01.jpg', 'limA')).toBe(200);
     expect(await st('GET', R + '/voz/d-visible.m4a', 'limA')).toBe(200);
     expect(await st('GET', R + '/clip/cinta-uno-04.mp4', 'limAB')).toBe(200);

@@ -1230,6 +1230,10 @@ bytes`; one range, `bytes=a-b`, `a-` or `-n`; 206, or 416 with `bytes
 service worker never caches `/api/`. Make clips H.264/AAC MP4 with
 `-movflags +faststart` (phones need it to start playing before the end
 arrives); about 800 px wide is plenty.
+**Descargar**: under each video, here and in Canciones y poemas, a link to
+the same file with `?descargar=1` (`Content-Disposition: attachment`), named
+after the video. Same rules as watching: a limited person can save only a
+clip they can see.
 
 **The hub's "Un día como hoy"** (`GET /api/family/recuerdos/today?date=YYYY-MM-DD`):
 

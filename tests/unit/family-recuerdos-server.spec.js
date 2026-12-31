@@ -287,6 +287,11 @@ test.describe('Recuerdos on the family site', () => {
     const etag = r.headers.get('etag');
     expect(etag).toMatch(/^"[0-9a-f]+-[0-9a-f]+"$/);
     expect(Buffer.from(await r.arrayBuffer()).equals(CLIP)).toBe(true);
+    expect(r.headers.get('content-disposition')).toBe('inline');
+    r = await S.req('GET', u + '?descargar=1', { as: ANA });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-disposition')).toBe('attachment');
+    expect(Buffer.from(await r.arrayBuffer()).equals(CLIP)).toBe(true);
     const range = async (h, ifRange) => {
       const x = await S.req('GET', u, { as: ANA, headers: Object.assign({ range: h }, ifRange ? { 'if-range': ifRange } : {}) });
       return { status: x.status, cr: x.headers.get('content-range'), len: x.headers.get('content-length'), body: Buffer.from(await x.arrayBuffer()) };

@@ -231,6 +231,8 @@ test.describe('Cancionero on the family site', () => {
     expect(whole.headers.get('x-content-type-options')).toBe('nosniff');
     expect(whole.headers.get('content-security-policy')).toContain('sandbox');
     expect(Buffer.from(await whole.arrayBuffer()).equals(a)).toBe(true);
+    expect(whole.headers.get('content-disposition')).toBe('inline');
+    expect((await S.req('GET', f + '?descargar=1', { as: ANA })).headers.get('content-disposition')).toBe('attachment');
     const part = await S.req('GET', f, { as: ANA, headers: { range: 'bytes=0-11' } });
     expect(part.status).toBe(206);
     expect(part.headers.get('content-range')).toBe('bytes 0-11/' + a.length);

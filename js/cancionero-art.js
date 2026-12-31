@@ -237,6 +237,7 @@
     close: ico('<path d="M6 6l12 12M18 6L6 18"/>'),
     note: ico('<path d="M9 18V6l10-2v12"/><circle cx="7" cy="18" r="2.5" fill="currentColor"/><circle cx="17" cy="16" r="2.5" fill="currentColor"/>'),
     mic: ico('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/>'),
+    download: ico('<path d="M12 4v12M7 11l5 5 5-5M5 20h14"/>'),
     upload: ico('<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>'),
     history: ico('<path d="M4 12a8 8 0 108-8 8 8 0 00-6 3"/><path d="M4 4v4h4M12 8v4l3 2"/>'),
     guitar: ico('<path d="M14 10l6-6M18 3l3 3"/><path d="M13.5 10.5c-2-2-5-1.5-6 .5-.6 1.2-2 1-3.2 2.2-2 2-1.3 5 .8 7.1s5.1 2.8 7.1.8c1.2-1.2 1-2.6 2.2-3.2 2-1 2.5-4 .5-6z"/><circle cx="10" cy="14" r="1.4"/>'),

@@ -427,6 +427,21 @@ test.describe('Cancionero', () => {
     await expect(page.locator('.cn-rec')).toHaveCount(0);
   });
 
+  test('a video recording has "Descargar" and saves under its name; an audio has none', async ({ page }) => {
+    S = await site();
+    await S.open(page, LUIS, '/cancionero.html#/s/' + S.S.poema);
+    const buf = Buffer.concat([Buffer.from([0, 0, 0, 16]), Buffer.from('ftypisom'), Buffer.alloc(400)]);
+    for (const [name, mimeType, buffer, title] of [['fiesta.mp4', 'video/mp4', buf, 'En la fiesta: 2007'], ['abuela.wav', 'audio/wav', wav(1), 'Solo la voz']]) {
+      await page.getByLabel('Audio o video (hasta 95 MB)').setInputFiles({ name, mimeType, buffer });
+      await page.getByLabel('Qué es (opcional)').fill(title);
+      await page.getByRole('button', { name: 'Subir' }).click();
+      await expect(page.locator('.cn-rec', { hasText: title })).toHaveCount(1);
+    }
+    await expect(page.locator('.cn-rec', { hasText: 'Solo la voz' }).getByRole('link', { name: 'Descargar' })).toHaveCount(0);
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('.cn-rec', { hasText: 'En la fiesta' }).getByRole('link', { name: 'Descargar' }).click()]);
+    expect(dl.suggestedFilename()).toMatch(/ - En la fiesta 2007\.mp4$/);
+  });
+
   test('a recording\'s date and place: given when it is uploaded, changed later; a link opens the song at it', async ({ page }) => {
     S = await site();
     await page.setViewportSize({ width: 390, height: 844 });
