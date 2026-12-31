@@ -469,7 +469,8 @@ function create(deps) {
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
-    res.setHeader('Content-Disposition', 'inline');
+    // "Descargar" (?descargar=1): saved instead of shown; the page's download attribute gives the name
+    res.setHeader('Content-Disposition', /[?&]descargar=1(&|$)/.test(req.url || '') ? 'attachment' : 'inline');
     // ids are never reused, so a file never changes
     res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
     let start = 0, end = f.size - 1;

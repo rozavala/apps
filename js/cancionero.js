@@ -828,6 +828,11 @@
   }
   function renderMelody() { var el = document.getElementById('cn-melody'); if (el) el.outerHTML = melodyHtml(); }
 
+  // the name a saved video gets: the song's title and what the recording is, without what a file name cannot hold
+  function videoFileName(r) {
+    var t = [S.song.title, r.title].filter(Boolean).join(' - ').replace(/[\u0000-\u001f\u007f\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 110).replace(/^[. ]+|[. ]+$/g, '');
+    return (t || 'video') + (r.type === 'video/quicktime' ? '.mov' : r.type === 'video/webm' ? '.webm' : '.mp4');
+  }
   function recsHtml() {
     var s = S.song;
     var h = '<section class="fam-sec cn-recs cn-noprint" id="cn-recs" aria-labelledby="cn-recs-h"><h2 class="fam-h2" id="cn-recs-h">' + esc(T('Grabaciones', 'Recordings')) + '</h2>';
@@ -836,7 +841,8 @@
       h += '<ul class="cn-reclist">' + s.recordings.map(function (r) {
         var src = BASE + '/files/' + encodeURIComponent(r.id);
         var media = /^video\//.test(r.type)
-          ? '<video controls playsinline preload="metadata" src="' + src + '" aria-label="' + esc(r.title || T('Video', 'Video')) + '"></video>'
+          ? '<video controls playsinline preload="metadata" src="' + src + '" aria-label="' + esc(r.title || T('Video', 'Video')) + '"></video>' +
+            '<p class="cn-save"><a class="fam-btn small ghost" href="' + src + '?descargar=1" download="' + esc(videoFileName(r)) + '">' + A.icon.download + '<span>' + esc(T('Descargar', 'Download')) + '</span></a></p>'
           : '<audio controls preload="metadata" src="' + src + '" aria-label="' + esc(r.title || T('Grabación', 'Recording')) + '"></audio>';
         var who = [r.by ? personName(r.by) : '', when(r.at), r.size ? mb(r.size) : ''].filter(Boolean).join(' · ');
         var made = [r.date ? T('Grabada: ', 'Recorded: ') + recDate(r.date) : '', r.place || ''].filter(Boolean).join(' · ');

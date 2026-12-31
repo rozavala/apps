@@ -330,6 +330,15 @@ test.describe('Recuerdos', () => {
     await expect(sheet.getByRole('link', { name: 'Abrir la cinta en Google Fotos' })).toHaveAttribute('href', TAPE_LINK);
     await expect(sheet.getByRole('link', { name: 'Abrir la cinta en Google Fotos' })).toHaveAttribute('target', '_blank');
     if (haveMedia) await expect.poll(() => video.evaluate(v => /** @type {HTMLVideoElement} */ (v).readyState)).toBeGreaterThan(0);
+    // "Descargar" saves the clip under its title (the answers here are intercepted, so the bytes
+    // are checked in tests/unit/family-recuerdos-server.spec.js)
+    const save = sheet.getByRole('link', { name: 'Descargar' });
+    await expect(save).toHaveAttribute('href', '/api/family/recuerdos/clip/cinta-01-02.mp4?descargar=1');
+    if (haveMedia) {
+      const [dl] = await Promise.all([page.waitForEvent('download'), save.click()]);
+      expect(dl.suggestedFilename()).toMatch(/^La Nochebuena en casa de los abuelos( \(\d{4}\))?\.mp4$/);
+      await expect(sheet).toBeVisible();
+    }
     await shot(page, 'recuerdos-video.png', false);
     // the next moment on the tape, and back
     await sheet.getByRole('button', { name: 'Momento siguiente' }).click();

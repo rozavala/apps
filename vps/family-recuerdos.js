@@ -1361,7 +1361,8 @@ function serveFile(req, res, file, type, send) {
   res.setHeader('Accept-Ranges', 'bytes');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
-  res.setHeader('Content-Disposition', 'inline');
+  // "Descargar" (?descargar=1): saved instead of shown; the page's download attribute gives the name
+  res.setHeader('Content-Disposition', /[?&]descargar=1(&|$)/.test(req.url || '') ? 'attachment' : 'inline');
   // a clip may be re-cut under the same name: kept a day, then checked again (ETag)
   res.setHeader('Cache-Control', 'private, max-age=86400');
   res.setHeader('ETag', etag);

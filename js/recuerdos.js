@@ -2943,6 +2943,12 @@
     if (H.err) h += '<p class="fam-msg err" role="alert">' + esc(H.err) + '</p>';
     return h;
   }
+  // the name a saved clip gets: its title and year, without what a file name cannot hold
+  function clipFileName(m) {
+    var t = String(m.title || '').replace(/[\u0000-\u001f\u007f\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90).replace(/^[. ]+|[. ]+$/g, '');
+    var y = m.date && typeof m.date.y === 'number' ? ' (' + m.date.y + ')' : '';
+    return (t || 'video') + y + '.mp4';
+  }
   function sheetHtml(m) {
     if (S.edit && S.edit.id === m.id) return editHtml(m);
     if (m.kind === 'album' && aform && aform.active() && aform.id() === albumIdOf(m)) return albumFormSheet();
@@ -2954,7 +2960,9 @@
       // opened at a time ("se dice en 3:12"): the clip starts there (a media fragment, and currentTime once it loads)
       var st = S.startAt && S.startAt.id === m.id ? S.startAt.t : 0;
       h += '<div class="rc-player"><video controls playsinline preload="metadata"' + (localUrl(m.cover) ? ' poster="' + esc(m.cover) + '"' : '') +
-        ' src="' + esc(o.clip + (st > 0 ? '#t=' + st : '')) + '" aria-label="' + esc(m.title) + '"></video></div>';
+        ' src="' + esc(o.clip + (st > 0 ? '#t=' + st : '')) + '" aria-label="' + esc(m.title) + '"></video></div>' +
+        '<p class="rc-save"><a class="fam-btn small ghost" href="' + esc(o.clip) + '?descargar=1" download="' + esc(clipFileName(m)) + '">' + A.icon.download +
+        '<span>' + esc(T('Descargar', 'Download')) + '</span></a></p>';
       var sat = saidAt(m);
       if (sat) h += saidHtml(m.id, sat, 'dseek', 'p');
     } else {
